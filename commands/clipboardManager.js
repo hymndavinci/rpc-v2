@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const dataPath = path.join(__dirname, '..', 'data', 'clipboard.json');
 
@@ -21,7 +22,7 @@ function loadData() {
 }
 
 function saveData(data) {
-    fs.writeFileSync(dataPath, JSON.stringify(data, null, 2));
+    atomicWriteJson(dataPath, data, 2);
 }
 
 function addTrigger(trigger, response) {

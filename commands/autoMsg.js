@@ -1,9 +1,10 @@
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const CONFIG_PATH = path.join(__dirname, '../data/auto_msg.json');
 
-// Store active intervals: Map<channelId, IntervalID>
+// Store active intervals: Map<clientId:channelId, IntervalID>
 let activeTimers = new Map();
 
 // Helper to calculate milliseconds
@@ -21,7 +22,7 @@ function getMilliseconds(val, unit) {
 
 function loadData() {
     if (!fs.existsSync(CONFIG_PATH)) {
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify([], null, 4));
+        atomicWriteJson(CONFIG_PATH, [], 4);
         return [];
     }
     try {
@@ -32,11 +33,13 @@ function loadData() {
 }
 
 function saveData(data) {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 4));
+    atomicWriteJson(CONFIG_PATH, data, 4);
 }
 
 async function initialize(client) {
     console.log("[Auto Msg] Initializing...");
+    if (client._autoMsgInitialized) return;
+    client._autoMsgInitialized = true;
     const saved = loadData();
 
     let count = 0;
@@ -52,8 +55,8 @@ async function initialize(client) {
 }
 
 async function startTimer(client, channelId, messageContent, intervalVal, unit) {
-    // Clear existing timer for this channel/user if any
-    stopTimer(channelId);
+    // Clear existing timer for this channel/user/client if any
+    stopTimer(channelId, client.user?.id);
 
     const ms = getMilliseconds(intervalVal, unit);
     if (!ms || ms < 1000) throw new Error("Invalid interval (Min 1 second)");
@@ -96,14 +99,25 @@ async function startTimer(client, channelId, messageContent, intervalVal, unit) 
         }
     }, ms);
 
-    activeTimers.set(channelId, timer);
+    activeTimers.set(`${client.user?.id || 'unknown'}:${channelId}`, timer);
     return true;
 }
 
-function stopTimer(channelId) {
-    if (activeTimers.has(channelId)) {
-        clearInterval(activeTimers.get(channelId));
-        activeTimers.delete(channelId);
+function stopTimer(channelId, clientId = null) {
+    if (clientId) {
+        const key = `${clientId}:${channelId}`;
+        if (activeTimers.has(key)) {
+            clearInterval(activeTimers.get(key));
+            activeTimers.delete(key);
+        }
+        return;
+    }
+
+    for (const [key, timer] of activeTimers) {
+        if (key.endsWith(`:${channelId}`)) {
+            clearInterval(timer);
+            activeTimers.delete(key);
+        }
     }
 }
 

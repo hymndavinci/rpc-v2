@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const CONFIG_PATH = path.join(__dirname, '../data/timed_msg.json');
 
@@ -11,7 +12,7 @@ function loadData() {
         const dir = path.dirname(CONFIG_PATH);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify([], null, 4));
+        atomicWriteJson(CONFIG_PATH, [], 4);
         return [];
     }
     try {
@@ -22,7 +23,7 @@ function loadData() {
 }
 
 function saveData(data) {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 4));
+    atomicWriteJson(CONFIG_PATH, data, 4);
 }
 
 async function executeMessage(client, item) {
@@ -56,6 +57,8 @@ async function executeMessage(client, item) {
 
 async function initialize(client) {
     console.log("[Timed Msg] Initializing...");
+    if (client._timedMsgInitialized) return;
+    client._timedMsgInitialized = true;
     const saved = loadData();
     const now = Date.now();
     let count = 0;

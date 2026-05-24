@@ -1,11 +1,12 @@
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const dataFile = path.join(__dirname, '../data/welcomer.json');
 
 function loadData() {
     if (!fs.existsSync(dataFile)) {
-        fs.writeFileSync(dataFile, JSON.stringify({ welcomeSetups: {} }));
+        atomicWriteJson(dataFile, { welcomeSetups: {} }, 2);
     }
     const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     if (!data.welcomeSetups) {
@@ -16,7 +17,7 @@ function loadData() {
 }
 
 function saveData(data) {
-    fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
+    atomicWriteJson(dataFile, data, 2);
 }
 
 function addSetup(guildId, channelId, template, background, textcolor, welcomeType = 'card', textMessage, cardMessage) {

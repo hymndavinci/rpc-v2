@@ -1,13 +1,15 @@
 const { ClientQuest } = require('./client');
 
 class QuestManagerBridge {
-    constructor(token) {
+    constructor(token, options = {}) {
+        this.options = options || {};
+        this.accountIndex = this.options.accountIndex || null;
+        this.consoleLog = Boolean(this.options.consoleLog);
+        this.source = this.options.source || 'manual';
         this.token = token.replace('Bot ', '');
         this.client = new ClientQuest(this.token);
-
-        this.client.connect().catch(err => {
-            this.log('system', `Gateway Error: ${err.message}`);
-        });
+        // Gateway connect dilakukan lazy — hanya saat startAll() dipanggil
+        // supaya tidak buka WS connection waktu QuestManager diinisialisasi
 
         this.globalLogs = [];
         this.activeManager = null;
@@ -32,6 +34,11 @@ class QuestManagerBridge {
 
         this.globalLogs.push(line);
         if (this.globalLogs.length > 500) this.globalLogs.shift();
+
+        if (this.consoleLog) {
+            const account = this.accountIndex ? `[Akun ${this.accountIndex}] ` : '';
+            console.log(`${account}[Quest:${this.source}] ${line}`);
+        }
     }
 
     clearLogs() {
@@ -49,6 +56,11 @@ class QuestManagerBridge {
         this.log('system', 'Starting Quest Protocol...');
 
         try {
+            // Connect ke Discord gateway sekarang (lazy)
+            await this.client.connect().catch(err => {
+                throw new Error('Gateway Error: ' + err.message);
+            });
+
             const manager = await this.client.fetchQuests();
             this.activeManager = manager;
 

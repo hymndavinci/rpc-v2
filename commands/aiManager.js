@@ -1,6 +1,8 @@
 const OpenAI = require('openai');
 const fs = require('fs');
 const path = require('path');
+const allowedManager = require('./allowedManager');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const CONFIG_PATH = path.join(__dirname, '../data/ai_config.json');
 const HISTORY_PATH = path.join(__dirname, '../data/chat_history.json');
@@ -35,7 +37,7 @@ function loadData() {
         if (!fs.existsSync(CONFIG_PATH)) {
             const dir = path.dirname(CONFIG_PATH);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 4));
+            atomicWriteJson(CONFIG_PATH, DEFAULT_CONFIG, 4);
             return DEFAULT_CONFIG;
         }
         const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
@@ -57,47 +59,118 @@ function saveData(data) {
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const existing = loadData();
         const finalData = { ...existing, ...data };
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify(finalData, null, 4));
+        atomicWriteJson(CONFIG_PATH, finalData, 4);
     } catch (e) {
         console.error('[AI Manager] Failed to save config:', e);
     }
 }
 
+function normalizeContent(content) {
+    if (typeof content === 'string') return content;
+
+    if (Array.isArray(content)) {
+        return content
+            .map(part => {
+                if (typeof part === 'string') return part;
+                if (part?.type === 'text') return part.text || '';
+                if (part?.type === 'image_url') {
+                    const url = part.image_url?.url || part.image_url || '';
+                    return url ? `[Image: ${url}]` : '[Image]';
+                }
+                return '';
+            })
+            .filter(Boolean)
+            .join('\n');
+    }
+
+    if (content && typeof content === 'object') {
+        if (typeof content.text === 'string') return content.text;
+        if (typeof content.content === 'string') return content.content;
+        try {
+            return JSON.stringify(content);
+        } catch {
+            return String(content);
+        }
+    }
+
+    return String(content || '');
+}
+
+function sanitizeHistoryMessages(messages) {
+    return messages
+        .filter(msg => msg && typeof msg.role === 'string')
+        .map(msg => ({
+            role: msg.role === 'assistant' ? 'assistant' : 'user',
+            content: normalizeContent(msg.content)
+        }))
+        .filter(msg => msg.content.trim().length > 0);
+}
+
 function loadHistory() {
-    if (!fs.existsSync(HISTORY_PATH)) {
-        fs.writeFileSync(HISTORY_PATH, JSON.stringify({}, null, 4));
+    try {
+        const dir = path.dirname(HISTORY_PATH);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+        if (!fs.existsSync(HISTORY_PATH)) {
+            atomicWriteJson(HISTORY_PATH, {}, 4);
+            return {};
+        }
+
+        const raw = fs.readFileSync(HISTORY_PATH, 'utf8');
+        if (!raw.trim()) return {};
+
+        const history = JSON.parse(raw);
+
+        for (const userId of Object.keys(history)) {
+            if (!Array.isArray(history[userId])) {
+                history[userId] = [];
+                continue;
+            }
+
+            history[userId] = sanitizeHistoryMessages(history[userId]);
+        }
+
+        return history;
+    } catch (e) {
+        console.error('[AI Manager] Failed to load history, resetting memory:', e.message);
         return {};
     }
-    return JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8'));
 }
 
 function saveHistory(history) {
-    fs.writeFileSync(HISTORY_PATH, JSON.stringify(history, null, 4));
+    const dir = path.dirname(HISTORY_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    atomicWriteJson(HISTORY_PATH, history, 4);
 }
 
 function getContext(userId, config) {
     const history = loadHistory();
-    const userHistory = history[userId] || [];
+    const userHistory = sanitizeHistoryMessages(history[userId] || []);
 
     const systemMsg = {
         role: "system",
         content: `Name: ${config.aiName}\nBackstory: ${config.backstory}\nPersonality: ${config.personality}\nRules: ${config.rules}`
     };
 
-    const messages = [systemMsg, ...userHistory];
-    return messages;
+    return [systemMsg, ...userHistory];
 }
 
 async function addHistory(userId, userContent, aiContent) {
     let history = loadHistory();
     if (!history[userId]) history[userId] = [];
 
-    // Simpan versi text-only ke history (bukan array content)
-    const textContent = typeof userContent === 'string' ? userContent : 
-        (userContent.find(c => c.type === 'text')?.text || '');
+    const textContent = normalizeContent(userContent);
+    const textReply = normalizeContent(aiContent);
 
-    history[userId].push({ role: "user", content: textContent });
-    history[userId].push({ role: "assistant", content: aiContent });
+    if (textContent.trim()) {
+        history[userId].push({ role: "user", content: textContent });
+    }
+
+    if (textReply.trim()) {
+        history[userId].push({ role: "assistant", content: textReply });
+    }
+
+    history[userId] = sanitizeHistoryMessages(history[userId]);
 
     if (history[userId].length > 10) {
         history[userId] = history[userId].slice(history[userId].length - 10);
@@ -106,47 +179,61 @@ async function addHistory(userId, userContent, aiContent) {
     saveHistory(history);
 }
 
+function buildCurrentUserMessage(userContent, imageUrl = null) {
+    const text = normalizeContent(userContent).trim() || 'Jelaskan gambar ini.';
+
+    if (!imageUrl) {
+        return {
+            role: 'user',
+            content: text
+        };
+    }
+
+    return {
+        role: 'user',
+        content: [
+            {
+                type: 'text',
+                text
+            },
+            {
+                type: 'image_url',
+                image_url: {
+                    url: imageUrl
+                }
+            }
+        ]
+    };
+}
+
+function stripThink(text) {
+    return String(text || '').replace(/<think>[\s\S]*?(?:<\/think>|$)\s*/gi, '').trim();
+}
+
 // Core Chat Function
 async function generateReply(userId, userContent, imageUrl = null) {
     const config = loadData();
     const messages = getContext(userId, config);
 
-    // Determine Model Parameters
-    // "slow" = Llama 4 Scout 17B — lebih pintar, support vision, konteks panjang
-    // "fast" = Llama 3.3 70B — lebih cepat, cocok untuk chat ringan tanpa image
+    // Text model: fast/slow follows dashboard config.
+    // Vision mode: force Llama 4 Scout because Llama 3.3 text model cannot read images.
     let modelName = "meta-llama/llama-4-scout-17b-16e-instruct";
     let temp = 0.7;
     let maxTokens = 4096;
 
-    if (config.modelType === "fast") {
+    if (!imageUrl && config.modelType === "fast") {
         modelName = "llama-3.3-70b-versatile";
         temp = 0.6;
         maxTokens = 2048;
     }
 
-    // Build user message — support image
-    let userMessage;
-    if (imageUrl) {
-        userMessage = {
-            role: "user",
-            content: [
-                { type: "image_url", image_url: { url: imageUrl } },
-                { type: "text", text: userContent }
-            ]
-        };
-    } else {
-        userMessage = {
-            role: "user",
-            content: userContent
-        };
-    }
-
-    messages.push(userMessage);
+    const currentMessage = buildCurrentUserMessage(userContent, imageUrl);
+    messages.push(currentMessage);
 
     try {
         const completion = await openai.chat.completions.create({
             model: modelName,
-            messages: messages,
+            messages,
             temperature: temp,
             top_p: 0.9,
             max_tokens: maxTokens,
@@ -162,21 +249,88 @@ async function generateReply(userId, userContent, imageUrl = null) {
             }
         }
 
-        console.log(`\n[AI] Reply complete (Model: ${config.modelType}${imageUrl ? ', with image' : ''}).`);
+        fullContent = stripThink(fullContent);
 
-        fullContent = fullContent.replace(/<think>[\s\S]*?(?:<\/think>|$)\s*/gi, '');
-
+        console.log(`\n[AI] Reply complete (Model: ${modelName}${imageUrl ? ', vision' : ''}).`);
         console.log(`[AI] Content preview: "${fullContent.substring(0, 200)}"`);
 
         if (fullContent.trim()) {
-            await addHistory(userId, userContent, fullContent);
+            const historyContent = imageUrl
+                ? `${normalizeContent(userContent)}\n[Image: ${imageUrl}]`
+                : normalizeContent(userContent);
+
+            await addHistory(userId, historyContent, fullContent);
         }
 
-        return fullContent;
+        return fullContent || "AI tidak ngasih output.";
 
     } catch (error) {
         console.error("[AI] Error generating reply:", error);
+
+        const msg = error?.error?.message || error?.message || '';
+
+        if (imageUrl && /image|vision|content|messages/i.test(msg)) {
+            return `Gagal baca gambar. Kemungkinan URL attachment Discord tidak bisa diakses model / model vision sedang nolak request. Coba upload gambar langsung, lalu reply gambar itu pakai .ai jelasin gambar ini.`;
+        }
+
         return "what you mean?";
+    }
+}
+
+
+function splitAIMessage(text, maxLength = 1900) {
+    const clean = String(text || '').trim();
+    if (!clean) return ['AI tidak ngasih output.'];
+
+    const chunks = [];
+    for (let i = 0; i < clean.length; i += maxLength) {
+        chunks.push(clean.slice(i, i + maxLength));
+    }
+
+    return chunks;
+}
+
+async function safeSendAIChunks(message, content) {
+    const chunks = Array.isArray(content)
+        ? content.map(x => String(x || '').trim()).filter(Boolean)
+        : splitAIMessage(content);
+
+    if (!chunks.length) chunks.push('AI tidak ngasih output.');
+
+    let first = true;
+
+    for (const chunk of chunks) {
+        try {
+            if (first) {
+                await message.reply({
+                    content: chunk,
+                    allowedMentions: { repliedUser: false }
+                });
+                first = false;
+            } else {
+                await message.channel.send({
+                    content: chunk,
+                    allowedMentions: { parse: [] }
+                });
+            }
+        } catch (replyErr) {
+            if (first) {
+                try {
+                    await message.channel.send({
+                        content: chunk,
+                        allowedMentions: { parse: [] }
+                    });
+                    first = false;
+                    continue;
+                } catch (sendErr) {
+                    console.error('[AI] Failed sending reply:', sendErr.message);
+                    break;
+                }
+            }
+
+            console.error('[AI] Failed sending chunk:', replyErr.message);
+            break;
+        }
     }
 }
 
@@ -184,142 +338,72 @@ async function generateReply(userId, userContent, imageUrl = null) {
 function initialize(client) {
     console.log("[AI System] Initializing...");
 
-    client.on('messageCreate', async (message) => {
+    if (client._aiHandler) {
+        client.off('messageCreate', client._aiHandler);
+    }
+
+    client._aiHandler = async (message) => {
         try {
             if (message.author.bot) return;
             if (!client.user || message.author.id === client.user.id) return;
-            if (message.system || !message.content && !message.attachments.size) return;
+            if (!process.env.AI_API) return;
 
-            const ignoredTypes = ['RECIPIENT_ADD', 'RECIPIENT_REMOVE', 'CALL', 'CHANNEL_NAME_CHANGE', 'CHANNEL_ICON_CHANGE', 'PINS_ADD'];
-            if (ignoredTypes.includes(message.type)) return;
+            // SECURITY: AI auto-reply is owner/allowed-user only.
+            // Without this, anyone mentioning the account in any server can trigger AI.
+            if (!allowedManager.isAllowed(message.author.id)) return;
 
             const config = loadData();
-            const content = message.content || '';
-            const guildId = message.guild?.id;
+            if (config.blockedUsers.includes(message.author.id)) return;
+
+            const isDM = !message.guild;
+            const isGroupDM = message.channel?.type === 'GROUP_DM' || (!message.guild && message.channel?.recipients?.size > 1);
+            const isMentioned = message.mentions?.has?.(client.user);
             const channelId = message.channel.id;
-            const authorId = message.author.id;
-
-            // Banned Words Check
-            if (config.bannedWords && config.bannedWords.some(w => content.toLowerCase().includes(w.toLowerCase()))) {
-                return;
-            }
-
-            // Blocklist Users Check
-            if (config.blockedUsers && config.blockedUsers.includes(authorId)) {
-                return;
-            }
-
-            // Detect image attachment
-            let imageUrl = null;
-            const attachment = message.attachments.first();
-            if (attachment && attachment.contentType?.startsWith('image/')) {
-                imageUrl = attachment.url;
-            }
-
-            // Skip if no content and no image
-            if (!content.trim() && !imageUrl) return;
+            const guildId = message.guild?.id;
 
             let shouldReply = false;
-            let freeWillDelay = 0;
-            let isFreeWill = false;
 
-            // DM Logic
-            if (!guildId) {
-                if (config.dmUsers && config.dmUsers.includes(authorId)) {
-                    shouldReply = true;
-                }
-                if (config.enabledGroups && config.enabledGroups.includes(channelId)) {
-                    shouldReply = true;
-                }
-                if (config.enabledGroupsMention && config.enabledGroupsMention.includes(channelId)) {
-                    if (message.mentions.users.has(client.user.id)) {
-                        shouldReply = true;
-                    }
-                }
-            } else {
-                // Server Logic
-                if (config.freeWillChannels) {
-                    const fwItem = config.freeWillChannels.find(x => typeof x === 'object' ? x.id === channelId : x === channelId);
-                    if (fwItem) {
-                        shouldReply = true;
-                        isFreeWill = true;
-                        freeWillDelay = typeof fwItem === 'object' ? (fwItem.delay || 0) : 0;
-                    }
-                }
+            if (isDM && config.dmUsers.includes(message.author.id)) shouldReply = true;
+            if (isGroupDM && config.enabledGroups.includes(channelId)) shouldReply = true;
+            if (isGroupDM && config.enabledGroupsMention.includes(channelId) && isMentioned) shouldReply = true;
+            if (config.global) shouldReply = true;
+            if (guildId && config.enabledServers.includes(guildId)) shouldReply = true;
+            if (config.enabledChannels.includes(channelId)) shouldReply = true;
+            if (config.freeWillChannels.includes(channelId)) shouldReply = true;
+            if (isMentioned) shouldReply = true;
 
-                if (!isFreeWill) {
-                    const isMentioned = message.mentions.users.has(client.user.id);
-                    if (isMentioned) {
-                        if (config.global) {
-                            shouldReply = true;
-                        } else {
-                            const serverAllowed = config.enabledServers && config.enabledServers.includes(guildId);
-                            const channelAllowed = config.enabledChannels && config.enabledChannels.includes(channelId);
-                            if (serverAllowed || channelAllowed) {
-                                shouldReply = true;
-                            }
-                        }
-                    }
-                }
+            if (!shouldReply) return;
+
+            const rawContent = message.content || '';
+            const cleanContent = rawContent.replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '').trim();
+            if (!cleanContent && !message.attachments?.size) return;
+
+            const imageAttachment = message.attachments?.find?.(a => a.contentType?.startsWith('image/'));
+            const imageUrl = imageAttachment?.url || null;
+
+            if (config.disablePing) {
+                await message.channel.sendTyping?.();
             }
 
-            if (shouldReply) {
-                const processReply = async () => {
-                    const startTime = Date.now();
-                    message.channel.sendTyping().catch(() => { });
+            const prompt = `(User: ${message.author.username}) ${cleanContent || 'Jelaskan gambar ini.'}`.trim();
+            const reply = await generateReply(message.author.id, prompt, imageUrl);
 
-                    const effectiveContent = `(User: ${message.author.username}) ${content}`.trim();
-                    const reply = await generateReply(authorId, effectiveContent, imageUrl);
+            if (!reply) return;
 
-                    if (freeWillDelay > 0) {
-                        const timeTaken = Date.now() - startTime;
-                        const targetDelayMs = freeWillDelay * 1000;
-                        if (targetDelayMs > timeTaken) {
-                            await new Promise(resolve => setTimeout(resolve, targetDelayMs - timeTaken));
-                        }
-                    }
-
-                    if (reply && reply.trim().length > 0) {
-                        console.log(`[AI] Reply length: ${reply.length}`);
-                        const chunks = reply.match(/[\s\S]{1,1900}/g) || [reply];
-                        try {
-                            await message.reply({
-                                content: chunks[0],
-                                allowedMentions: { repliedUser: !config.disablePing }
-                            });
-                            for (let i = 1; i < chunks.length; i++) {
-                                await message.channel.send(chunks[i]);
-                            }
-                        } catch (e) {
-                            console.error("[AI] Failed to send reply:", e.message, e.code, e.status);
-                            for (const chunk of chunks) {
-                                await message.channel.send(chunk).catch(err => console.error("[AI] Failed to send fallback:", err.message, err.code));
-                            }
-                        }
-                    }
-                };
-
-                if (isFreeWill && freeWillDelay > 0) {
-                    if (!client.freeWillQueues) client.freeWillQueues = new Map();
-                    const currentQueue = client.freeWillQueues.get(channelId) || Promise.resolve();
-
-                    const nextQueue = currentQueue
-                        .then(() => processReply())
-                        .catch(err => console.error("[AI Queue Error]:", err));
-
-                    client.freeWillQueues.set(channelId, nextQueue);
-                } else {
-                    processReply().catch(err => console.error("[AI Process Error]:", err));
-                }
-            }
-        } catch (error) {
-            console.error("Error in AI messageCreate:", error);
+            await safeSendAIChunks(message, reply);
+        } catch (err) {
+            console.error('[AI Handler Error]', err);
         }
-    });
+    };
+
+    client.on('messageCreate', client._aiHandler);
+    console.log("[AI System] Ready.");
 }
 
 module.exports = {
     loadData,
     saveData,
-    initialize
+    initialize,
+    generateReply,
+    addHistory
 };

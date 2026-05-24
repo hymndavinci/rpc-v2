@@ -1,0 +1,28 @@
+
+@media (max-width: 390px) {
+    body.music-shell .main__inner {
+        padding-left: 10px !important;
+        padding-right: 10px !important;
+    }
+
+    .glass-card {
+        padding: 12px !important;
+    }
+
+    .art-wrapper {
+        width: min(165px, 62vw) !important;
+        max-width: 165px !important;
+    }
+
+    .ctrl-btn {
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+        flex-basis: 34px !important;
+    }
+
+    .pill-btn {
+        font-size: 9px !important;
+        padding: 6px 8px !important;
+    }
+}

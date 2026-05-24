@@ -50,7 +50,7 @@
                             </div>
                             <div class="input-group">
                                 <label class="input-label">Name (Top Line)</label>
-                                <input type="text" id="name" class="input-field" placeholder="e.g. Hymn+ Bot">
+                                <input type="text" id="name" class="input-field" placeholder="e.g. Hymn+ / {username}">
                             </div>
                             <div class="input-group full-width">
                                 <label class="input-label">Application ID (Optional)</label>
@@ -64,11 +64,43 @@
                         <div class="form-grid">
                             <div class="input-group full-width">
                                 <label class="input-label">Details (Second Line)</label>
-                                <input type="text" id="details" class="input-field" placeholder="e.g. Preparing for battle">
+                                <input type="text" id="details" class="input-field" placeholder="e.g. Worker {worker_status} / {worker_ms}">
                             </div>
                             <div class="input-group full-width">
                                 <label class="input-label">State (Third Line)</label>
-                                <input type="text" id="state" class="input-field" placeholder="e.g. Level 99">
+                                <input type="text" id="state" class="input-field" placeholder="e.g. ping={latency} up={uptime} time={time}">
+                            </div>
+                        </div>
+                        <div class="rpc-placeholder-box">
+                            <div class="rpc-placeholder-title">Dynamic placeholders · auto-refresh tiap 30s</div>
+                            <div class="rpc-placeholder-list">
+                                <button type="button" onclick="copyRpcPlaceholder('{ping}')">{ping}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{latency}')">{latency}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{uptime}')">{uptime}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{wib}')">{wib}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{wib_full}')">{wib_full}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{wib_date}')">{wib_date}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{day}')">{day}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{short_date}')">{short_date}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{time}')">{time}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{seconds}')">{seconds}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{date}')">{date}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{worker_status}')">{worker_status}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{worker_ms}')">{worker_ms}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{memory}')">{memory}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{ram}')">{ram}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{guilds}')">{guilds}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{users}')">{users}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{index}')">{index}</button>
+                                <button type="button" onclick="copyRpcPlaceholder('{username}')">{username}</button>
+                            </div>
+                            <div class="rpc-placeholder-note">Bisa dipakai di Name, Details, State, Image Tooltip, dan Button Label.</div>
+                            <div class="rpc-preset-box">
+                                <div class="rpc-placeholder-title">Preset cepat</div>
+                                <button type="button" onclick="applyRpcPreset('dev')">Dev</button>
+                                <button type="button" onclick="applyRpcPreset('worker')">Worker</button>
+                                <button type="button" onclick="applyRpcPreset('wib')">WIB</button>
+                                <button type="button" onclick="applyRpcPreset('system')">System</button>
                             </div>
                         </div>
                     </div>
@@ -172,7 +204,11 @@
                             <div class="form-grid">
                                 <div class="input-group">
                                     <label class="input-label">Large Image URL</label>
-                                    <input type="text" id="largeImage" class="input-field" placeholder="https://...">
+                                    <div style="display:flex;gap:8px;align-items:center;">
+                                        <input type="text" id="largeImage" class="input-field" placeholder="https://..." style="flex:1;">
+                                        <label class="upload-img-btn" title="Upload from file" onclick="triggerImageUpload('largeImage')">📁</label>
+                                        <input type="file" id="upload_largeImage" accept="image/*" style="display:none;" onchange="uploadRpcImage(event,'largeImage')">
+                                    </div>
                                 </div>
                                 <div class="input-group">
                                     <label class="input-label">Large Image Tooltip</label>
@@ -180,7 +216,11 @@
                                 </div>
                                 <div class="input-group">
                                     <label class="input-label">Small Image URL</label>
-                                    <input type="text" id="smallImage" class="input-field" placeholder="https://...">
+                                    <div style="display:flex;gap:8px;align-items:center;">
+                                        <input type="text" id="smallImage" class="input-field" placeholder="https://..." style="flex:1;">
+                                        <label class="upload-img-btn" title="Upload from file" onclick="triggerImageUpload('smallImage')">📁</label>
+                                        <input type="file" id="upload_smallImage" accept="image/*" style="display:none;" onchange="uploadRpcImage(event,'smallImage')">
+                                    </div>
                                 </div>
                                 <div class="input-group">
                                     <label class="input-label">Small Image Tooltip</label>
@@ -219,6 +259,48 @@
     </main>
 
     <script>
+            
+function applyRpcPreset(type) {
+    const name = document.getElementById('name');
+    const details = document.getElementById('details');
+    const state = document.getElementById('state');
+    if (!name || !details || !state) return;
+
+    const presets = {
+        dev: {
+            name: '~/hymn+',
+            details: '{username} · Account {index}',
+            state: 'Ping {latency} • Up {uptime}'
+        },
+        worker: {
+            name: 'Hymn+ Control',
+            details: 'Worker {worker_status} / {worker_ms}',
+            state: 'Ping {latency} • {wib} WIB'
+        },
+        wib: {
+            name: 'H+ System',
+            details: '{day}, {wib_date}',
+            state: '{wib} WIB • Ping {latency}'
+        },
+        system: {
+            name: 'Hymn+',
+            details: 'RAM {memory} • Node {node}',
+            state: '{guilds} guilds • {users} users'
+        }
+    };
+
+    const p = presets[type];
+    if (!p) return;
+    name.value = p.name;
+    details.value = p.details;
+    state.value = p.state;
+}
+
+function copyRpcPlaceholder(text) {
+                navigator.clipboard.writeText(text).catch(() => {});
+                showToast('Copied ' + text, '#ffd84d');
+            }
+
             window.onload = async () => {
                 try {
                     const res = await fetch('/api/rpc');
@@ -501,7 +583,109 @@
             t.classList.add('show');
             setTimeout(() => t.classList.remove('show'), 2000);
         }
+
+        function triggerImageUpload(fieldId) {
+            document.getElementById('upload_' + fieldId).click();
+        }
+
+        async function uploadRpcImage(event, fieldId) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('image', file);
+
+            showToast('Uploading...', '#f39c12');
+
+            try {
+                const res = await fetch('/api/rpc/upload-image', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await res.json();
+                if (result.success) {
+                    document.getElementById(fieldId).value = result.url;
+                    showToast('Image uploaded ✓', '#2ecc71');
+                    saveRpc(null, true);
+                } else {
+                    showToast('Upload failed: ' + (result.message || 'Unknown error'), '#e74c3c');
+                }
+            } catch (e) {
+                console.error(e);
+                showToast('Upload error', '#e74c3c');
+            }
+
+            // Reset input so same file can be re-uploaded
+            event.target.value = '';
+        }
     </script>
+    <style>
+        .upload-img-btn {
+            cursor: pointer;
+            padding: 6px 10px;
+            background: var(--accent-yellow);
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-active);
+            font-size: 16px;
+            font-weight: 700;
+            line-height: 1;
+            transition: transform 120ms ease, box-shadow 120ms ease;
+            white-space: nowrap;
+        }
+        .upload-img-btn:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: var(--shadow);
+        }
+        .upload-img-btn:active {
+            transform: translate(2px, 2px);
+            box-shadow: var(--shadow-active);
+        }
+
+        .rpc-placeholder-box {
+            margin-top: 14px;
+            padding: 12px;
+            background: var(--bg);
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-active);
+        }
+        .rpc-placeholder-title,
+        .rpc-placeholder-note {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .rpc-placeholder-title {
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+        }
+        .rpc-placeholder-note {
+            margin-top: 10px;
+        }
+        .rpc-placeholder-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .rpc-placeholder-list button {
+            min-height: 30px;
+            padding: 4px 9px;
+            background: var(--accent-yellow);
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-active);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .rpc-placeholder-list button:hover {
+            transform: translate(-1px, -1px);
+            box-shadow: var(--shadow);
+        }
+    </style>
 </body>
 
 </html>

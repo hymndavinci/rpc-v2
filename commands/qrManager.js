@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fetch } = require('undici');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const qrPath = path.join(__dirname, '..', 'data', 'qr.json');
 
@@ -13,7 +14,7 @@ function loadData() {
 }
 
 function saveData(data) {
-    fs.writeFileSync(qrPath, JSON.stringify(data, null, 2));
+    atomicWriteJson(qrPath, data, 2);
 }
 
 async function deleteSoon(msg) {

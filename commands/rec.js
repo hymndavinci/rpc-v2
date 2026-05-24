@@ -28,6 +28,7 @@ try {
 
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 const { spawn } = require('child_process');
 
 let ffmpegPath = 'ffmpeg';
@@ -50,7 +51,7 @@ function loadMeta() {
 
 function saveMeta(data) {
     ensureDir();
-    fs.writeFileSync(RECORDINGS_META, JSON.stringify(data, null, 2));
+    atomicWriteJson(RECORDINGS_META, data, 2);
 }
 
 const activeSessions = new Map();

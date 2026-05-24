@@ -1,24 +1,31 @@
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const ALLOWED_PATH = path.join(__dirname, '../data/allowed.json');
 
+// In-memory cache — baca disk sekali aja, update cache kalau ada perubahan
+let _cache = null;
+
 function loadData() {
+    if (_cache) return _cache;
     try {
         if (!fs.existsSync(ALLOWED_PATH)) {
             const dir = path.dirname(ALLOWED_PATH);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             const defaultData = { allowedUsers: [] };
-            fs.writeFileSync(ALLOWED_PATH, JSON.stringify(defaultData, null, 4));
-            return defaultData;
+            atomicWriteJson(ALLOWED_PATH, defaultData, 4);
+            _cache = defaultData;
+            return _cache;
         }
         const data = JSON.parse(fs.readFileSync(ALLOWED_PATH, 'utf8'));
-        // Ensure structure
         if (!data.allowedUsers) data.allowedUsers = [];
-        return data;
+        _cache = data;
+        return _cache;
     } catch (e) {
         console.error('[Allowed Manager] Error loading data:', e);
-        return { allowedUsers: [] };
+        _cache = { allowedUsers: [] };
+        return _cache;
     }
 }
 
@@ -26,7 +33,8 @@ function saveData(data) {
     try {
         const dir = path.dirname(ALLOWED_PATH);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(ALLOWED_PATH, JSON.stringify(data, null, 4));
+        atomicWriteJson(ALLOWED_PATH, data, 4);
+        _cache = data; // update cache setelah save
     } catch (e) {
         console.error('[Allowed Manager] Error saving data:', e);
     }
@@ -53,8 +61,8 @@ function removeAllowedUser(userId) {
 }
 
 function isAllowed(userId) {
-    const data = loadData();
-    return data.allowedUsers.includes(userId);
+    // Pakai cache — ga baca disk sama sekali
+    return loadData().allowedUsers.includes(userId);
 }
 
 module.exports = {

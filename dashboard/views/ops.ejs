@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ops Center — Hymn+</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" href="/favicon.ico">
+    <style>
+        .ops-grid { display:grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; }
+        .ops-card { grid-column: span 6; background: var(--surface); border: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1rem; }
+        .ops-card--wide { grid-column: span 12; }
+        .ops-card--third { grid-column: span 4; }
+        @media (max-width: 1100px) { .ops-card, .ops-card--third { grid-column: span 12; } }
+        .ops-head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; margin-bottom:.85rem; }
+        .ops-title { margin:0; font-size:1.05rem; font-weight:900; }
+        .ops-eyebrow { margin:0 0 .2rem; font-family:var(--font-mono); font-size:.72rem; text-transform:uppercase; letter-spacing:.07em; }
+        .ops-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+        .ops-btn { border: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); background:#fff; padding:.55rem .8rem; font-weight:800; cursor:pointer; }
+        .ops-btn:hover { transform: translate(-1px,-1px); box-shadow: var(--shadow-hover); }
+        .ops-btn--danger { background: var(--accent-red); }
+        .ops-btn--main { background: var(--accent-yellow); }
+        .ops-list { display:flex; flex-direction:column; gap:.55rem; }
+        .ops-row { display:flex; align-items:center; justify-content:space-between; gap:.8rem; padding:.65rem .75rem; border:2px solid rgba(0,0,0,.16); border-radius:12px; background:#fff; }
+        .ops-row__main { min-width:0; }
+        .ops-row__title { font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .ops-row__sub { font-size:.78rem; opacity:.72; font-family:var(--font-mono); margin-top:.15rem; }
+        .ops-badge { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; padding:.22rem .5rem; border:2px solid #111; border-radius:999px; font-size:.72rem; font-weight:900; white-space:nowrap; }
+        .ops-badge--ok { background: var(--accent-green); }
+        .ops-badge--warn { background: var(--accent-yellow); }
+        .ops-badge--bad { background: var(--accent-red); }
+        .ops-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.7rem; }
+        .ops-metric { border:2px solid rgba(0,0,0,.16); border-radius:14px; padding:.75rem; background:#fff; }
+        .ops-metric__label { font-size:.72rem; font-family:var(--font-mono); text-transform:uppercase; letter-spacing:.06em; opacity:.72; }
+        .ops-metric__value { font-size:1.2rem; font-weight:950; margin-top:.25rem; }
+        .ops-table { width:100%; border-collapse:separate; border-spacing:0 .45rem; }
+        .ops-table th { text-align:left; font-family:var(--font-mono); font-size:.7rem; text-transform:uppercase; opacity:.7; padding:0 .6rem; }
+        .ops-table td { background:#fff; border-top:2px solid rgba(0,0,0,.16); border-bottom:2px solid rgba(0,0,0,.16); padding:.6rem; font-size:.86rem; }
+        .ops-table td:first-child { border-left:2px solid rgba(0,0,0,.16); border-radius:12px 0 0 12px; font-weight:800; }
+        .ops-table td:last-child { border-right:2px solid rgba(0,0,0,.16); border-radius:0 12px 12px 0; }
+        .ops-kv { display:grid; grid-template-columns: 1fr auto; gap:.4rem .8rem; font-size:.86rem; }
+        .ops-kv dt { font-family:var(--font-mono); opacity:.72; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .ops-kv dd { margin:0; font-weight:900; text-align:right; }
+        .ops-empty { padding:1rem; border:2px dashed rgba(0,0,0,.25); border-radius:14px; text-align:center; opacity:.75; }
+        .ops-code { font-family:var(--font-mono); font-size:.75rem; word-break:break-all; }
+    </style>
+</head>
+<body class="app-shell">
+    <%- include('partials/super_button') %>
+
+    <main class="main">
+        <div class="main__inner">
+            <header class="page-header">
+                <div>
+                    <p class="page-header__eyebrow">Operations</p>
+                    <h1 class="page-header__title">Ops <span class="accent">Center</span></h1>
+                    <p class="page-header__hint">Runtime health, backups, config status, and cleanup tools. Secrets are never printed here.</p>
+                </div>
+                <div class="ops-actions">
+                    <button class="ops-btn ops-btn--main" id="refreshBtn"><i class="fas fa-rotate"></i> Refresh</button>
+                    <button class="ops-btn" id="cleanupBtn"><i class="fas fa-broom"></i> Clean old outputs</button>
+                </div>
+            </header>
+
+            <section class="ops-grid">
+                <article class="ops-card ops-card--third">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Runtime</p><h2 class="ops-title">Process</h2></div><span class="ops-badge ops-badge--ok" id="runtimeBadge">Loading</span></div>
+                    <div class="ops-metrics">
+                        <div class="ops-metric"><div class="ops-metric__label">Uptime</div><div class="ops-metric__value" id="procUptime">—</div></div>
+                        <div class="ops-metric"><div class="ops-metric__label">RSS</div><div class="ops-metric__value" id="procRss">—</div></div>
+                        <div class="ops-metric"><div class="ops-metric__label">Heap</div><div class="ops-metric__value" id="procHeap">—</div></div>
+                        <div class="ops-metric"><div class="ops-metric__label">Node</div><div class="ops-metric__value" id="procNode">—</div></div>
+                    </div>
+                </article>
+
+                <article class="ops-card ops-card--third">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Storage</p><h2 class="ops-title">Disk</h2></div><span class="ops-badge" id="diskBadge">—</span></div>
+                    <dl class="ops-kv" id="storageKv"></dl>
+                </article>
+
+                <article class="ops-card ops-card--third">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Commands</p><h2 class="ops-title">Command map</h2></div><span class="ops-badge ops-badge--ok" id="cmdBadge">—</span></div>
+                    <div class="ops-list" id="commandCats"></div>
+                </article>
+
+                <article class="ops-card ops-card--wide">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Accounts</p><h2 class="ops-title">Active clients</h2></div></div>
+                    <div id="accountsList" class="ops-list"></div>
+                </article>
+
+                <article class="ops-card">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Config</p><h2 class="ops-title">Secrets presence</h2></div></div>
+                    <div id="secretList" class="ops-list"></div>
+                </article>
+
+                <article class="ops-card">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Config</p><h2 class="ops-title">Runtime toggles</h2></div></div>
+                    <dl class="ops-kv" id="settingsKv"></dl>
+                </article>
+
+                <article class="ops-card ops-card--wide">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Backups</p><h2 class="ops-title">Saved archives</h2></div><span class="ops-code" id="backupDir">—</span></div>
+                    <div id="backupList" class="ops-list"></div>
+                </article>
+
+                <article class="ops-card ops-card--wide">
+                    <div class="ops-head"><div><p class="ops-eyebrow">Data</p><h2 class="ops-title">JSON health</h2></div><span class="ops-badge" id="jsonBadge">—</span></div>
+                    <div id="jsonHealth" class="ops-list"></div>
+                </article>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        function fmtBytes(b) {
+            var n = Number(b || 0);
+            if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+            if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MB';
+            if (n >= 1024) return (n / 1024).toFixed(2) + ' KB';
+            return n + ' B';
+        }
+        function fmtUptime(s) {
+            s = Number(s || 0);
+            var d = Math.floor(s / 86400); s %= 86400;
+            var h = Math.floor(s / 3600); s %= 3600;
+            var m = Math.floor(s / 60);
+            if (d) return d + 'd ' + h + 'h';
+            if (h) return h + 'h ' + m + 'm';
+            return m + 'm';
+        }
+        function esc(v) { return window.escapeHtml ? window.escapeHtml(v) : String(v ?? ''); }
+        function badgeClass(ok, warn) { return ok ? 'ops-badge ops-badge--ok' : warn ? 'ops-badge ops-badge--warn' : 'ops-badge ops-badge--bad'; }
+
+        async function api(url, opts) {
+            var res = await fetch(url, opts);
+            var data = await res.json().catch(function(){ return {}; });
+            if (!res.ok || data.success === false) throw new Error(data.error || 'Request failed');
+            return data;
+        }
+
+        function renderAccounts(items) {
+            var el = document.getElementById('accountsList');
+            if (!items.length) { el.innerHTML = '<div class="ops-empty">No active clients</div>'; return; }
+            el.innerHTML = items.map(function (a) {
+                var ok = a.ready;
+                return '<div class="ops-row">' +
+                    '<div class="ops-row__main"><div class="ops-row__title">Akun ' + a.index + ' — ' + esc(a.username || 'not ready') + '</div>' +
+                    '<div class="ops-row__sub">guilds ' + a.guilds + ' · ping ' + (a.ping ?? 'N/A') + 'ms · commands ' + a.commandCount + '</div></div>' +
+                    '<span class="' + badgeClass(ok, false) + '">' + (ok ? 'READY' : 'DOWN') + '</span>' +
+                '</div>';
+            }).join('');
+        }
+
+        function renderSecrets(items) {
+            document.getElementById('secretList').innerHTML = items.map(function (x) {
+                return '<div class="ops-row"><div class="ops-row__main"><div class="ops-row__title">' + esc(x.key) + '</div></div>' +
+                    '<span class="' + badgeClass(x.present, false) + '">' + (x.present ? 'SET' : 'MISSING') + '</span></div>';
+            }).join('');
+        }
+
+        function renderSettings(items) {
+            document.getElementById('settingsKv').innerHTML = items.map(function (x) {
+                return '<dt>' + esc(x.key) + '</dt><dd class="ops-code">' + esc(x.value || '—') + '</dd>';
+            }).join('');
+        }
+
+        function renderStorage(data) {
+            var disk = data.disk || {};
+            var pct = Number(disk.percent || 0);
+            var badge = document.getElementById('diskBadge');
+            badge.className = badgeClass(pct < 75, pct < 90);
+            badge.textContent = pct + '%';
+            var rows = [
+                ['Disk used', (disk.usedHuman || '—') + ' / ' + (disk.totalHuman || '—')],
+                ['Free', disk.freeHuman || '—'],
+                ['Worker outputs', data.storage.workerOutputs.human],
+                ['Browser cache', data.storage.playwrightCache.human],
+                ['Uploads', data.storage.uploads.human],
+                ['Data', data.storage.data.human],
+                ['Backups', data.storage.backups.human],
+                ['node_modules', data.storage.nodeModules.human],
+            ];
+            document.getElementById('storageKv').innerHTML = rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('');
+        }
+
+        function renderCommands(data) {
+            document.getElementById('cmdBadge').textContent = data.commands.total + ' files';
+            document.getElementById('commandCats').innerHTML = data.commands.categories.slice(0, 8).map(function (c) {
+                return '<div class="ops-row"><div class="ops-row__main"><div class="ops-row__title">' + esc(c.name) + '</div></div><span class="ops-badge ops-badge--ok">' + c.count + '</span></div>';
+            }).join('') || '<div class="ops-empty">No command files</div>';
+        }
+
+        function renderBackups(data) {
+            document.getElementById('backupDir').textContent = data.backups.dir;
+            var items = data.backups.items || [];
+            if (!items.length) { document.getElementById('backupList').innerHTML = '<div class="ops-empty">No backups found</div>'; return; }
+            document.getElementById('backupList').innerHTML = items.map(function (b) {
+                return '<div class="ops-row"><div class="ops-row__main"><div class="ops-row__title">' + esc(b.name) + '</div>' +
+                    '<div class="ops-row__sub">' + b.sizeHuman + ' · ' + new Date(b.modifiedAt).toLocaleString() + '</div></div>' +
+                    '<div class="ops-actions"><a class="ops-btn" href="/api/ops/backups/' + encodeURIComponent(b.name) + '/download">Download</a>' +
+                    '<button class="ops-btn ops-btn--danger" onclick="deleteBackup(\'' + esc(b.name).replace(/'/g, '\\&#039;') + '\')">Delete</button></div></div>';
+            }).join('');
+        }
+
+        function renderJsonHealth(data) {
+            var health = data.dataHealth || { total: 0, ok: 0, broken: [] };
+            var badge = document.getElementById('jsonBadge');
+            var ok = health.broken.length === 0;
+            badge.className = badgeClass(ok, false);
+            badge.textContent = health.ok + '/' + health.total + ' OK';
+            if (!health.broken.length) {
+                document.getElementById('jsonHealth').innerHTML = '<div class="ops-row"><div class="ops-row__main"><div class="ops-row__title">All JSON files parse cleanly</div><div class="ops-row__sub">Checked ' + health.total + ' file(s)</div></div><span class="ops-badge ops-badge--ok">OK</span></div>';
+                return;
+            }
+            document.getElementById('jsonHealth').innerHTML = health.broken.map(function (x) {
+                return '<div class="ops-row"><div class="ops-row__main"><div class="ops-row__title">' + esc(x.file) + '</div><div class="ops-row__sub">' + esc(x.error) + '</div></div><span class="ops-badge ops-badge--bad">BROKEN</span></div>';
+            }).join('');
+        }
+
+        async function loadOps() {
+            var data = await api('/api/ops/status');
+            document.getElementById('runtimeBadge').textContent = 'LIVE';
+            document.getElementById('procUptime').textContent = fmtUptime(data.process.uptimeSeconds);
+            document.getElementById('procRss').textContent = fmtBytes(data.process.memory.rss);
+            document.getElementById('procHeap').textContent = fmtBytes(data.process.memory.heapUsed) + ' / ' + fmtBytes(data.process.memory.heapTotal);
+            document.getElementById('procNode').textContent = data.process.node;
+            renderStorage(data);
+            renderCommands(data);
+            renderAccounts(data.accounts || []);
+            renderSecrets(data.env.secrets || []);
+            renderSettings(data.env.settings || []);
+            renderBackups(data);
+            renderJsonHealth(data);
+        }
+
+        async function deleteBackup(name) {
+            if (!confirm('Delete backup: ' + name + '?')) return;
+            try {
+                await api('/api/ops/backups/' + encodeURIComponent(name), { method: 'DELETE' });
+                showToast('Backup deleted', 'success');
+                await loadOps();
+            } catch (e) { showToast(e.message, 'error'); }
+        }
+
+        document.getElementById('refreshBtn').addEventListener('click', function () { loadOps().catch(function(e){ showToast(e.message, 'error'); }); });
+        document.getElementById('cleanupBtn').addEventListener('click', async function () {
+            if (!confirm('Clean worker outputs older than CLEANUP_AFTER_MS?')) return;
+            try {
+                var result = await api('/api/ops/cleanup-worker-outputs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                showToast('Removed ' + result.removed + ' file(s), ' + result.bytesHuman, 'success');
+                await loadOps();
+            } catch (e) { showToast(e.message, 'error'); }
+        });
+        loadOps().catch(function(e){ showToast(e.message, 'error'); });
+        setInterval(function () { if (!document.hidden) loadOps().catch(function(){}); }, 30000);
+    </script>
+</body>
+</html>

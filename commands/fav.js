@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const { joinVoiceChannel } = require('@discordjs/voice');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const favsFile = path.join(__dirname, '../data/playlists.json');
 
 function loadFavs() {
     if (!fs.existsSync(favsFile)) {
-        fs.writeFileSync(favsFile, '{}');
+        atomicWriteJson(favsFile, {}, 2);
     }
     const data = JSON.parse(fs.readFileSync(favsFile, 'utf8'));
     if (!data.fav) {
@@ -17,7 +18,7 @@ function loadFavs() {
 }
 
 function saveFavs(data) {
-    fs.writeFileSync(favsFile, JSON.stringify(data, null, 2));
+    atomicWriteJson(favsFile, data, 2);
 }
 
 module.exports = {
@@ -136,7 +137,8 @@ module.exports = {
                         let added = 0;
                         const loadingMsg = await message.channel.send(`\`\`\`Loading ${data.fav.length} favorite tracks...\`\`\``);
 
-                        for (const song of data.fav) {
+                        const maxLoad = parseInt(process.env.MUSIC_MAX_QUEUE_SIZE || '50', 10);
+                        for (const song of data.fav.slice(0, maxLoad)) {
                             try {
                                 const lRes = await client.lavalink.loadTracks(song.uri);
                                 let trackToLoad;

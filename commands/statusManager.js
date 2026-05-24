@@ -1,8 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const STATUS_FILE = path.join(DATA_DIR, 'status.json');
+const LEGACY_STATUS_FILE = path.join(DATA_DIR, 'status.json');
 
 const defaultData = {
     status: 'online',
@@ -10,20 +11,56 @@ const defaultData = {
     emoji: ''
 };
 
-function loadData() {
-    if (!fs.existsSync(STATUS_FILE)) return defaultData;
-    try {
-        const loaded = JSON.parse(fs.readFileSync(STATUS_FILE, 'utf8'));
-        return { ...defaultData, ...loaded };
-    } catch (e) { return defaultData; }
+function normalizeAccountIndex(accountIndex) {
+    const parsed = Number.parseInt(accountIndex, 10);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-function saveData(data) {
+function getStatusFile(accountIndex) {
+    const normalized = normalizeAccountIndex(accountIndex);
+    if (!normalized) return LEGACY_STATUS_FILE;
+    return path.join(DATA_DIR, `status_${normalized}.json`);
+}
+
+function safeReadJson(file) {
+    if (!fs.existsSync(file)) return null;
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (_) {
+        return null;
+    }
+}
+
+function sanitizeData(data = {}) {
+    return {
+        ...defaultData,
+        ...data,
+        status: ['online', 'idle', 'dnd', 'invisible'].includes(data.status) ? data.status : defaultData.status,
+        custom_status: String(data.custom_status || data.text || '').slice(0, 128),
+        emoji: String(data.emoji || '').slice(0, 128)
+    };
+}
+
+function loadData(accountIndex) {
+    const accountFile = getStatusFile(accountIndex);
+    const accountData = safeReadJson(accountFile);
+    if (accountData) return sanitizeData(accountData);
+
+    // Backward compatibility: old installs only have data/status.json.
+    // It is used as seed only until the selected account saves its own status_N.json.
+    const legacyData = safeReadJson(LEGACY_STATUS_FILE);
+    if (legacyData) return sanitizeData(legacyData);
+
+    return { ...defaultData };
+}
+
+function saveData(data, accountIndex) {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    // Merge with existing to avoid overwriting missing keys if any
-    const existing = loadData();
-    const newData = { ...existing, ...data };
-    fs.writeFileSync(STATUS_FILE, JSON.stringify(newData, null, 2));
+
+    const file = getStatusFile(accountIndex);
+    const existing = loadData(accountIndex);
+    const newData = sanitizeData({ ...existing, ...data });
+    atomicWriteJson(file, newData, 2);
 }
 
 function parseEmoji(text) {
@@ -45,16 +82,17 @@ function parseEmoji(text) {
 }
 
 function getStatusActivity(data) {
-    if (!data.custom_status && !data.emoji) return null;
+    const safe = sanitizeData(data);
+    if (!safe.custom_status && !safe.emoji) return null;
 
     const activity = {
         type: 'CUSTOM',
         name: 'Custom Status',
-        state: data.custom_status || ' ', // FIX: Use space if empty to prevent "Custom Status" text
+        state: safe.custom_status || ' ',
     };
 
-    if (data.emoji) {
-        activity.emoji = parseEmoji(data.emoji);
+    if (safe.emoji) {
+        activity.emoji = parseEmoji(safe.emoji);
     }
 
     return activity;
@@ -63,5 +101,6 @@ function getStatusActivity(data) {
 module.exports = {
     loadData,
     saveData,
-    getStatusActivity
+    getStatusActivity,
+    getStatusFile
 };

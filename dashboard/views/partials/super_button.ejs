@@ -36,6 +36,12 @@
             <span class="nav-item__text">Quests</span>
         </a>
 
+        <a href="/worker" class="nav-item <%= page === 'worker' ? 'nav-item--active' : '' %>">
+            <span class="nav-item__ico"><i class="fas fa-server" aria-hidden="true"></i></span>
+            <span class="nav-item__text">Worker</span>
+        </a>
+
+
         <p class="sidebar__label">Operations</p>
         <a href="/commands" class="nav-item <%= page === 'commands' ? 'nav-item--active' : '' %>">
             <span class="nav-item__ico"><i class="fas fa-sliders" aria-hidden="true"></i></span>
@@ -49,6 +55,10 @@
             <span class="nav-item__ico"><i class="fas fa-database" aria-hidden="true"></i></span>
             <span class="nav-item__text">Cloner</span>
         </a>
+        <a href="/ops" class="nav-item <%= page === 'ops' ? 'nav-item--active' : '' %>">
+            <span class="nav-item__ico"><i class="fas fa-screwdriver-wrench" aria-hidden="true"></i></span>
+            <span class="nav-item__text">Ops Center</span>
+        </a>
     </div>
 
     <div class="sidebar__footer sidebar-footer">
@@ -56,9 +66,15 @@
         <div class="sidebar-account-switcher">
             <form action="/switch-account" method="POST" id="accountSwitchForm">
                 <select name="index" onchange="document.getElementById('accountSwitchForm').submit()" class="account-select">
-                    <% for (var i = 0; i < (typeof accountCount !== 'undefined' ? accountCount : 3); i++) { %>
-                    <option value="<%= i %>">Account <%= i + 1 %><%= i === 0 ? ' (Main)' : '' %></option>
-                    <% } %>
+                    <%
+                    var accounts = (typeof availableAccounts !== 'undefined' && availableAccounts && availableAccounts.length)
+                        ? availableAccounts
+                        : Array.from({ length: (typeof accountCount !== 'undefined' ? accountCount : 1) }, function (_, i) { return { index: i, number: i + 1, username: '', isMain: i === 0 }; });
+                    var currentAccount = (typeof activeAccount !== 'undefined' ? activeAccount : 0);
+                    accounts.forEach(function (acc) {
+                    %>
+                    <option value="<%= acc.index %>" <%= acc.index === currentAccount ? 'selected' : '' %>>Account <%= acc.number %><%= acc.isMain ? ' (Main)' : '' %><%= acc.username ? ' - ' + acc.username : '' %></option>
+                    <% }); %>
                 </select>
             </form>
         </div>
@@ -163,12 +179,6 @@
         }
     });
 
-    var getCookie = function (name) {
-        var value = '; ' + document.cookie;
-        var parts = value.split('; ' + name + '=');
-        if (parts.length === 2) return parts.pop().split(';').shift();
-        return '0';
-    };
     var accountSelect = document.querySelector('.account-select');
-    if (accountSelect) accountSelect.value = getCookie('active_account') || '0';
+    if (accountSelect && !accountSelect.value) accountSelect.selectedIndex = 0;
 </script>

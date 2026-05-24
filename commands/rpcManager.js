@@ -2,9 +2,55 @@ const fs = require('fs');
 const path = require('path');
 const { RichPresence } = require('discord.js-selfbot-v13');
 const statusManager = require('./statusManager');
+const { atomicWriteJson } = require('../utils/atomicJson');
+
+let workerClient = null;
+try { workerClient = require('../utils/workerClient'); } catch (_) { workerClient = null; }
+
+const lastPresenceFingerprints = new Map();
+const lastRpcUpdateLogs = new Map();
+let workerHealthCache = { at: 0, status: 'OFF', ms: 'N/A' };
+
+function envBool(name, fallback = false) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    return ['1', 'true', 'yes', 'on'].includes(String(raw).trim().toLowerCase());
+}
+
+function envInt(name, fallback, min = 0) {
+    const n = Number.parseInt(process.env[name], 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, n);
+}
+
+function getRpcLogMode() {
+    const mode = String(process.env.RPC_LOG_MODE || 'compact').trim().toLowerCase();
+    if (['silent', 'compact', 'verbose'].includes(mode)) return mode;
+    if (envBool('RPC_VERBOSE_LOGS', false)) return 'verbose';
+    if (envBool('RPC_SILENT_LOGS', false)) return 'silent';
+    return 'compact';
+}
+
+function shouldLogRpcUpdate(accountIndex) {
+    const mode = getRpcLogMode();
+    if (mode === 'silent') return false;
+    if (mode === 'verbose') return true;
+
+    const now = Date.now();
+    const key = String(accountIndex || 1);
+    const interval = envInt('RPC_LOG_INTERVAL_MS', 60 * 60 * 1000, 30 * 1000);
+    const last = lastRpcUpdateLogs.get(key) || 0;
+
+    if (now - last < interval) return false;
+    lastRpcUpdateLogs.set(key, now);
+    return true;
+}
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const RPC_FILE = path.join(DATA_DIR, 'rpc.json');
+
+function getRpcFile(accountIndex) {
+    return path.join(DATA_DIR, `rpc_${accountIndex || 1}.json`);
+}
 
 const defaultData = {
     enabled: false,
@@ -29,15 +75,17 @@ const defaultData = {
     selectedGame: 'none'
 };
 
-function loadData() {
-    if (!fs.existsSync(RPC_FILE)) return defaultData;
+function loadData(accountIndex) {
+    const RPC_FILE = getRpcFile(accountIndex);
+    if (!fs.existsSync(RPC_FILE)) return { ...defaultData };
     try {
         const loaded = JSON.parse(fs.readFileSync(RPC_FILE, 'utf8'));
         return { ...defaultData, ...loaded };
-    } catch (e) { return defaultData; }
+    } catch (e) { return { ...defaultData }; }
 }
 
-function saveData(data) {
+function saveData(data, accountIndex) {
+    const RPC_FILE = getRpcFile(accountIndex);
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
     const startOffset = parseInt(data.startTimestamp);
@@ -65,28 +113,36 @@ function saveData(data) {
         }
     }
 
-    fs.writeFileSync(RPC_FILE, JSON.stringify(data, null, 2));
+    atomicWriteJson(RPC_FILE, data, 2);
 
-    // Clear cache supaya image baru di-resolve ulang
-    clearImageCache();
+    // Clear cache supaya image baru di-resolve ulang (per-account cache)
+    clearImageCache(accountIndex);
 }
 
 function isExternalURL(url) {
     return url && (url.startsWith('http://') || url.startsWith('https://'));
 }
 
-// Cache hasil resolve external image supaya nggak spam API tiap heartbeat
-const imageCache = new Map();
+// Cache hasil resolve external image per akun supaya nggak spam API tiap heartbeat
+const imageCaches = new Map(); // key: accountIndex -> Map
 
-// Clear cache kalau RPC data berubah (ganti image URL)
-function clearImageCache() {
-    imageCache.clear();
+function getImageCache(accountIndex) {
+    const key = accountIndex || 1;
+    if (!imageCaches.has(key)) imageCaches.set(key, new Map());
+    return imageCaches.get(key);
 }
 
-async function resolveImages(largeImage, smallImage, appId, client) {
+// Clear cache kalau RPC data berubah (ganti image URL)
+function clearImageCache(accountIndex) {
+    const key = accountIndex || 1;
+    if (imageCaches.has(key)) imageCaches.get(key).clear();
+}
+
+async function resolveImages(largeImage, smallImage, appId, client, accountIndex) {
     const result = { large: largeImage || null, small: smallImage || null };
     if (!appId || !client || !client.user) return result;
 
+    const imageCache = getImageCache(accountIndex);
     const toResolve = [];
     const keys = [];
 
@@ -124,7 +180,135 @@ async function resolveImages(largeImage, smallImage, appId, client) {
     return result;
 }
 
-async function setPresence(client, data) {
+
+function formatUptime(ms) {
+    const totalSec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+}
+
+function safeText(value, maxLen = 128) {
+    return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+async function getWorkerContext() {
+    const now = Date.now();
+    if (now - workerHealthCache.at < 25_000) return workerHealthCache;
+
+    if (!workerClient || !workerClient.isConfigured || !workerClient.isConfigured()) {
+        workerHealthCache = { at: now, status: 'OFF', ms: 'N/A' };
+        return workerHealthCache;
+    }
+
+    const started = Date.now();
+    try {
+        const health = await Promise.race([
+            workerClient.getHealth(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4_000))
+        ]);
+        const ms = Date.now() - started;
+        const online = health && health.success !== false;
+        workerHealthCache = { at: now, status: online ? 'ON' : 'OFF', ms: `${ms}ms` };
+    } catch (_) {
+        workerHealthCache = { at: now, status: 'OFF', ms: 'N/A' };
+    }
+    return workerHealthCache;
+}
+
+async function buildTemplateContext(client, accountIndex) {
+    const now = new Date();
+    const pingNum = Math.max(0, Math.round(client?.ws?.ping || 0));
+    const worker = await getWorkerContext();
+    const guilds = client?.guilds?.cache?.size || 0;
+    const mem = process.memoryUsage();
+    const memMb = Math.round((mem.heapUsed || 0) / 1024 / 1024);
+    const rssMb = Math.round((mem.rss || 0) / 1024 / 1024);
+    let users = 0;
+    try {
+        users = client.guilds.cache.reduce((sum, guild) => sum + (guild.memberCount || 0), 0);
+    } catch (_) {
+        users = 0;
+    }
+
+    const wibTime = now.toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+    });
+    const wibFull = now.toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    });
+    const wibDate = now.toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+    });
+    const day = now.toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        weekday: 'long'
+    });
+    const shortDate = now.toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: '2-digit'
+    });
+    const isoDate = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+
+    return {
+        ping: String(pingNum),
+        latency: `${pingNum}ms`,
+        uptime: formatUptime(client?.uptime || process.uptime() * 1000),
+        process_uptime: formatUptime(process.uptime() * 1000),
+        time: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }),
+        seconds: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+        date: now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }),
+        wib: wibTime,
+        wib_full: wibFull,
+        wib_date: wibDate,
+        day,
+        short_date: shortDate,
+        iso_date: isoDate,
+        memory: `${memMb}MB`,
+        ram: `${memMb}MB`,
+        rss: `${rssMb}MB`,
+        platform: process.platform,
+        node: process.version,
+        pid: String(process.pid),
+        worker_status: worker.status,
+        worker_ms: worker.ms,
+        accounts: String(process.env.TOKENS ? process.env.TOKENS.split(',').filter(Boolean).length : ''),
+        guilds: String(guilds),
+        users: String(users),
+        index: String(accountIndex || 1),
+        account: String(accountIndex || 1),
+        username: client?.user?.username || '',
+        tag: client?.user?.tag || client?.user?.username || ''
+    };
+}
+
+function renderTemplate(input, ctx, maxLen = 128) {
+    const raw = String(input || '');
+    if (!raw) return '';
+    return safeText(raw.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+        return Object.prototype.hasOwnProperty.call(ctx, key) ? ctx[key] : match;
+    }), maxLen);
+}
+
+function makePresenceFingerprint(payload) {
+    try { return JSON.stringify(payload); } catch (_) { return String(Date.now()); }
+}
+
+async function setPresence(client, data, accountIndex) {
     if (!client.user) return;
 
     try {
@@ -132,13 +316,21 @@ async function setPresence(client, data) {
 
         if (data.enabled) {
             const appId = data.applicationId || client.user.id;
+            const ctx = await buildTemplateContext(client, accountIndex);
+            const renderedName = renderTemplate(data.name || 'Hymn+', ctx, 128);
+            const renderedDetails = renderTemplate(data.details || '', ctx, 128);
+            const renderedState = renderTemplate(data.state || '', ctx, 128);
+            const renderedLargeText = renderTemplate(data.largeText || '', ctx, 128);
+            const renderedSmallText = renderTemplate(data.smallText || '', ctx, 128);
+            const renderedButton1Text = renderTemplate(data.button1Text || '', ctx, 32);
+            const renderedButton2Text = renderTemplate(data.button2Text || '', ctx, 32);
 
             const rpcActivity = {
                 type: data.type.toUpperCase(),
                 application_id: appId,
-                name: data.name || 'Hymn+',
-                details: data.details || undefined,
-                state: data.state || undefined,
+                name: renderedName || 'Hymn+',
+                details: renderedDetails || undefined,
+                state: renderedState || undefined,
                 assets: {},
                 buttons: [],
                 metadata: { button_urls: [] }
@@ -191,26 +383,26 @@ async function setPresence(client, data) {
 
                 // Resolve images with (possibly spoofed) appId
                 const spoofAppId = rpcActivity.application_id;
-                const images = await resolveImages(data.largeImage, data.smallImage, spoofAppId, client);
+                const images = await resolveImages(data.largeImage, data.smallImage, spoofAppId, client, accountIndex);
                 if (images.large) {
                     rpcActivity.assets.large_image = images.large;
-                    if (data.largeText) rpcActivity.assets.large_text = data.largeText;
+                    if (renderedLargeText) rpcActivity.assets.large_text = renderedLargeText;
                 }
                 if (images.small) {
                     rpcActivity.assets.small_image = images.small;
-                    if (data.smallText) rpcActivity.assets.small_text = data.smallText;
+                    if (renderedSmallText) rpcActivity.assets.small_text = renderedSmallText;
                 }
 
             } else {
                 // Normal mode — resolve external images
-                const images = await resolveImages(data.largeImage, data.smallImage, appId, client);
+                const images = await resolveImages(data.largeImage, data.smallImage, appId, client, accountIndex);
                 if (images.large) {
                     rpcActivity.assets.large_image = images.large;
-                    if (data.largeText) rpcActivity.assets.large_text = data.largeText;
+                    if (renderedLargeText) rpcActivity.assets.large_text = renderedLargeText;
                 }
                 if (images.small) {
                     rpcActivity.assets.small_image = images.small;
-                    if (data.smallText) rpcActivity.assets.small_text = data.smallText;
+                    if (renderedSmallText) rpcActivity.assets.small_text = renderedSmallText;
                 }
             }
 
@@ -218,15 +410,15 @@ async function setPresence(client, data) {
 
             // Buttons
             const isValidUrl = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
-            if (data.button1Text && isValidUrl(data.button1Url)) {
-                rpcActivity.buttons.push(data.button1Text);
+            if (renderedButton1Text && isValidUrl(data.button1Url)) {
+                rpcActivity.buttons.push(renderedButton1Text);
                 rpcActivity.metadata.button_urls.push(data.button1Url);
             }
-            if (data.button2Text && isValidUrl(data.button2Url)) {
-                rpcActivity.buttons.push(data.button2Text);
+            if (renderedButton2Text && isValidUrl(data.button2Url)) {
+                rpcActivity.buttons.push(renderedButton2Text);
                 rpcActivity.metadata.button_urls.push(data.button2Url);
             }
-            if (rpcActivity.buttons.length === 0) {
+            if (rpcActivity.buttons && rpcActivity.buttons.length === 0) {
                 delete rpcActivity.buttons;
                 delete rpcActivity.metadata;
             }
@@ -235,17 +427,28 @@ async function setPresence(client, data) {
         }
 
         // Custom Status Activity
-        const statusData = statusManager.loadData();
+        const statusData = statusManager.loadData(accountIndex);
         const statusActivity = statusManager.getStatusActivity(statusData);
         if (statusActivity) {
             activities.push(statusActivity);
         }
 
-        // Set Presence
-        await client.user.setPresence({
+        const presencePayload = {
             status: statusData.status || 'online',
             activities: activities
-        });
+        };
+
+        const fpKey = `${client.user.id}:${accountIndex || 1}`;
+        const fp = makePresenceFingerprint(presencePayload);
+        if (lastPresenceFingerprints.get(fpKey) === fp) return;
+
+        // Set Presence
+        await client.user.setPresence(presencePayload);
+        lastPresenceFingerprints.set(fpKey, fp);
+        if (data.enabled && shouldLogRpcUpdate(accountIndex)) {
+            const activity = presencePayload.activities[0] || {};
+            console.log(`[RPC] Updated akun ${accountIndex || 1}: ${activity.details || activity.name || 'activity'} | ${activity.state || '-'}`);
+        }
 
     } catch (e) {
         console.error("[RPC] Error setting presence:", e);
@@ -256,8 +459,10 @@ module.exports = {
     loadData,
     saveData,
     setPresence,
-    initialize: async (client) => {
-        const data = loadData();
-        await setPresence(client, data);
+    renderTemplate,
+    buildTemplateContext,
+    initialize: async (client, accountIndex) => {
+        const data = loadData(accountIndex);
+        await setPresence(client, data, accountIndex);
     }
 };

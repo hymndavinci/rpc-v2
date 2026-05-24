@@ -105,36 +105,97 @@ class QuestManager {
         }
     }
 
+    getProgressValue(quest, taskName) {
+        return Number(quest.userStatus?.progress?.[taskName]?.value || 0);
+    }
+
+    updateQuestFromResponse(quest, res) {
+        const status = res?.user_status || res;
+        if (status) quest.updateUserStatus(status);
+    }
+
+    isBadRequest(error) {
+        const code = error?.status || error?.code || error?.rawError?.code;
+        const message = String(error?.message || '').toLowerCase();
+        return code === 400 || message.includes('400') || message.includes('bad request');
+    }
+
+    async refreshQuest(quest) {
+        try {
+            const res = await this.client.rest.get('/quests/@me');
+            const remoteQuest = res.quests.find(q => q.id === quest.id);
+            if (remoteQuest?.user_status) {
+                quest.updateUserStatus(remoteQuest.user_status);
+                return remoteQuest;
+            }
+        } catch (_) {}
+        return null;
+    }
+
     async runVideo(quest, taskConfig, taskName) {
         this.log(quest.id, 'Task: WATCH_VIDEO');
-        const speed = 7;
-        const target = taskConfig.target;
-        let current = quest.userStatus?.progress?.[taskName]?.value || 0;
+
+        const target = Number(taskConfig.target || 0);
+        let current = this.getProgressValue(quest, taskName);
+
+        // Important: Discord rejects WATCH_VIDEO progress that moves faster than real elapsed time.
+        // The old backup used +7 seconds every 2 seconds, which causes 400 Bad Request.
+        let startedAt = Date.now() - (current * 1000);
+        let failures = 0;
+        const maxFailures = Number(process.env.QUEST_MAX_TASK_FAILURES || 8);
+        const pollMs = Number(process.env.QUEST_VIDEO_POLL_MS || 5000);
+        const safetyMarginMs = Number(process.env.QUEST_VIDEO_SAFETY_MARGIN_MS || 800);
 
         while (current < target && !this.stopped) {
-            current = Math.min(target, current + speed);
             try {
-                const jitter = Math.floor(Math.random() * 3); // 0-2s natural jitter
-                const res = await this.videoProgress(quest.id, Math.floor(current) + jitter);
-                if (res.completed_at) {
+                const elapsed = Math.max(0, Math.floor((Date.now() - startedAt - safetyMarginMs) / 1000));
+                const next = Math.min(target, Math.max(current, elapsed));
+
+                // Nothing safe to report yet. Wait instead of forcing invalid progress.
+                if (next <= current) {
+                    await this.sleep(1000);
+                    continue;
+                }
+
+                const res = await this.videoProgress(quest.id, next);
+                this.updateQuestFromResponse(quest, res);
+                failures = 0;
+
+                current = this.getProgressValue(quest, taskName) || next;
+                this.log(quest.id, `Progress: ${Math.floor(current)}/${target}s`);
+
+                if (quest.isCompleted() || res?.completed_at || res?.user_status?.completed_at) {
                     this.log(quest.id, 'COMPLETED!');
-                    quest.updateUserStatus(res.user_status || res);
                     break;
                 }
-                this.log(quest.id, `Progress: ${Math.floor(current)}/${target}s`);
-                await this.sleep(2000);
+
+                await this.sleep(pollMs);
             } catch (e) {
                 if (e.message === 'Stopped') break;
+
                 this.log(quest.id, `Error: ${e.message}`);
+
+                // If Discord returns 400, local progress is ahead of server validation.
+                // Resync from server and continue from the accepted progress instead of ending the quest.
+                if (this.isBadRequest(e)) {
+                    const remoteQuest = await this.refreshQuest(quest);
+                    current = this.getProgressValue(quest, taskName);
+                    startedAt = Date.now() - (current * 1000);
+                    this.log(quest.id, `Resynced after 400. Continuing from ${Math.floor(current)}/${target}s`);
+                }
+
+                failures += 1;
+                if (failures >= maxFailures) {
+                    this.log(quest.id, `Too many video errors (${failures}). Stopping this quest.`);
+                    break;
+                }
+
                 try { await this.sleep(5000); } catch (e) { if (e.message === 'Stopped') break; }
             }
         }
 
-        if (current >= target && !this.stopped) {
-            try {
-                const res = await this.videoProgress(quest.id, target);
-                if (res.completed_at) this.log(quest.id, 'COMPLETED!');
-            } catch (e) { }
+        if (!quest.isCompleted() && !this.stopped) {
+            await this.refreshQuest(quest);
         }
     }
 

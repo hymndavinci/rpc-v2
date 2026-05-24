@@ -1,6 +1,7 @@
 const { WebhookClient } = require('discord.js-selfbot-v13');
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteJson } = require('../utils/atomicJson');
 
 const CONFIG_PATH = path.join(__dirname, '../data/mirror_config.json');
 
@@ -16,7 +17,7 @@ function getMirrors(client) {
 
 function loadData() {
     if (!fs.existsSync(CONFIG_PATH)) {
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify({}, null, 4));
+        atomicWriteJson(CONFIG_PATH, {}, 4);
         return {};
     }
     try {
@@ -49,11 +50,18 @@ function saveData(client) {
         };
     }
 
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(existing, null, 4));
+    atomicWriteJson(CONFIG_PATH, existing, 4);
 }
 
 async function initialize(client) {
     console.log(`[Mirror System] Initializing for account ${client.user.id}...`);
+
+    // Hapus listener lama kalau ada (cegah duplikat listener waktu reconnect/reinit)
+    if (client._mirrorHandler) {
+        client.off('messageCreate', client._mirrorHandler);
+        client._mirrorHandler = null;
+    }
+
     const saved = loadData();
     const activeMirrors = getMirrors(client);
     let restored = 0;
@@ -71,7 +79,7 @@ async function initialize(client) {
         }
     }
 
-    client.on('messageCreate', async (message) => {
+    client._mirrorHandler = async (message) => {
         if (!activeMirrors.has(message.channel.id)) return;
         const config = activeMirrors.get(message.channel.id);
 
@@ -84,7 +92,8 @@ async function initialize(client) {
         } catch (e) {
             console.error(`[Mirror] Error processing message from ${message.channel.id}:`, e.message);
         }
-    });
+    };
+    client.on('messageCreate', client._mirrorHandler);
 
     console.log(`[Mirror System] Restored ${restored} mirrors for account ${client.user.id}.`);
 }

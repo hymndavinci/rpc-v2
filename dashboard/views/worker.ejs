@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Worker — Hymn+</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" href="/favicon.ico">
+    <style>
+        .worker-page .main__inner--worker {
+            width: min(1440px, calc(100% - 32px));
+            margin: 0;
+            padding: 32px 0 56px;
+        }
+
+        .worker-page .page-header {
+            align-items: flex-start;
+            margin-bottom: 28px;
+        }
+
+        .worker-page .page-header__title .accent {
+            display: inline-block;
+            padding: .04em .18em;
+            background: var(--accent-yellow);
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+        }
+
+        .worker-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        @media (max-width: 1100px) {
+            .worker-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .worker-card {
+            background: var(--surface);
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 1.1rem;
+        }
+
+        .worker-card__title {
+            font-size: .76rem;
+            font-weight: 700;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+            color: var(--black);
+            margin: 0 0 .9rem;
+            font-family: var(--font-mono);
+        }
+
+        .worker-card__body {
+            display: flex;
+            flex-direction: column;
+            gap: .7rem;
+        }
+
+        .input-row {
+            display: flex;
+            gap: .6rem;
+            align-items: stretch;
+        }
+
+        .input-row input[type="text"] {
+            flex: 1;
+            width: 100%;
+            min-width: 0;
+            background: #fff;
+            border: var(--border);
+            border-radius: var(--radius);
+            color: var(--black);
+            font-size: .92rem;
+            padding: .75rem .9rem;
+            outline: none;
+            box-shadow: none;
+        }
+
+        .input-row input[type="text"]:focus,
+        .extra-opts input[type="number"]:focus,
+        .extra-opts select:focus,
+        .jobs-toolbar select:focus,
+        .jobs-toolbar input:focus {
+            box-shadow: var(--shadow);
+            outline: none;
+        }
+
+        .btn-sm {
+            padding: .72rem 1rem;
+            border-radius: var(--radius);
+            border: var(--border);
+            box-shadow: var(--shadow);
+            font-size: .84rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: transform 120ms ease, box-shadow 120ms ease;
+        }
+
+        .btn-sm:hover:not(:disabled) {
+            transform: translate(-2px, -2px);
+            box-shadow: var(--shadow-hover);
+        }
+
+        .btn-sm:active:not(:disabled) {
+            transform: translate(2px, 2px);
+            box-shadow: var(--shadow-active);
+        }
+
+        .btn-sm:disabled { opacity: .45; cursor: not-allowed; }
+        .btn--primary { background: var(--accent); color: var(--black); }
+        .btn--danger  { background: var(--accent-red); color: var(--black); }
+        .btn--muted   { background: var(--surface); color: var(--black); }
+
+        .health-row {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            align-items: start;
+            gap: 1rem;
+        }
+
+        .health-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: .45rem;
+            padding: .45rem .8rem;
+            border-radius: 999px;
+            border: var(--border);
+            box-shadow: var(--shadow);
+            font-size: .76rem;
+            font-weight: 700;
+            background: #fff;
+            color: var(--black);
+        }
+
+        .health-badge--online { background: var(--accent-green); }
+        .health-badge--offline { background: var(--accent-red); }
+        .health-badge__dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+        .health-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+            gap: .8rem;
+        }
+
+        .health-stat {
+            padding: .55rem .7rem;
+            border: var(--border);
+            border-radius: var(--radius);
+            background: #fff;
+            font-size: .78rem;
+            color: var(--black);
+        }
+
+        .health-stat strong {
+            color: var(--black);
+            display: block;
+            font-size: .96rem;
+        }
+
+        .jobs-toolbar {
+            display: flex;
+            gap: .65rem;
+            flex-wrap: wrap;
+            margin: 0 0 .85rem;
+            align-items: center;
+        }
+
+        .jobs-toolbar select,
+        .jobs-toolbar input,
+        .extra-opts input[type="number"],
+        .extra-opts select {
+            background: #fff;
+            border: var(--border);
+            border-radius: var(--radius);
+            color: var(--black);
+            font-size: .82rem;
+            padding: .55rem .7rem;
+        }
+
+        .jobs-table-wrap {
+            overflow-x: auto;
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            background: #fff;
+        }
+
+        .jobs-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: .82rem;
+        }
+
+        .jobs-table th {
+            text-align: left;
+            padding: .7rem .8rem;
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+            color: var(--black);
+            background: #f5f5f5;
+            border-bottom: var(--border);
+        }
+
+        .jobs-table td {
+            padding: .7rem .8rem;
+            border-bottom: 2px solid #000;
+            vertical-align: middle;
+            color: var(--black);
+            background: #fff;
+        }
+
+        .jobs-table tr:last-child td { border-bottom: none; }
+
+        .status-pill {
+            display: inline-block;
+            padding: .2rem .55rem;
+            border-radius: 999px;
+            border: var(--border);
+            font-size: .68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: var(--black);
+            background: #fff;
+        }
+
+        .status-pill--queued { background: var(--accent-yellow); }
+        .status-pill--processing { background: var(--accent); animation: pulse-blue 1.5s infinite; }
+        .status-pill--done { background: var(--accent-green); }
+        .status-pill--failed { background: var(--accent-red); }
+        .status-pill--cancelled { background: #ddd; }
+
+        @keyframes pulse-blue { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+
+        .job-actions { display: flex; gap: .45rem; flex-wrap: wrap; }
+
+        .logs-panel {
+            background: #fff;
+            border: var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: .9rem;
+            font-family: var(--font-mono);
+            font-size: .76rem;
+            max-height: 220px;
+            overflow-y: auto;
+            color: var(--black);
+            line-height: 1.55;
+        }
+
+        .logs-panel:empty::before { content: 'No logs yet.'; color: #444; }
+
+        .result-link {
+            color: var(--black);
+            text-decoration: underline;
+            font-size: .8rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: .3rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem;
+            color: #444;
+            font-size: .85rem;
+        }
+
+        .section-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .8rem;
+            margin-bottom: .8rem;
+        }
+
+        .extra-opts {
+            display: flex;
+            gap: .55rem;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .extra-opts label {
+            font-size: .75rem;
+            color: var(--black);
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            font-weight: 700;
+            margin: 0;
+        }
+
+        .extra-opts input[type="number"] {
+            width: 88px;
+        }
+
+        .extra-opts input[type="checkbox"] {
+            width: auto;
+            accent-color: var(--black);
+        }
+
+        .worker-page .page-header__hint,
+        .worker-page .worker-muted {
+            color: var(--black);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .worker-filter-select {
+            background: var(--surface);
+            border: var(--border);
+            border-radius: var(--radius);
+            color: var(--black);
+            font-size: .75rem;
+            font-weight: 700;
+            padding: .42rem .62rem;
+            box-shadow: var(--shadow-active);
+        }
+
+        .worker-filter-select:focus {
+            outline: none;
+            box-shadow: var(--shadow);
+        }
+
+        .jobs-table tbody tr:hover td {
+            background: #fff7d0;
+        }
+
+        .logs-panel {
+            background: #111;
+            color: #c8f27d;
+        }
+
+        @media (max-width: 768px) {
+            .worker-page .main__inner--worker {
+                width: calc(100% - 20px);
+                padding: 22px 0 40px;
+            }
+
+            .health-row {
+                grid-template-columns: 1fr;
+            }
+
+            .input-row {
+                flex-direction: column;
+            }
+
+            .btn-sm,
+            .input-row input[type="text"] {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body class="app-shell worker-page">
+
+    <%- include('partials/super_button') %>
+
+    <main class="main">
+        <div class="main__inner main__inner--worker">
+
+            <header class="page-header">
+                <div>
+                    <p class="page-header__eyebrow">Worker API</p>
+                    <h1 class="page-header__title">Job <span class="accent">Queue</span></h1>
+                    <p class="page-header__hint">Submit dan monitor jobs ke Worker Server 2.</p>
+                </div>
+            </header>
+
+            <!-- ── Health ─────────────────────────────────────────────────────── -->
+            <div class="worker-card" style="margin-bottom:1.25rem" id="healthCard">
+                <p class="worker-card__title">Worker Server Status</p>
+                <div class="health-row">
+                    <span class="health-badge health-badge--offline" id="healthBadge">
+                        <span class="health-badge__dot"></span>
+                        <span id="healthLabel">Checking...</span>
+                    </span>
+                    <div class="health-stats" id="healthStats"></div>
+                    <button class="btn-sm btn--muted" onclick="fetchHealth()">
+                        <i class="fas fa-rotate-right"></i> Refresh
+                    </button>
+                </div>
+            </div>
+
+            <!-- ── Job submission ─────────────────────────────────────────────── -->
+            <div class="worker-grid">
+
+                <!-- Audio -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-music"></i> Download Audio</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="audioUrl" placeholder="https://youtu.be/...">
+                            <button class="btn-sm btn--primary" onclick="submitJob('audio')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>Format
+                                <select id="audioFormat">
+                                    <option value="mp3">mp3</option>
+                                    <option value="opus">opus</option>
+                                    <option value="m4a">m4a</option>
+                                    <option value="wav">wav</option>
+                                </select>
+                            </label>
+                            <label>Quality
+                                <select id="audioQuality">
+                                    <option value="0">Best</option>
+                                    <option value="5">Medium</option>
+                                    <option value="9">Smallest</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Video -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-film"></i> Download Video</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="videoUrl" placeholder="https://youtu.be/...">
+                            <button class="btn-sm btn--primary" onclick="submitJob('video')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>Format
+                                <select id="videoFormat">
+                                    <option value="mp4">mp4</option>
+                                    <option value="webm">webm</option>
+                                    <option value="mkv">mkv</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Metadata -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-circle-info"></i> Video Metadata</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="metaUrl" placeholder="https://youtu.be/...">
+                            <button class="btn-sm btn--primary" onclick="submitJob('metadata')">Submit</button>
+                        </div>
+                        <p style="font-size:.72rem;color:var(--text-muted,#666)">Ambil info video tanpa download (judul, durasi, thumbnail, dll)</p>
+                    </div>
+                </div>
+
+                <!-- Screenshot -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-camera"></i> Screenshot</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="ssUrl" placeholder="https://example.com">
+                            <button class="btn-sm btn--primary" onclick="submitJob('screenshot')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>W <input type="number" id="ssWidth" value="1366" min="320" max="3840"></label>
+                            <label>H <input type="number" id="ssHeight" value="768" min="240" max="2160"></label>
+                            <label><input type="checkbox" id="ssFullPage" checked> Full page</label>
+                            <label>Wait
+                                <select id="ssWaitFor">
+                                    <option value="networkidle" selected>networkidle</option>
+                                    <option value="domcontentloaded">domcontentloaded</option>
+                                    <option value="load">load</option>
+                                </select>
+                            </label>
+                            <label>Delay(ms) <input type="number" id="ssDelay" value="1500" min="0" max="10000" step="500"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scrape (full width) -->
+                <div class="worker-card" style="grid-column:1/-1">
+                    <p class="worker-card__title"><i class="fas fa-spider"></i> Scrape</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="scrapeUrl" placeholder="https://example.com">
+                            <input type="text" id="scrapeSelector" placeholder="CSS selector (opsional)" style="max-width:200px">
+                            <button class="btn-sm btn--primary" onclick="submitJob('scrape')">Submit</button>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- Convert -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-right-left"></i> Convert File</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="convertUrl" placeholder="Direct file URL">
+                            <button class="btn-sm btn--primary" onclick="submitJob('convert')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>Output <input type="text" id="convertFormat" value="mp3" style="width:70px"></label>
+                            <label>Audio bitrate <input type="text" id="convertAudioBitrate" value="192k" style="width:80px"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Compress -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-file-zipper"></i> Compress Video</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="compressUrl" placeholder="https://youtu.be/...">
+                            <button class="btn-sm btn--primary" onclick="submitJob('compress')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>CRF <input type="number" id="compressCrf" value="28" min="18" max="40"></label>
+                            <label>Max H <input type="number" id="compressMaxHeight" value="720" min="240" max="2160"></label>
+                            <label>Format <input type="text" id="compressFormat" value="mp4" style="width:70px"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Thumbnail -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-image"></i> Thumbnail</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="thumbUrl" placeholder="https://youtu.be/...">
+                            <button class="btn-sm btn--primary" onclick="submitJob('thumbnail')">Submit</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- QR -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-qrcode"></i> QR Generator</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="qrText" placeholder="Text / URL">
+                            <button class="btn-sm btn--primary" onclick="submitJob('qr')">Submit</button>
+                        </div>
+                        <div class="extra-opts"><label>Size <input type="number" id="qrSize" value="300" min="120" max="900"></label></div>
+                    </div>
+                </div>
+
+                <!-- PDF -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-file-pdf"></i> Web to PDF</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="pdfUrl" placeholder="https://example.com">
+                            <button class="btn-sm btn--primary" onclick="submitJob('pdf')">Submit</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>W <input type="number" id="pdfWidth" value="1366" min="320" max="3840"></label>
+                            <label>H <input type="number" id="pdfHeight" value="768" min="240" max="2160"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Image info / OCR -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-wand-magic-sparkles"></i> Image Tools</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="imageToolUrl" placeholder="Image URL">
+                            <button class="btn-sm btn--primary" onclick="submitJob('imginfo')">Info</button>
+                            <button class="btn-sm btn--primary" onclick="submitJob('ocr')">OCR</button>
+                        </div>
+                        <div class="extra-opts"><label>OCR lang <input type="text" id="ocrLang" value="eng" style="width:70px"></label></div>
+                    </div>
+                </div>
+
+                <!-- Network tools -->
+                <div class="worker-card">
+                    <p class="worker-card__title"><i class="fas fa-network-wired"></i> Network Tools</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="netTarget" placeholder="Domain / IP">
+                            <button class="btn-sm btn--primary" onclick="submitJob('iplookup')">IP</button>
+                            <button class="btn-sm btn--primary" onclick="submitJob('whois')">WHOIS</button>
+                        </div>
+                        <div class="input-row">
+                            <input type="text" id="dnsDomain" placeholder="Domain for DNS">
+                            <button class="btn-sm btn--primary" onclick="submitJob('dns')">DNS</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Playlist / GIF -->
+                <div class="worker-card" style="grid-column:1/-1">
+                    <p class="worker-card__title"><i class="fas fa-layer-group"></i> Playlist / GIF</p>
+                    <div class="worker-card__body">
+                        <div class="input-row">
+                            <input type="text" id="playlistUrl" placeholder="YouTube playlist URL">
+                            <button class="btn-sm btn--primary" onclick="submitJob('ytplaylist')">Playlist</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>Limit <input type="number" id="playlistLimit" value="10" min="1" max="25"></label>
+                            <label><input type="checkbox" id="playlistAudioOnly"> Audio only</label>
+                        </div>
+                        <div class="input-row">
+                            <input type="text" id="gifUrl" placeholder="Video URL for GIF">
+                            <button class="btn-sm btn--primary" onclick="submitJob('gifmaker')">GIF</button>
+                        </div>
+                        <div class="extra-opts">
+                            <label>Start <input type="text" id="gifStart" value="0" style="width:70px"></label>
+                            <label>Duration <input type="number" id="gifDuration" value="5" min="1" max="30"></label>
+                            <label>FPS <input type="number" id="gifFps" value="12" min="5" max="24"></label>
+                            <label>Width <input type="number" id="gifWidth" value="480" min="160" max="800"></label>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- ── Jobs list ───────────────────────────────────────────────────── -->
+            <div class="worker-card">
+                <div class="section-header-row">
+                    <p class="worker-card__title" style="margin:0"><i class="fas fa-list-check"></i> Jobs</p>
+                    <div style="display:flex;gap:.5rem;align-items:center">
+                        <select id="filterStatus" onchange="fetchJobs()" class="worker-filter-select">
+                            <option value="">All</option>
+                            <option value="queued">Queued</option>
+                            <option value="processing">Processing</option>
+                            <option value="done">Done</option>
+                            <option value="failed">Failed</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                        <button class="btn-sm btn--muted" onclick="fetchJobs()"><i class="fas fa-rotate-right"></i></button>
+                        <button class="btn-sm btn--danger" onclick="bulkCleanup()" title="Hapus semua job selesai">
+                            <i class="fas fa-trash-can"></i> Cleanup
+                        </button>
+                    </div>
+                </div>
+
+                <div class="jobs-table-wrap">
+                    <table class="jobs-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Duration</th>
+                                <th>Result</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="jobsBody">
+                            <tr><td colspan="7" class="empty-state">Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ── Log viewer modal ───────────────────────────────────────────── -->
+            <div id="logModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;align-items:center;justify-content:center">
+                <div style="background:var(--surface-2,#1a1a2e);border:1px solid var(--border);border-radius:14px;padding:1.5rem;width:min(90vw,680px);max-height:80vh;display:flex;flex-direction:column;gap:.75rem">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                        <p style="margin:0;font-weight:700;font-size:.95rem">Job Logs <span id="logModalId" style="color:var(--text-muted,#888);font-weight:400;font-size:.8rem"></span></p>
+                        <button class="btn-sm btn--muted" onclick="closeLogModal()"><i class="fas fa-xmark"></i></button>
+                    </div>
+                    <div class="logs-panel" id="logModalContent"></div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // ── Auto-refresh interval ─────────────────────────────────────────────
+        let refreshTimer = null;
+
+        function startAutoRefresh() {
+            stopAutoRefresh();
+            refreshTimer = setInterval(() => fetchJobs(), 4000);
+        }
+        function stopAutoRefresh() {
+            if (refreshTimer) clearInterval(refreshTimer);
+        }
+
+        // ── Health ────────────────────────────────────────────────────────────
+        async function fetchHealth() {
+            try {
+                const r = await fetch('/api/worker/health');
+                const d = await r.json();
+                const badge = document.getElementById('healthBadge');
+                const label = document.getElementById('healthLabel');
+                const stats = document.getElementById('healthStats');
+
+                if (d.success && d.status === 'online') {
+                    badge.className = 'health-badge health-badge--online';
+                    label.textContent = 'Online';
+                    const q = d.queue || {};
+                    stats.innerHTML = `
+                        <div class="health-stat"><strong>${d.uptime ? fmtDuration(d.uptime) : '—'}</strong>Uptime</div>
+                        <div class="health-stat"><strong>${q.active ?? '—'}/${q.maxConcurrent ?? '—'}</strong>Active/Max</div>
+                        <div class="health-stat"><strong>${q.waiting ?? 0}</strong>Waiting</div>
+                        <div class="health-stat"><strong>${d.storage ? d.storage.usedMb + ' MB' : '—'}</strong>Storage</div>
+                        <div class="health-stat"><strong>${d.memory ? d.memory.rssMb + ' MB' : '—'}</strong>RSS</div>
+                    `;
+                } else {
+                    badge.className = 'health-badge health-badge--offline';
+                    label.textContent = 'Offline';
+                    stats.innerHTML = `<span style="color:#e74c3c;font-size:.8rem">${d.error || 'Tidak terhubung'}</span>`;
+                }
+            } catch (e) {
+                document.getElementById('healthBadge').className = 'health-badge health-badge--offline';
+                document.getElementById('healthLabel').textContent = 'Offline';
+                document.getElementById('healthStats').innerHTML = `<span style="color:#e74c3c;font-size:.8rem">${e.message}</span>`;
+            }
+        }
+
+        // ── Submit job ────────────────────────────────────────────────────────
+        async function submitJob(type) {
+            let url, body = {};
+
+            if (type === 'audio') {
+                url  = document.getElementById('audioUrl').value.trim();
+                body = {
+                    url,
+                    audioFormat:   document.getElementById('audioFormat').value,
+                    audioQuality:  document.getElementById('audioQuality').value,
+                };
+            } else if (type === 'video') {
+                url  = document.getElementById('videoUrl').value.trim();
+                body = { url, format: document.getElementById('videoFormat').value };
+            } else if (type === 'metadata') {
+                url  = document.getElementById('metaUrl').value.trim();
+                body = { url };
+            } else if (type === 'screenshot') {
+                url  = document.getElementById('ssUrl').value.trim();
+                body = {
+                    url,
+                    fullPage: document.getElementById('ssFullPage').checked,
+                    width:    Number(document.getElementById('ssWidth').value),
+                    height:   Number(document.getElementById('ssHeight').value),
+                    waitFor:  document.getElementById('ssWaitFor').value,
+                    delay:    Number(document.getElementById('ssDelay').value),
+                };
+            } else if (type === 'scrape') {
+                url      = document.getElementById('scrapeUrl').value.trim();
+                const sel = document.getElementById('scrapeSelector').value.trim();
+                body = { url, ...(sel ? { selector: sel } : {}) };
+            } else if (type === 'convert') {
+                url = document.getElementById('convertUrl').value.trim();
+                body = {
+                    inputUrl: url,
+                    outputFormat: document.getElementById('convertFormat').value.trim() || 'mp3',
+                    audioBitrate: document.getElementById('convertAudioBitrate').value.trim() || '192k',
+                };
+            } else if (type === 'compress') {
+                url = document.getElementById('compressUrl').value.trim();
+                body = {
+                    url,
+                    crf: Number(document.getElementById('compressCrf').value || 28),
+                    maxHeight: Number(document.getElementById('compressMaxHeight').value || 720),
+                    format: document.getElementById('compressFormat').value.trim() || 'mp4',
+                };
+            } else if (type === 'thumbnail') {
+                url = document.getElementById('thumbUrl').value.trim();
+                body = { url };
+            } else if (type === 'qr') {
+                url = document.getElementById('qrText').value.trim();
+                body = { text: url, size: Number(document.getElementById('qrSize').value || 300) };
+            } else if (type === 'pdf') {
+                url = document.getElementById('pdfUrl').value.trim();
+                body = { url, width: Number(document.getElementById('pdfWidth').value || 1366), height: Number(document.getElementById('pdfHeight').value || 768) };
+            } else if (type === 'imginfo' || type === 'ocr') {
+                url = document.getElementById('imageToolUrl').value.trim();
+                body = type === 'ocr' ? { url, lang: document.getElementById('ocrLang').value.trim() || 'eng' } : { url };
+            } else if (type === 'iplookup' || type === 'whois') {
+                url = document.getElementById('netTarget').value.trim();
+                body = { target: url };
+            } else if (type === 'dns') {
+                url = document.getElementById('dnsDomain').value.trim();
+                body = { domain: url };
+            } else if (type === 'ytplaylist') {
+                url = document.getElementById('playlistUrl').value.trim();
+                body = {
+                    url,
+                    limit: Number(document.getElementById('playlistLimit').value || 10),
+                    audioOnly: document.getElementById('playlistAudioOnly').checked,
+                    audioFormat: 'mp3',
+                    format: 'mp4',
+                };
+            } else if (type === 'gifmaker') {
+                url = document.getElementById('gifUrl').value.trim();
+                body = {
+                    url,
+                    startTime: document.getElementById('gifStart').value.trim() || '0',
+                    duration: Number(document.getElementById('gifDuration').value || 5),
+                    fps: Number(document.getElementById('gifFps').value || 12),
+                    width: Number(document.getElementById('gifWidth').value || 480),
+                };
+            }
+
+            if (!url) return toast(type === 'qr' ? 'Text tidak boleh kosong' : 'Input tidak boleh kosong', 'error');
+
+            try {
+                const r = await fetch(`/api/worker/${type}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const d = await r.json();
+                if (d.success) {
+                    toast(`Job ${type} submitted — ID: ${d.jobId}`, 'success');
+                    fetchJobs();
+                } else {
+                    toast(d.error || 'Gagal submit', 'error');
+                }
+            } catch (e) {
+                toast(e.message, 'error');
+            }
+        }
+
+        // ── Fetch & render jobs ───────────────────────────────────────────────
+        async function fetchJobs() {
+            const status = document.getElementById('filterStatus').value;
+            const qs     = status ? `?status=${status}` : '';
+
+            try {
+                const r = await fetch('/api/worker/jobs' + qs);
+                const d = await r.json();
+                renderJobs(d.jobs || []);
+            } catch (e) {
+                document.getElementById('jobsBody').innerHTML =
+                    `<tr><td colspan="7" class="empty-state" style="color:#e74c3c">${e.message}</td></tr>`;
+            }
+        }
+
+        function renderJobs(jobs) {
+            const tbody = document.getElementById('jobsBody');
+            if (!jobs.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada jobs.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = jobs.map(j => {
+                const duration = j.finishedAt && j.startedAt
+                    ? fmtDuration(Math.floor((j.finishedAt - j.startedAt) / 1000))
+                    : j.startedAt ? 'Running…' : '—';
+
+                const result = j.result && (j.type === 'screenshot' || j.type === 'thumbnail') && j.result.fileUrl
+                    ? `<a href="${j.result.fileUrl}" target="_blank" rel="noreferrer" title="Klik untuk buka full"><img src="${j.result.fileUrl}" style="max-width:110px;max-height:65px;object-fit:cover;border-radius:4px;border:1px solid #333;vertical-align:middle;display:block"></a>`
+                    : j.result && j.result.fileUrl
+                    ? `<a class="result-link" href="${j.result.fileUrl}" target="_blank" rel="noreferrer"><i class="fas fa-download"></i> ${j.result.sizeMb}MB</a>`
+                    : j.result && (j.type === 'metadata' || j.type === 'scrape')
+                    ? `<span style="font-size:.72rem;color:var(--text-muted,#888)">${j.result.title ? j.result.title.slice(0,30) + '…' : 'OK'}</span>`
+                    : j.result && j.type === 'iplookup'
+                    ? `<span style="font-size:.72rem;color:var(--text-muted,#888)">${j.result.city || ''}${j.result.country ? ', ' + j.result.country : ''}</span>`
+                    : j.result && j.type === 'dns'
+                    ? `<span style="font-size:.72rem;color:var(--text-muted,#888)">${Object.keys(j.result.records || {}).join(' ')}</span>`
+                    : j.result && j.type === 'httpcheck'
+                    ? `<span style="font-size:.72rem;color:${j.result.ok ? '#2ecc71' : '#e74c3c'}">${j.result.status} ${j.result.responseMs}ms</span>`
+                    : j.result && j.type === 'sslcert'
+                    ? `<span style="font-size:.72rem;color:var(--text-muted,#888)">${j.result.validTo ? 'exp: ' + j.result.validTo.slice(0,11) : 'OK'}</span>`
+                    : j.result && j.type === 'hash'
+                    ? `<span style="font-size:.72rem;color:var(--text-muted,#888)" title="${j.result.sha256}">sha256: ${(j.result.sha256||'').slice(0,10)}…</span>`
+                    : j.result && (j.type === 'uuid' || j.type === 'password' || j.type === 'slugify' || j.type === 'base64' || j.type === 'urlcode' || j.type === 'jsonfmt' || j.type === 'color' || j.type === 'timestamp' || j.type === 'regex' || j.type === 'diff' || j.type === 'minify' || j.type === 'textstats' || j.type === 'wordfreq' || j.type === 'robots' || j.type === 'sitemap' || j.type === 'rss' || j.type === 'og' || j.type === 'favicon' || j.type === 'mime' || j.type === 'emails' || j.type === 'extractlinks' || j.type === 'redirects' || j.type === 'headers' || j.type === 'whois' || j.type === 'robotscheck')
+                    ? `<span style="font-size:.72rem;color:#2ecc71">OK</span>`
+                    : j.error
+                    ? `<span style="color:#e74c3c;font-size:.72rem">${j.error.slice(0,40)}</span>`
+                    : '—';
+
+                const canCancel = j.status === 'queued' || j.status === 'processing';
+                const canDelete = j.status !== 'processing';
+
+                return `<tr>
+                    <td><code style="font-size:.72rem">${j.id}</code></td>
+                    <td><span style="text-transform:capitalize">${j.type}</span></td>
+                    <td><span class="status-pill status-pill--${j.status}">${j.status}</span></td>
+                    <td style="white-space:nowrap">${fmtTime(j.createdAt)}</td>
+                    <td>${duration}</td>
+                    <td>${result}</td>
+                    <td>
+                        <div class="job-actions">
+                            <button class="btn-sm btn--muted" onclick="openLogs('${j.id}')" title="Logs"><i class="fas fa-terminal"></i></button>
+                            ${canCancel ? `<button class="btn-sm btn--danger" onclick="cancelJob('${j.id}')" title="Cancel"><i class="fas fa-stop"></i></button>` : ''}
+                            ${canDelete ? `<button class="btn-sm btn--muted" onclick="deleteJob('${j.id}')" title="Hapus"><i class="fas fa-trash"></i></button>` : ''}
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        // ── Job actions ───────────────────────────────────────────────────────
+        async function cancelJob(id) {
+            if (!confirm('Cancel job ini?')) return;
+            const r = await fetch(`/api/worker/jobs/${id}/cancel`, { method: 'POST' });
+            const d = await r.json();
+            toast(d.success ? 'Job dibatalkan' : d.error, d.success ? 'success' : 'error');
+            fetchJobs();
+        }
+
+        async function deleteJob(id) {
+            if (!confirm('Hapus job ini beserta file outputnya?')) return;
+            const r = await fetch(`/api/worker/jobs/${id}`, { method: 'DELETE' });
+            const d = await r.json();
+            toast(d.success ? 'Job dihapus' : d.error, d.success ? 'success' : 'error');
+            fetchJobs();
+        }
+
+        async function bulkCleanup() {
+            if (!confirm('Hapus semua job yang sudah selesai (done/failed/cancelled)?')) return;
+            const r = await fetch('/api/worker/jobs', { method: 'DELETE' });
+            const d = await r.json();
+            toast(d.success ? `${d.deleted} job dihapus` : d.error, d.success ? 'success' : 'error');
+            fetchJobs();
+        }
+
+        // ── Logs modal ────────────────────────────────────────────────────────
+        async function openLogs(id) {
+            const modal = document.getElementById('logModal');
+            document.getElementById('logModalId').textContent = `#${id}`;
+            modal.style.display = 'flex';
+
+            const r = await fetch(`/api/worker/jobs/${id}`);
+            const d = await r.json();
+            const content = document.getElementById('logModalContent');
+            content.textContent = (d.job && d.job.logs || []).join('\n') || 'Tidak ada logs.';
+            content.scrollTop = content.scrollHeight;
+        }
+
+        function closeLogModal() {
+            document.getElementById('logModal').style.display = 'none';
+        }
+        document.getElementById('logModal').addEventListener('click', e => {
+            if (e.target === e.currentTarget) closeLogModal();
+        });
+
+        // ── Toast ─────────────────────────────────────────────────────────────
+        function toast(msg, type = 'info') {
+            if (window.showToast) return window.showToast(msg, type);
+            // fallback
+            const el = document.createElement('div');
+            el.style.cssText = `position:fixed;bottom:1.5rem;right:1.5rem;background:${type==='success'?'#2ed573':type==='error'?'#e74c3c':'#333'};color:#fff;padding:.65rem 1rem;border-radius:8px;font-size:.8rem;z-index:9999;max-width:320px;word-break:break-word`;
+            el.textContent = msg;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 3000);
+        }
+
+        // ── Formatters ────────────────────────────────────────────────────────
+        function fmtTime(ts) {
+            if (!ts) return '—';
+            return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        function fmtDuration(sec) {
+            if (sec < 60) return `${sec}s`;
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return `${m}m ${s}s`;
+        }
+
+        // ── Init ──────────────────────────────────────────────────────────────
+        fetchHealth();
+        fetchJobs();
+        startAutoRefresh();
+    </script>
+</body>
+</html>

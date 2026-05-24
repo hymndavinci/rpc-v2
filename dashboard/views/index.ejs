@@ -51,6 +51,121 @@
                 </li>
             </ul>
 
+            <!-- ─── SERVER STATS ─────────────────────────────────── -->
+            <div class="sysinfo-header-row">
+                <p class="page-header__eyebrow">System Stats</p>
+            </div>
+            <ul class="kpi-grid sysinfo-grid" role="list">
+                <li class="kpi kpi--violet">
+                    <div class="kpi__label">Process CPU</div>
+                    <div class="kpi__value" id="siCpuPct">—</div>
+                    <div class="kpi__sub" id="siCpuBrand">—</div>
+                </li>
+                <li class="kpi kpi--sky">
+                    <div class="kpi__label">RAM Usage</div>
+                    <div class="kpi__value" id="siRamPct">—</div>
+                    <div class="kpi__sub" id="siRamDetail">—</div>
+                </li>
+                <li class="kpi kpi--amber">
+                    <div class="kpi__label">Heap</div>
+                    <div class="kpi__value" id="siHeapPct">—</div>
+                    <div class="kpi__sub" id="siHeapDetail">—</div>
+                </li>
+                <li class="kpi kpi--emerald">
+                    <div class="kpi__label">Process Uptime</div>
+                    <div class="kpi__value" id="siUptime">—</div>
+                    <div class="kpi__sub" id="siOs">—</div>
+                </li>
+                <li class="kpi kpi--rose">
+                    <div class="kpi__label">RSS Memory</div>
+                    <div class="kpi__value" id="siRss">—</div>
+                    <div class="kpi__sub">resident set</div>
+                </li>
+            </ul>
+
+            <ul class="kpi-grid sysinfo-grid" role="list">
+                <li class="kpi kpi--amber">
+                    <div class="kpi__label">Disk Usage</div>
+                    <div class="kpi__value" id="siStoragePct">—</div>
+                    <div class="kpi__sub" id="siStorageDetail">—</div>
+                </li>
+                <li class="kpi kpi--sky">
+                    <div class="kpi__label">Worker Outputs</div>
+                    <div class="kpi__value" id="siWorkerOutputs">—</div>
+                    <div class="kpi__sub">auto-cleaned</div>
+                </li>
+                <li class="kpi kpi--violet">
+                    <div class="kpi__label">Browser Cache</div>
+                    <div class="kpi__value" id="siPlaywrightCache">—</div>
+                    <div class="kpi__sub">Playwright</div>
+                </li>
+                <li class="kpi kpi--emerald">
+                    <div class="kpi__label">Uploads</div>
+                    <div class="kpi__value" id="siUploads">—</div>
+                    <div class="kpi__sub">dashboard public</div>
+                </li>
+                <li class="kpi kpi--rose">
+                    <div class="kpi__label">Data Folder</div>
+                    <div class="kpi__value" id="siDataSize">—</div>
+                    <div class="kpi__sub">JSON/runtime</div>
+                </li>
+            </ul>
+            <!-- ─── END SERVER STATS ──────────────────────────────────── -->
+
+            <!-- ─── BOT MONITOR ──────────────────────────────────── -->
+            <section class="card bot-monitor-card" aria-labelledby="bot-monitor-heading">
+                <div class="card__header bot-monitor__header">
+                    <div>
+                        <p class="card__eyebrow">Realtime telemetry</p>
+                        <h2 class="card__title" id="bot-monitor-heading">Bot Monitor</h2>
+                        <p class="bot-monitor__hint">Latency, gateway state, and sample history.</p>
+                    </div>
+                    <div class="bot-monitor__conn" id="bmConn">
+                        <span class="bm-dot" id="bmDot"></span>
+                        <span id="bmConnLabel">Connecting...</span>
+                    </div>
+                </div>
+                <div class="card__body bot-monitor__body">
+                    <!-- Stats row (now on top) -->
+                    <div class="bm-stats">
+                        <div class="bm-stat">
+                            <span class="bm-stat__label">Current</span>
+                            <span class="bm-stat__value" id="bmCurrent">—</span>
+                        </div>
+                        <div class="bm-stat">
+                            <span class="bm-stat__label">Average</span>
+                            <span class="bm-stat__value" id="bmAvgStat">—</span>
+                        </div>
+                        <div class="bm-stat">
+                            <span class="bm-stat__label">Min</span>
+                            <span class="bm-stat__value bm-stat__value--good" id="bmMinStat">—</span>
+                        </div>
+                        <div class="bm-stat">
+                            <span class="bm-stat__label">Max</span>
+                            <span class="bm-stat__value bm-stat__value--bad" id="bmMaxStat">—</span>
+                        </div>
+                        <div class="bm-stat">
+                            <span class="bm-stat__label">Samples</span>
+                            <span class="bm-stat__value" id="bmSamples">0</span>
+                        </div>
+                    </div>
+                    <!-- Latency graph -->
+                    <div class="bm-graph-wrap">
+                        <div class="bm-graph-labels">
+                            <span id="bmMax">—</span>
+                            <span id="bmAvg">—</span>
+                            <span id="bmMin">—</span>
+                        </div>
+                        <canvas id="bmCanvas" class="bm-canvas" aria-label="Latency graph"></canvas>
+                        <div class="bm-graph-foot">
+                            <span>Latency trail · refresh 5s</span>
+                            <span id="bmLastPing">Last: —</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- ─── END BOT MONITOR ──────────────────────────────────── -->
+
             <div class="layout-split layout-split--dashboard">
                 <section class="card dashboard-status-card">
                     <div class="card__header">
@@ -142,6 +257,10 @@
                                     <span class="tile__ico tile__ico--f" aria-hidden="true"><i class="fas fa-clone"></i></span>
                                     <span>Server Cloner</span>
                                 </a>
+                                <a href="/ops" class="tile">
+                                    <span class="tile__ico tile__ico--a" aria-hidden="true"><i class="fas fa-screwdriver-wrench"></i></span>
+                                    <span>Ops Center</span>
+                                </a>
                             </nav>
                         </div>
                     </section>
@@ -158,6 +277,44 @@
                     </section>
                 </div>
             </div>
+
+            <!-- ─── UPTIME MONITOR ─────────────────────────────────────── -->
+            <section class="card uptime-card" aria-labelledby="uptime-heading">
+                <div class="card__header uptime-card__header">
+                    <div>
+                        <p class="card__eyebrow">Services</p>
+                        <h2 class="card__title" id="uptime-heading">Uptime Monitor</h2>
+                    </div>
+                    <button class="uptime-add-btn" id="uptimeAddBtn" title="Add monitor">
+                        <i class="fas fa-plus"></i> Add
+                    </button>
+                </div>
+
+                <!-- Add form (hidden by default) -->
+                <div class="uptime-add-form" id="uptimeAddForm" style="display:none">
+                    <input type="text" class="input-field uptime-input" id="uptimeName" placeholder="Name (e.g. Dashboard)" maxlength="60">
+                    <input type="url" class="input-field uptime-input" id="uptimeUrl" placeholder="https://example.com" maxlength="300">
+                    <div class="uptime-form-row">
+                        <select class="input-field uptime-select" id="uptimeInterval">
+                            <option value="30">Every 30s</option>
+                            <option value="60" selected>Every 1m</option>
+                            <option value="300">Every 5m</option>
+                            <option value="600">Every 10m</option>
+                        </select>
+                        <button class="save-btn uptime-submit-btn" id="uptimeSubmitBtn">
+                            <i class="fas fa-check btn-ico"></i>Add Monitor
+                        </button>
+                        <button class="uptime-cancel-btn" id="uptimeCancelBtn">Cancel</button>
+                    </div>
+                    <p class="uptime-form-error" id="uptimeFormError"></p>
+                </div>
+
+                <!-- Monitor list -->
+                <div class="card__body uptime-body" id="uptimeList">
+                    <div class="act-empty">Loading monitors...</div>
+                </div>
+            </section>
+            <!-- ─── END UPTIME MONITOR ─────────────────────────────────── -->
 
             <section class="feed" aria-labelledby="activity-heading">
                 <div class="feed__header">
@@ -320,6 +477,354 @@
         loadActivity();
         loadLatency();
         startBackgroundUiPollers();
+
+        // ─── SYSINFO ──────────────────────────────────────────────────────────────
+        (function () {
+            function fmtBytes(b) {
+                if (b >= 1e12) return (b / 1e12).toFixed(1) + ' TB';
+                if (b >= 1e9)  return (b / 1e9).toFixed(1) + ' GB';
+                if (b >= 1e6)  return (b / 1e6).toFixed(1) + ' MB';
+                return (b / 1e3).toFixed(0) + ' KB';
+            }
+            function fmtUptime(s) {
+                const d = Math.floor(s / 86400); s %= 86400;
+                const h = Math.floor(s / 3600);  s %= 3600;
+                const m = Math.floor(s / 60);
+                let out = '';
+                if (d) out += d + 'd ';
+                if (h) out += h + 'h ';
+                out += m + 'm';
+                return out;
+            }
+
+            async function loadSysinfo() {
+                try {
+                    const r = await fetch('/api/sysinfo');
+                    const d = await r.json();
+                    if (d.error) return;
+
+                    const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; return el; };
+
+                    // CPU
+                    const cpuEl = setText('siCpuPct', d.cpu.usage + '%');
+                    if (cpuEl) cpuEl.style.color = d.cpu.usage < 50 ? '' : d.cpu.usage < 80 ? '#f59e0b' : '#ef4444';
+                    setText('siCpuBrand', d.cpu.brand || d.cpu.scope || 'node-process');
+
+                    // RAM
+                    setText('siRamPct', d.ram.percent + '%');
+                    setText('siRamDetail', fmtBytes(d.ram.used) + ' / ' + fmtBytes(d.ram.total));
+
+                    // Heap
+                    const heapPct = Math.round((d.ram.heapUsed / d.ram.heapTotal) * 1000) / 10;
+                    setText('siHeapPct', heapPct + '%');
+                    setText('siHeapDetail', fmtBytes(d.ram.heapUsed) + ' / ' + fmtBytes(d.ram.heapTotal));
+
+                    // Process uptime
+                    setText('siUptime', fmtUptime(d.os.uptime));
+                    setText('siOs', d.os.distro || d.os.platform);
+
+                    // RSS
+                    setText('siRss', fmtBytes(d.ram.rss));
+
+                    // Disk/storage
+                    const disk = d.disk || {};
+                    const storage = d.storage || {};
+                    setText('siStoragePct', (disk.percent || 0) + '%');
+                    setText('siStorageDetail', fmtBytes(disk.used || 0) + ' / ' + fmtBytes(disk.total || 0));
+                    setText('siWorkerOutputs', fmtBytes(storage.workerOutputs || 0));
+                    setText('siPlaywrightCache', fmtBytes(storage.playwrightCache || 0));
+                    setText('siUploads', fmtBytes(storage.uploads || 0));
+                    setText('siDataSize', fmtBytes(storage.data || 0));
+                } catch (e) { /* silent */ }
+            }
+
+            loadSysinfo();
+            setInterval(loadSysinfo, 5000);
+        })();
+        // ─── END SYSINFO ──────────────────────────────────────────────────────────
+
+        // ─── BOT MONITOR ──────────────────────────────────────────────────────────
+        (function () {
+            const MAX_POINTS = 60;
+            const POLL_MS = 5000;
+            const history = [];
+
+            const canvas = document.getElementById('bmCanvas');
+            const ctx = canvas ? canvas.getContext('2d') : null;
+
+            const els = {
+                dot:      document.getElementById('bmDot'),
+                connLabel:document.getElementById('bmConnLabel'),
+                current:  document.getElementById('bmCurrent'),
+                avg:      document.getElementById('bmAvgStat'),
+                min:      document.getElementById('bmMinStat'),
+                max:      document.getElementById('bmMaxStat'),
+                samples:  document.getElementById('bmSamples'),
+                lastPing: document.getElementById('bmLastPing'),
+                graphMax: document.getElementById('bmMax'),
+                graphAvg: document.getElementById('bmAvg'),
+                graphMin: document.getElementById('bmMin'),
+            };
+
+            function latencyColor(ms) {
+                if (ms < 0) return '#6b7280';
+                if (ms < 100) return '#16a34a';
+                if (ms < 250) return '#d97706';
+                return '#dc2626';
+            }
+
+            function drawGraph() {
+                if (!canvas || !ctx) return;
+                const dpr = window.devicePixelRatio || 1;
+                const W = canvas.offsetWidth;
+                const H = canvas.offsetHeight;
+                canvas.width = W * dpr;
+                canvas.height = H * dpr;
+                ctx.scale(dpr, dpr);
+
+                if (history.length === 0) return;
+
+                const vals = history.map(h => h.ms).filter(v => v >= 0);
+                if (vals.length === 0) return;
+
+                const hi = Math.max(...vals, 50);
+                const lo = 0;
+                const pad = { t: 8, b: 8, l: 4, r: 4 };
+                const gW = W - pad.l - pad.r;
+                const gH = H - pad.t - pad.b;
+
+                const toX = i => pad.l + (i / (MAX_POINTS - 1)) * gW;
+                const toY = v => pad.t + gH - ((v - lo) / (hi - lo || 1)) * gH;
+
+                // Grid lines
+                ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+                ctx.lineWidth = 1;
+                [0.25, 0.5, 0.75].forEach(f => {
+                    const y = pad.t + gH * f;
+                    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+                });
+
+                // Fill gradient
+                const grad = ctx.createLinearGradient(0, pad.t, 0, H);
+                grad.addColorStop(0, 'rgba(142,197,255,0.62)');
+                grad.addColorStop(1, 'rgba(200,242,125,0.08)');
+                ctx.beginPath();
+                history.forEach((h, i) => {
+                    const x = toX(i), y = toY(Math.max(h.ms, 0));
+                    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                });
+                ctx.lineTo(toX(history.length - 1), H);
+                ctx.lineTo(toX(0), H);
+                ctx.closePath();
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                // Line
+                ctx.beginPath();
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+                history.forEach((h, i) => {
+                    const x = toX(i), y = toY(Math.max(h.ms, 0));
+                    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                });
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                // Latest dot
+                const last = history[history.length - 1];
+                const lx = toX(history.length - 1);
+                const ly = toY(Math.max(last.ms, 0));
+                ctx.beginPath();
+                ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+                ctx.fillStyle = latencyColor(last.ms);
+                ctx.fill();
+            }
+
+            function updateStats() {
+                const vals = history.map(h => h.ms).filter(v => v >= 0);
+                if (vals.length === 0) return;
+                const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+                const mn  = Math.min(...vals);
+                const mx  = Math.max(...vals);
+                const cur = history[history.length - 1]?.ms ?? -1;
+
+                els.current.textContent  = cur >= 0 ? cur + 'ms' : 'N/A';
+                els.current.style.color  = latencyColor(cur);
+                els.avg.textContent      = avg + 'ms';
+                els.min.textContent      = mn + 'ms';
+                els.max.textContent      = mx + 'ms';
+                els.samples.textContent  = history.length;
+                els.lastPing.textContent = 'Last: ' + new Date().toLocaleTimeString();
+
+                els.graphMax.textContent = mx + 'ms';
+                els.graphAvg.textContent = avg + 'ms';
+                els.graphMin.textContent = mn + 'ms';
+            }
+
+            function setConn(connected) {
+                if (!els.dot) return;
+                els.dot.className = 'bm-dot ' + (connected ? 'bm-dot--up' : 'bm-dot--down');
+                els.connLabel.textContent = connected ? 'Connected' : 'Disconnected';
+            }
+
+            async function poll() {
+                try {
+                    const r = await fetch('/api/latency');
+                    const d = await r.json();
+                    history.push({ ms: d.latency >= 0 ? d.latency : -1, ts: Date.now() });
+                    if (history.length > MAX_POINTS) history.shift();
+                    setConn(d.connected !== false);
+                    updateStats();
+                    drawGraph();
+                } catch (e) {
+                    history.push({ ms: -1, ts: Date.now() });
+                    if (history.length > MAX_POINTS) history.shift();
+                    setConn(false);
+                    drawGraph();
+                }
+            }
+
+            // Redraw on resize
+            window.addEventListener('resize', drawGraph);
+
+            poll();
+            setInterval(poll, POLL_MS);
+        })();
+        // ─── END BOT MONITOR ──────────────────────────────────────────────────────
+
+        // ─── UPTIME MONITOR ───────────────────────────────────────────────────
+        (function () {
+            const listEl = document.getElementById('uptimeList');
+            const addBtn = document.getElementById('uptimeAddBtn');
+            const addForm = document.getElementById('uptimeAddForm');
+            const cancelBtn = document.getElementById('uptimeCancelBtn');
+            const submitBtn = document.getElementById('uptimeSubmitBtn');
+            const formErr = document.getElementById('uptimeFormError');
+
+            addBtn.addEventListener('click', () => {
+                addForm.style.display = addForm.style.display === 'none' ? 'flex' : 'none';
+                formErr.textContent = '';
+            });
+            cancelBtn.addEventListener('click', () => { addForm.style.display = 'none'; });
+
+            submitBtn.addEventListener('click', async () => {
+                const name = document.getElementById('uptimeName').value.trim();
+                const url = document.getElementById('uptimeUrl').value.trim();
+                const interval = document.getElementById('uptimeInterval').value;
+                formErr.textContent = '';
+                if (!name || !url) { formErr.textContent = 'Name and URL wajib diisi.'; return; }
+                submitBtn.disabled = true;
+                try {
+                    const r = await fetch('/api/uptime', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, url, interval })
+                    });
+                    const d = await r.json();
+                    if (d.success) {
+                        addForm.style.display = 'none';
+                        document.getElementById('uptimeName').value = '';
+                        document.getElementById('uptimeUrl').value = '';
+                        loadUptime();
+                    } else {
+                        formErr.textContent = d.error || 'Gagal tambah monitor.';
+                    }
+                } catch (e) { formErr.textContent = 'Network error.'; }
+                finally { submitBtn.disabled = false; }
+            });
+
+            async function deleteMonitor(id) {
+                await fetch('/api/uptime/' + id, { method: 'DELETE' });
+                loadUptime();
+            }
+
+            async function pingMonitor(id) {
+                const btn = document.querySelector(`[data-ping="${id}"]`);
+                if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>'; }
+                await fetch('/api/uptime/' + id + '/ping', { method: 'POST' });
+                loadUptime();
+            }
+
+            function sparkLine(history) {
+                if (!history || history.length === 0) return '<span class="uptime-spark-empty">No data yet</span>';
+                const bars = history.slice(0, 20).reverse().map(h => {
+                    const color = h.status === 'up' ? 'var(--emerald, #22c55e)' : 'var(--rose, #ef4444)';
+                    const title = `${h.status.toUpperCase()} — ${h.ms}ms (${h.code})`;
+                    return `<span class="uptime-bar" style="background:${color}" title="${title}"></span>`;
+                }).join('');
+                return `<div class="uptime-spark">${bars}</div>`;
+            }
+
+            function fmtAgo(ts) {
+                if (!ts) return 'never';
+                const diff = Math.floor((Date.now() - ts) / 1000);
+                if (diff < 10) return 'just now';
+                if (diff < 60) return diff + 's ago';
+                if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+                return Math.floor(diff / 3600) + 'h ago';
+            }
+
+            function renderMonitors(monitors) {
+                if (!monitors || monitors.length === 0) {
+                    listEl.innerHTML = '<div class="act-empty">No monitors yet. Add one above.</div>';
+                    return;
+                }
+                listEl.innerHTML = monitors.map(m => {
+                    const s = m.stats;
+                    const statusCls = s.lastStatus === 'up' ? 'uptime-status--up' : s.lastStatus === 'down' ? 'uptime-status--down' : 'uptime-status--unknown';
+                    const statusLabel = s.lastStatus === 'up' ? 'UP' : s.lastStatus === 'down' ? 'DOWN' : '?';
+                    const upPct = s.uptime !== null ? s.uptime + '%' : '—';
+                    const avgMs = s.avgMs !== null ? s.avgMs + 'ms' : '—';
+                    const lastMs = s.lastMs !== null ? s.lastMs + 'ms' : '—';
+                    return `
+                    <div class="uptime-row" data-id="${m.id}">
+                        <div class="uptime-row__left">
+                            <span class="uptime-status ${statusCls}">${statusLabel}</span>
+                            <div class="uptime-info">
+                                <span class="uptime-name">${escapeHtml(m.name)}</span>
+                                <a class="uptime-url" href="${escapeHtml(m.url)}" target="_blank" rel="noopener">${escapeHtml(m.url.length > 40 ? m.url.slice(0, 40) + '…' : m.url)}</a>
+                            </div>
+                        </div>
+                        <div class="uptime-row__mid">
+                            ${sparkLine(m.history)}
+                            <div class="uptime-meta">
+                                <span title="Uptime %"><i class="fas fa-arrow-up"></i> ${upPct}</span>
+                                <span title="Avg response"><i class="fas fa-clock"></i> ${avgMs}</span>
+                                <span title="Last response">${lastMs}</span>
+                                <span title="Last check">${fmtAgo(s.lastTs)}</span>
+                            </div>
+                        </div>
+                        <div class="uptime-row__actions">
+                            <button class="uptime-btn uptime-btn--ping" data-ping="${m.id}" onclick="uptimePing('${m.id}')" title="Ping now">
+                                <i class="fas fa-satellite-dish"></i>
+                            </button>
+                            <button class="uptime-btn uptime-btn--del" onclick="uptimeDel('${m.id}')" title="Remove">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+
+            // expose to onclick attrs
+            window.uptimeDel = deleteMonitor;
+            window.uptimePing = pingMonitor;
+
+            async function loadUptime() {
+                try {
+                    const r = await fetch('/api/uptime');
+                    const data = await r.json();
+                    renderMonitors(data);
+                } catch (e) {
+                    listEl.innerHTML = '<div class="act-empty">Failed to load monitors</div>';
+                }
+            }
+
+            loadUptime();
+            // Refresh every 30s
+            setInterval(loadUptime, 30000);
+        })();
+        // ─── END UPTIME MONITOR ───────────────────────────────────────────────
     </script>
 </body>
 

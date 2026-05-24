@@ -52,7 +52,7 @@ async function playLogic(client, guildId, query) {
             return { success: false, reason: 'Bot not connected to voice. Use !join first.' };
         }
 
-        queue.nowPlaying = track;
+        client.queueManager.setNowPlaying(guildId, track);
         queue.position = 0;
         queue.lastUpdate = Date.now();
 

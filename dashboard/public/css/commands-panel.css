@@ -103,3 +103,57 @@
         width: 100%;
     }
 }
+
+/* =======================================================================
+   MOBILE COMMANDS PANEL FIX — appended by ChatGPT
+   ======================================================================= */
+@media (max-width: 768px) {
+    .commands-panel,
+    .commands-container,
+    .commands-list,
+    .commands-grid,
+    .command-grid,
+    .cmd-grid {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        grid-template-columns: 1fr !important;
+        overflow-x: hidden !important;
+    }
+
+    .command-card,
+    .cmd-card,
+    .command-item,
+    .cmd-item {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        grid-template-columns: 48px minmax(0, 1fr) !important;
+        overflow: hidden !important;
+    }
+
+    .command-card *,
+    .cmd-card * {
+        min-width: 0 !important;
+    }
+
+    .command-name,
+    .cmd-name,
+    .command-desc,
+    .cmd-desc,
+    .command-description,
+    .cmd-description {
+        max-width: 100% !important;
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
+    }
+}
+
+@media (max-width: 420px) {
+    .command-card,
+    .cmd-card,
+    .command-item,
+    .cmd-item {
+        grid-template-columns: 1fr !important;
+    }
+}
