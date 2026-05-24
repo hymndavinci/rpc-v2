@@ -1,8 +1,32 @@
 node_modules/
 .env
+.env.*
+!.env.example
+
+# Runtime JSON/user data
 data/*.json
-/dashboard/public/recordings
+data/runtime-cache/
+worker/data/
 
+# Generated uploads/cache
+dashboard/public/uploads/*
+!dashboard/public/uploads/.gitkeep
+!dashboard/public/uploads/rpc/
+dashboard/public/uploads/rpc/*
+!dashboard/public/uploads/rpc/.gitkeep
+dashboard/public/recordings/
+dashboard/public/cache/
+
+# Backups/logs/temp
+backups/
+backup/
+*.log
+*.tar
+*.tar.gz
 *.zip
-
 .cache/
+npm-debug.log*
+.DS_Store
+
+# Local binaries
+bin/yt-dlp
