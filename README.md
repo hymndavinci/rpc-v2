@@ -18,7 +18,7 @@
 
 ## Overview
 
-`rpc-v2` is the public clean build of Hymn+. The project is built around a multi-account Discord client, an Express/EJS dashboard, command modules, Lavalink music support, and an optional worker service for heavier jobs such as screenshots, media processing, web utilities, and remote task execution.
+`rpc-v2` is the public clean build of Hymn+. The project is built around a boot entrypoint, a multi-account Discord client, an Express/EJS dashboard, command modules, Lavalink music support, and an optional worker service for heavier jobs such as screenshots, media processing, web utilities, and remote task execution.
 
 This repository is intentionally cleaned for public storage. Runtime data, account tokens, dashboard passwords, API keys, uploaded files, logs, backups, cache folders, and generated JSON state are not committed.
 
@@ -28,6 +28,7 @@ This repository is intentionally cleaned for public storage. Runtime data, accou
 
 ### Core
 
+- Boot-based startup through `boot.js`
 - Multi-account client loader
 - Per-account command prefix
 - Dashboard login
@@ -82,8 +83,8 @@ This repository is intentionally cleaned for public storage. Runtime data, accou
 
 ```txt
 rpc-v2/
-├── boot.js
-├── index.js
+├── boot.js                  # Main startup entrypoint
+├── index.js                 # Main client/dashboard runtime
 ├── logger.js
 ├── uptimeMonitor.js
 ├── package.json
@@ -216,16 +217,22 @@ Do not commit `.env`.
 npm start
 ```
 
+Equivalent direct command:
+
+```bash
+node boot.js
+```
+
 Default dashboard URL:
 
 ```txt
 http://localhost:3000
 ```
 
-For panel/server deployment, use the same start command:
+For panel/server deployment, set the startup command to:
 
 ```bash
-node index.js
+node boot.js
 ```
 
 ---
@@ -284,7 +291,7 @@ If a real token, password, webhook, or API key was ever committed, rotate it. De
 
 ```json
 {
-  "start": "node index.js"
+  "start": "node boot.js"
 }
 ```
 
