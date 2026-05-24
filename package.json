@@ -2,9 +2,9 @@
   "name": "hymn-plus",
   "version": "1.0.0",
   "description": "Hymn+ Advanced Discord Selfbot",
-  "main": "index.js",
+  "main": "boot.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node boot.js"
   },
   "keywords": [
     "discord",
