@@ -118,6 +118,11 @@ const ServerClonerPage = lazy(() =>
     default: m.ServerClonerPage,
   })),
 )
+const FarmingPage = lazy(() =>
+  import('@/routes/farming-page').then((m) => ({
+    default: m.FarmingPage,
+  })),
+)
 
 
 const router = createBrowserRouter([
@@ -153,6 +158,7 @@ const router = createBrowserRouter([
       { path: 'music', element: <Page><MusicPage /></Page> },
       { path: 'quest', element: <Page><QuestPage /></Page> },
       { path: 'stream', element: <Page><StreamPage /></Page> },
+      { path: 'farming', element: <Page><FarmingPage /></Page> },
       { path: 'server-cloner', element: <Page><ServerClonerPage /></Page> },
       { path: 'worker', element: <Page><WorkerPage /></Page> },
       { path: 'ops', element: <Page><OpsPage /></Page> },

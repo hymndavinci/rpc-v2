@@ -78,6 +78,8 @@ const welcomerManager = require('./commands/welcomerManager');
 const { handleMessageCreate } = require('./events/messageCreate');
 const { startQuestCatalogWatcher } = require('./quests/catalogWatcher');
 const { manager: streamBadgeManager } = require('./streaming/manager');
+const { manager: fisherManager, VIRTUAL_FISHER_ID } = require('./farming/fisherManager');
+const { manager: owoManager, OWO_BOT_ID } = require('./farming/owoManager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
 
@@ -342,6 +344,13 @@ function startClient(token, index) {
             console.log(`[Akun ${index}] StreamBadge disabled.`);
         }
 
+        if (!disabledFor('DISABLE_FARMING_ACCOUNTS', index)) {
+            fisherManager.initAccount(index, client);
+            owoManager.initAccount(index, client);
+        } else {
+            console.log(`[Akun ${index}] Farming disabled.`);
+        }
+
         if (!dashboardStarted) {
             dashboard(clients);
             dashboardStarted = true;
@@ -400,6 +409,19 @@ function startClient(token, index) {
             disabledFor,
             firstActiveIndex
         });
+    });
+
+    client.on('messageUpdate', (_oldMsg, newMsg) => {
+        try {
+            const authorId = newMsg?.author?.id;
+            if (authorId === VIRTUAL_FISHER_ID) {
+                fisherManager.handleMessage(client, index, newMsg);
+            } else if (authorId === OWO_BOT_ID) {
+                owoManager.handleMessage(client, index, newMsg);
+            }
+        } catch (e) {
+            console.error(`[Akun ${index}] Farming messageUpdate error:`, e);
+        }
     });
 
     client.login(token).catch(error => {
@@ -471,6 +493,8 @@ function withTimeout(promise, ms) {
 
 async function cleanupBeforeExit() {
     try { streamBadgeManager.stopAll({ forceImmediate: true }); } catch (_) {}
+    try { fisherManager.stopAll(); } catch {}
+    try { owoManager.stopAll(); } catch {}
     for (const c of clients) {
         if (c?._rpcHeartbeat) {
             clearInterval(c._rpcHeartbeat);

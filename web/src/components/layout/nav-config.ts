@@ -6,6 +6,7 @@ import {
   Coffee,
   DatabaseBackup,
   DoorOpen,
+  Fish,
   Gamepad2,
   HardHat,
   House,
@@ -138,6 +139,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Target,
     group: 'live',
     description: 'Auto-enroll and complete active Discord quests.',
+  },
+  {
+    title: 'Farming',
+    path: '/farming',
+    icon: Fish,
+    group: 'live',
+    description: 'Virtual Fisher & OwO Bot with anti-24/7 breaks and CAPTCHA pause.',
   },
   {
     title: 'AI Chat',

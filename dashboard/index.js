@@ -491,6 +491,7 @@ function startDashboard(clients) {
     require('./home.routes')(app, ctx);
     require('./quest.routes')(app, ctx);
     require('./stream.routes')(app, ctx);
+    require('./farming.routes')(app, ctx);
     require('./afk.routes')(app, ctx);
     require('./commands.routes')(app, ctx);
     require('./music.routes')(app, ctx);

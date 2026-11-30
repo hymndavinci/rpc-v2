@@ -52,9 +52,40 @@ async function ensureStreamNativePrebuilds() {
   }
 }
 
-// 2. Install frontend dependencies + build SPA only if web/dist/index.html missing
+function latestMtimeMs(targetPath) {
+  try {
+    const st = fs.statSync(targetPath);
+    if (st.isFile()) return st.mtimeMs;
+    if (!st.isDirectory()) return 0;
+    let max = st.mtimeMs;
+    for (const entry of fs.readdirSync(targetPath, { withFileTypes: true })) {
+      const full = path.join(targetPath, entry.name);
+      if (entry.isDirectory()) {
+        max = Math.max(max, latestMtimeMs(full));
+      } else if (entry.isFile()) {
+        try {
+          max = Math.max(max, fs.statSync(full).mtimeMs);
+        } catch {}
+      }
+    }
+    return max;
+  } catch {
+    return 0;
+  }
+}
+
+// 2. Install frontend dependencies + build SPA if web/dist/index.html missing or outdated
 if (fs.existsSync(WEB)) {
-  if (!fs.existsSync(path.join(WEB, 'dist', 'index.html'))) {
+  const distIndex = path.join(WEB, 'dist', 'index.html');
+  const distMtime = fs.existsSync(distIndex) ? latestMtimeMs(distIndex) : 0;
+  const srcMtime = Math.max(
+    latestMtimeMs(path.join(WEB, 'src')),
+    latestMtimeMs(path.join(WEB, 'package.json')),
+    latestMtimeMs(path.join(WEB, 'index.html'))
+  );
+  const needsSpaBuild = !distMtime || srcMtime > distMtime;
+
+  if (needsSpaBuild) {
     if (!fs.existsSync(path.join(WEB, 'node_modules'))) {
       log('Installing frontend dependencies...');
       try {
@@ -66,7 +97,7 @@ if (fs.existsSync(WEB)) {
       }
     }
 
-    log('Building React SPA...');
+    log(distMtime ? 'Frontend sources updated — rebuilding React SPA...' : 'Building React SPA...');
     try {
       run('npm run build', { cwd: WEB });
       log('SPA built successfully.');
@@ -75,7 +106,7 @@ if (fs.existsSync(WEB)) {
       process.exit(1);
     }
   } else {
-    log('SPA dist already exists, skipping build.');
+    log('SPA dist is up to date, skipping build.');
   }
 }
 

@@ -21,6 +21,8 @@ const currency = require('../commands/currency');
 const qrManager = require('../commands/qrManager');
 const ipCommand = require('../commands/ip');
 const clipboardManager = require('../commands/clipboardManager');
+const { manager: fisherManager, VIRTUAL_FISHER_ID } = require('../farming/fisherManager');
+const { manager: owoManager, OWO_BOT_ID } = require('../farming/owoManager');
 
 const MUSIC_COMMANDS = new Set([
     'play', 'skip', 'stop', 'join', 'left', 'leave', 'queue', 'volume',
@@ -148,6 +150,20 @@ async function handleMessageCreate(message, ctx) {
 
     try {
         if (!message.author) return;
+
+        if (message.author.id === VIRTUAL_FISHER_ID) {
+            try {
+                fisherManager.handleMessage(client, index, message);
+            } catch (e) {
+                console.error(`[Akun ${index}] Fisher handleMessage error:`, e);
+            }
+        } else if (message.author.id === OWO_BOT_ID) {
+            try {
+                owoManager.handleMessage(client, index, message);
+            } catch (e) {
+                console.error(`[Akun ${index}] OwO handleMessage error:`, e);
+            }
+        }
 
         mimicManager.handle(message, client);
 
