@@ -44,6 +44,8 @@ const RUNTIME_DIRS = [
     'web',
     'streaming',
     'events',
+    'farming',
+    'src',
 ];
 
 const OPTIONAL_DIRS = [
@@ -53,7 +55,6 @@ const OPTIONAL_DIRS = [
     'storage',
     'sessions',
     'cookies',
-    'src',
     'routes',
     'views',
     'public',
@@ -72,6 +73,8 @@ const CORE_DIRS = [
     'web',
     'streaming',
     'events',
+    'farming',
+    'src',
 ];
 
 const EXCLUDE_PATTERNS = [
