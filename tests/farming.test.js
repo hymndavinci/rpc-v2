@@ -26,10 +26,16 @@ const {
     OwoManager,
     OWO_BOT_ID,
 } = require('../farming/owoManager');
+const {
+    OCR_ENGINES,
+    normalizeCaptchaCode,
+    voteCaptchaCodes,
+    parseOcrPayload,
+} = require('../farming/captchaSolver');
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -82,6 +88,22 @@ function mockRes() {
     res.status = (code) => { res.statusCode = code; return res; };
     res.json = (body) => { res.body = body; return res; };
     return res;
+}
+
+function waitFor(predicate, timeoutMs = 4000, label = 'condition') {
+    return new Promise((resolve, reject) => {
+        const started = Date.now();
+        const check = () => {
+            let ok = false;
+            try { ok = Boolean(predicate()); } catch { ok = false; }
+            if (ok) return resolve();
+            if (Date.now() - started > timeoutMs) {
+                return reject(new Error(`Timed out waiting for ${label}`));
+            }
+            setTimeout(check, 20);
+        };
+        check();
+    });
 }
 
 function makeMockClient({ userId = '123456789012345678', username = 'tester' } = {}) {
@@ -422,6 +444,45 @@ describe('BreakScheduler', () => {
     });
 });
 
+// ── captchaSolver ────────────────────────────────────────────────────────────
+
+describe('captchaSolver', () => {
+    it('uses only OCR.SPACE engines that exist (engine 5 is rejected by the API)', () => {
+        assert.deepEqual(OCR_ENGINES, [2, 1, 3]);
+        assert.ok(!OCR_ENGINES.includes(5));
+    });
+
+    it('normalizes OCR text and filters invalid lengths', () => {
+        assert.equal(normalizeCaptchaCode('A7 K3'), 'A7K3');
+        assert.equal(normalizeCaptchaCode('  x9b2\n'), 'x9b2');
+        assert.equal(normalizeCaptchaCode('abc'), null);
+        assert.equal(normalizeCaptchaCode('abcdefg'), null);
+        assert.equal(normalizeCaptchaCode(''), null);
+        assert.equal(normalizeCaptchaCode(null), null);
+    });
+
+    it('votes codes case-insensitively and keeps the most frequent first', () => {
+        const codes = voteCaptchaCodes([
+            { code: 'a7k3' },
+            { code: 'A7K3', weight: 1.2 },
+            { code: 'B2x9' },
+        ]);
+        assert.equal(codes[0].toUpperCase(), 'A7K3');
+        assert.equal(codes.length, 2);
+    });
+
+    it('parses API payloads without throwing on errors or empty results', () => {
+        assert.deepEqual(parseOcrPayload({ error: 'E204: Invalid OCREngine value: 5.' }), {
+            ok: false,
+            reason: 'E204: Invalid OCREngine value: 5.',
+            texts: [],
+        });
+        assert.deepEqual(parseOcrPayload({ OCRExitCode: 1, ParsedResults: [{ ParsedText: 'A7K3' }] }).texts, ['A7K3']);
+        assert.deepEqual(parseOcrPayload({ OCRExitCode: 3, ParsedResults: [] }).ok, false);
+        assert.deepEqual(parseOcrPayload(null).ok, false);
+    });
+});
+
 // ── FisherManager ────────────────────────────────────────────────────────────
 
 describe('FisherManager', () => {
@@ -587,6 +648,173 @@ describe('FisherManager', () => {
         assert.equal(client._slashCalls[0].cmd, 'sell');
 
         mgr.stop(acc);
+    });
+
+    it('auto-solves CAPTCHA with OCR (verify -> next candidate/regen -> resume)', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9111;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: 'test-ocr-key',
+            breakConfig: { enabled: false },
+        });
+        const savedCfg = mgr.loadConfig(acc);
+        assert.equal(savedCfg.captchaAutoSolve, true);
+        assert.equal(savedCfg.ocrApiKey, 'test-ocr-key');
+
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const pngBytes = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64',
+        );
+        const fetchCalls = [];
+        const origFetch = globalThis.fetch;
+        const origErr = console.error;
+        console.error = () => {};
+        globalThis.fetch = async (url) => {
+            const target = String(url);
+            fetchCalls.push(target);
+            if (target.includes('ocr.space')) {
+                return new Response(
+                    JSON.stringify({ OCRExitCode: 1, ParsedResults: [{ ParsedText: 'A7 K3' }] }),
+                    { status: 200, headers: { 'content-type': 'application/json' } },
+                );
+            }
+            return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+        };
+
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'cap-auto-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                interaction: { user: { id: client.user.id } },
+                content: '',
+                embeds: [
+                    {
+                        title: 'Anti-bot Verification',
+                        description: 'Please enter the captcha code using /verify to prove you are human.',
+                        image: { url: 'https://cdn.example.com/captcha-1.png' },
+                    },
+                ],
+                components: [],
+            });
+
+            // Fishing is paused while the OCR runs, not silently running.
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'A7K3'),
+                6000,
+                'first /verify submission',
+            );
+            assert.ok(fetchCalls.some((url) => url.includes('ocr.space')));
+
+            // Wrong code -> no more candidates -> regen request
+            mgr.handleMessage(client, acc, {
+                id: 'cap-auto-wrong',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'Incorrect code.',
+                embeds: [],
+                components: [],
+            });
+
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'regen'),
+                6000,
+                '/verify regen request',
+            );
+            assert.equal(state.captcha.regens, 1);
+
+            // Virtual Fisher answers with a fresh captcha image -> solved again
+            mgr.handleMessage(client, acc, {
+                id: 'cap-auto-2',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '',
+                embeds: [
+                    {
+                        title: 'Anti-bot Verification',
+                        description: 'Please enter the captcha code using /verify to prove you are human.',
+                        image: { url: 'https://cdn.example.com/captcha-2.png' },
+                    },
+                ],
+                components: [],
+            });
+
+            await waitFor(
+                () =>
+                    client._slashCalls.filter((call) => call.cmd === 'verify' && call.args[0] === 'A7K3').length >= 2,
+                6000,
+                'second /verify submission',
+            );
+
+            // Correct answer -> verification notice -> auto resume
+            mgr.handleMessage(client, acc, {
+                id: 'cap-auto-done',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'You may now continue fishing!',
+                embeds: [],
+                components: [],
+            });
+
+            const st = mgr.getStatus(acc, client);
+            assert.equal(st.runtime.status, 'RUNNING');
+            assert.equal(st.runtime.captchaSolving, false);
+            assert.equal(state.captcha.phase, 'idle');
+        } finally {
+            globalThis.fetch = origFetch;
+            console.error = origErr;
+            mgr.stop(acc);
+        }
+    });
+
+    it('falls back to CAPTCHA_PAUSED when auto-solve runs out of regens or has no API key', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9112;
+        const client = makeMockClient();
+
+        // enabled but no key -> manual pause, no OCR/network call
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: '',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'cap-nokey-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'Please verify that you are human using /verify.',
+                embeds: [{ title: 'Anti-bot', image: { url: 'https://cdn.example.com/nokey.png' } }],
+                components: [],
+            });
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+            assert.equal(client._slashCalls.length, 0);
+            assert.equal(state.captcha.autoSolve, false);
+        } finally {
+            console.error = origErr;
+            mgr.stop(acc);
+        }
     });
 
     it('detects Components V2 (TEXT_DISPLAY + MEDIA_GALLERY) catches and CAPTCHAs', () => {

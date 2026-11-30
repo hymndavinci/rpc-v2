@@ -76,6 +76,8 @@ export interface FisherConfig {
   autoBuyBaits: boolean
   bait: string
   autoUpdateInventory: boolean
+  captchaAutoSolve: boolean
+  ocrApiKey: string
   breakConfig: BreakConfig
 }
 
@@ -95,6 +97,10 @@ export interface FisherRuntime {
   paused: boolean
   onBreak: boolean
   captchaPaused: boolean
+  captchaAutoSolve: boolean
+  captchaSolving: boolean
+  captchaRegens: number
+  captchaLastError: string | null
   startedAt: number
   uptimeSec: number
   fishCount: number
@@ -252,6 +258,8 @@ export const DEFAULT_FISHER_CONFIG: FisherConfig = {
   autoBuyBaits: false,
   bait: '',
   autoUpdateInventory: false,
+  captchaAutoSolve: false,
+  ocrApiKey: '',
   breakConfig: { ...DEFAULT_BREAK_CONFIG },
 }
 
@@ -371,6 +379,8 @@ function normalizeFisherConfig(raw: unknown): FisherConfig {
     autoBuyBaits: asBoolean(rec.autoBuyBaits, DEFAULT_FISHER_CONFIG.autoBuyBaits),
     bait: asString(rec.bait),
     autoUpdateInventory: asBoolean(rec.autoUpdateInventory, DEFAULT_FISHER_CONFIG.autoUpdateInventory),
+    captchaAutoSolve: asBoolean(rec.captchaAutoSolve, DEFAULT_FISHER_CONFIG.captchaAutoSolve),
+    ocrApiKey: asString(rec.ocrApiKey, DEFAULT_FISHER_CONFIG.ocrApiKey),
     breakConfig: normalizeBreakConfig(rec.breakConfig),
   }
 }
@@ -401,6 +411,10 @@ function normalizeFisherRuntime(raw: unknown): FisherRuntime {
     paused: asBoolean(rec.paused, status === 'PAUSED'),
     onBreak: asBoolean(rec.onBreak, status === 'BREAK'),
     captchaPaused: asBoolean(rec.captchaPaused, status === 'CAPTCHA_PAUSED'),
+    captchaAutoSolve: asBoolean(rec.captchaAutoSolve, false),
+    captchaSolving: asBoolean(rec.captchaSolving, false),
+    captchaRegens: Math.max(0, asNumber(rec.captchaRegens, 0)),
+    captchaLastError: optionalString(rec.captchaLastError),
     startedAt: Math.max(0, asNumber(rec.startedAt, 0)),
     uptimeSec: Math.max(0, asNumber(rec.uptimeSec, 0)),
     fishCount: Math.max(0, asNumber(rec.fishCount, 0)),

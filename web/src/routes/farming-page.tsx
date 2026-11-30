@@ -357,18 +357,37 @@ function CaptchaWarningBanner({
   botName,
   resuming,
   onResume,
+  solving = false,
+  lastError = null,
 }: {
   botName: string
   resuming: boolean
   onResume: () => void
+  solving?: boolean
+  lastError?: string | null
 }) {
   return (
     <Alert variant="destructive" role="alert">
       <ShieldAlertIcon aria-hidden="true" className="size-4" />
-      <AlertTitle>CAPTCHA Detected — {botName} Paused Automatically</AlertTitle>
+      <AlertTitle>
+        CAPTCHA Detected — {botName} {solving ? 'Auto-Solving' : 'Paused Automatically'}
+      </AlertTitle>
       <AlertDescription>
-        A CAPTCHA or verification prompt was detected and automation paused safely. Solve the
-        verification manually in Discord, then click <strong>Resume</strong> to continue.
+        {solving ? (
+          <>
+            The CAPTCHA image is being read with OCR and submitted automatically. Fishing stays
+            paused until verification succeeds. If auto-solve fails, solve it manually in Discord
+            and click <strong>Resume</strong>.
+          </>
+        ) : (
+          <>
+            A CAPTCHA or verification prompt was detected and automation paused safely. Solve the
+            verification manually in Discord, then click <strong>Resume</strong> to continue.
+          </>
+        )}
+        {lastError ? (
+          <span className="mt-1 block text-xs opacity-80">Last OCR error: {lastError}</span>
+        ) : null}
       </AlertDescription>
       <AlertAction>
         <Button
@@ -960,6 +979,8 @@ function FisherTabSection({
           botName="Virtual Fisher"
           resuming={resumeMutation.isPending}
           onResume={() => resumeMutation.mutate()}
+          solving={runtime.captchaSolving}
+          lastError={runtime.captchaLastError}
         />
       ) : null}
 
@@ -1254,7 +1275,35 @@ function FisherTabSection({
                   updateForm((p) => ({ ...p, autoUpdateInventory: checked }))
                 }
               />
+              <ToggleRow
+                id="fisher-captcha-auto-solve"
+                label="Auto Solve CAPTCHA (OCR)"
+                description="Read the captcha image with OCR and submit /verify automatically."
+                checked={form.captchaAutoSolve}
+                onCheckedChange={(checked) =>
+                  updateForm((p) => ({ ...p, captchaAutoSolve: checked }))
+                }
+              />
             </div>
+
+            {form.captchaAutoSolve ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="fisher-ocr-key">OCR.space API Key</Label>
+                <Input
+                  id="fisher-ocr-key"
+                  type="password"
+                  autoComplete="off"
+                  value={form.ocrApiKey}
+                  placeholder="K1234567890123456789"
+                  onChange={(e) => updateForm((p) => ({ ...p, ocrApiKey: e.target.value }))}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Free key from ocr.space. Falls back to the <code>OCR_API_KEY</code> environment
+                  variable. If OCR fails or the key is empty, fishing stays paused for manual
+                  verification.
+                </p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -2290,7 +2339,7 @@ export function FarmingPage() {
     <div className="space-y-4">
       <PageHeader
         title="Farming"
-        description="Virtual Fisher & OwO Bot automation with anti-24/7 scheduled breaks and manual CAPTCHA pause."
+        description="Virtual Fisher & OwO Bot automation with anti-24/7 scheduled breaks and manual/OCR CAPTCHA pause."
       />
 
       <Tabs
