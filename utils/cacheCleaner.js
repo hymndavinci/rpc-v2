@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { atomicWriteJson } = require('./atomicJson');
+const voiceOwnership = require('./voiceOwnership');
 
 const CACHE_DIR = path.join(__dirname, '..', 'data', 'runtime-cache');
 if (!fs.existsSync(CACHE_DIR)) {
@@ -78,6 +79,13 @@ function sweepClient(client, index, opts = {}) {
     const aggressive = !!opts.aggressive;
     const preserveUsers = new Set([client.user.id]);
     const preserveChannels = new Set();
+    const activeGuildIds = voiceOwnership.getActiveGuildIds(client);
+
+    try {
+        for (const owned of voiceOwnership.getOwnedGuilds(client)) {
+            if (owned?.channelId) preserveChannels.add(String(owned.channelId));
+        }
+    } catch (_) {}
 
     try {
         const queues = client.queueManager?.getAll ? client.queueManager.getAll() : new Map();
@@ -112,10 +120,22 @@ function sweepClient(client, index, opts = {}) {
 
     try {
         for (const guild of client.guilds.cache.values()) {
-            // Keep self member only. Normal message events still include message.member when needed.
+            const isActiveVoiceGuild = activeGuildIds.has(String(guild.id));
+
+            // Keep members cache intact for guilds with active voice ownership
+            // (e.g. Recorder needs member/bot info and displayNames mid-session).
             if (guild.members?.cache) {
                 before.members += guild.members.cache.size;
-                removed += safeSweep(guild.members.cache, m => m.id !== client.user.id);
+                if (isActiveVoiceGuild) {
+                    if (typeof guild.members.cache.forEach === 'function') {
+                        guild.members.cache.forEach((m, id) => {
+                            const uid = String(id || m?.id || '');
+                            if (uid) preserveUsers.add(uid);
+                        });
+                    }
+                } else {
+                    removed += safeSweep(guild.members.cache, m => m.id !== client.user.id);
+                }
             }
 
             // Presence cache is useless for this bot and grows on busy servers.
@@ -124,15 +144,24 @@ function sweepClient(client, index, opts = {}) {
                 removed += safeClear(guild.presences.cache);
             }
 
-            // Keep own voice state and currently active voice states only.
+            // Keep own voice state, preserved channels, and active voice-owned guilds.
             if (guild.voiceStates?.cache) {
                 before.voiceStates += guild.voiceStates.cache.size;
-                removed += safeSweep(guild.voiceStates.cache, vs => {
-                    if (!vs) return true;
-                    if (vs.id === client.user.id) return false;
-                    if (vs.channelId && preserveChannels.has(vs.channelId)) return false;
-                    return aggressive ? true : false;
-                });
+                if (isActiveVoiceGuild) {
+                    if (typeof guild.voiceStates.cache.forEach === 'function') {
+                        guild.voiceStates.cache.forEach((vs, id) => {
+                            const uid = String(id || vs?.id || '');
+                            if (uid) preserveUsers.add(uid);
+                        });
+                    }
+                } else {
+                    removed += safeSweep(guild.voiceStates.cache, vs => {
+                        if (!vs) return true;
+                        if (vs.id === client.user.id) return false;
+                        if (vs.channelId && preserveChannels.has(vs.channelId)) return false;
+                        return aggressive ? true : false;
+                    });
+                }
             }
         }
     } catch (_) {}
@@ -161,6 +190,7 @@ function sweepClient(client, index, opts = {}) {
             const now = Date.now();
             for (const [guildId, state] of Object.entries(client.lavalinkVoiceStates)) {
                 if (queues.has(guildId)) continue;
+                if (voiceOwnership.getOwner(client, guildId) === 'music') continue;
                 if (!state.updatedAt || now - state.updatedAt > 30 * 60 * 1000) {
                     delete client.lavalinkVoiceStates[guildId];
                 }

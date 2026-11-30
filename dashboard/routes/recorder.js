@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const recManager = require('../../commands/rec');
+const voiceOwnership = require('../../utils/voiceOwnership');
 
 module.exports = (app, ctx = {}) => {
     function ensureClientReady(req, res) {
@@ -28,11 +29,12 @@ module.exports = (app, ctx = {}) => {
         let guildIcon = '';
     
         for (const [key, session] of recManager.activeSessions.entries()) {
-            if (session?.clientId && session.clientId !== userId) continue;
+            const sessionAccountId = session?.accountId || session?.clientId || null;
+            if (sessionAccountId && String(sessionAccountId) !== String(userId)) continue;
             const keyStr = String(key);
             if (keyStr.includes(':') && !keyStr.startsWith(`${userId}:`)) continue;
             const gid = session?.guildId || (keyStr.includes(':') ? keyStr.split(':').slice(1).join(':') : keyStr);
-            if (!session?.clientId && !keyStr.includes(':') && !req.client.guilds.cache.has(gid)) continue;
+            if (!sessionAccountId && !keyStr.includes(':') && !req.client.guilds.cache.has(gid)) continue;
             activeGuildId = gid;
             channelId = session.channelId;
             guildName = session.guildName;
@@ -54,6 +56,7 @@ module.exports = (app, ctx = {}) => {
                 const conns = typeof getVoiceConnections === 'function' ? getVoiceConnections(userId) : null;
                 if (conns) {
                     for (const [gId, conn] of conns.entries()) {
+                        if (voiceOwnership.getOwner(req.client, gId) === 'tts') continue;
                         const st = conn?.state?.status;
                         if (!st || st === VoiceConnectionStatus.Destroyed || st === VoiceConnectionStatus.Disconnected) continue;
                         const guild = req.client.guilds.cache.get(gId);
@@ -147,6 +150,9 @@ module.exports = (app, ctx = {}) => {
         const conn = guildId ? getVoiceConnection(guildId, req.client.user.id) : null;
         if (conn) {
             try { conn.destroy(); } catch (e) { }
+        }
+        if (guildId) {
+            voiceOwnership.release(req.client, guildId, 'recorder');
         }
         res.json({ success: true });
     });

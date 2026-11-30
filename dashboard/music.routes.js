@@ -1,5 +1,60 @@
 const fs = require('fs');
 const path = require('path');
+const voiceOwnership = require('../utils/voiceOwnership');
+
+function resolveChannelName(guild, channelId) {
+    const cid = channelId != null ? String(channelId) : '';
+    if (guild && cid) {
+        const ch = guild.channels?.cache?.get(cid);
+        if (ch && ch.name) return ch.name;
+    }
+    if (guild?.me?.voice?.channel?.name) {
+        const meCid = guild.me.voice.channelId != null ? String(guild.me.voice.channelId) : '';
+        if (!cid || !meCid || meCid === cid) {
+            return guild.me.voice.channel.name;
+        }
+    }
+    return '';
+}
+
+async function stopConflictingModulesSameGuild(client, guildId) {
+    const gid = String(guildId);
+    const accNum = client.accountIndex || client._accountIndex || 1;
+
+    try {
+        const { manager: streamBadgeManager } = require('../streaming/manager');
+        const st = streamBadgeManager.getStatus(accNum, client);
+        if (st && st.isRunning && String(st.guildId) === gid) {
+            await streamBadgeManager.stop(accNum, { silent: true }).catch(() => {});
+        }
+    } catch {}
+
+    try {
+        const recService = require('../commands/recService');
+        const session = typeof recService.getSession === 'function' ? recService.getSession(client, gid) : null;
+        if (session && typeof recService.stopRecordingDirect === 'function') {
+            await recService.stopRecordingDirect(client, gid).catch(() => {});
+        }
+        if (typeof recService.stopPlaybackDirect === 'function') {
+            recService.stopPlaybackDirect(client, gid);
+        }
+    } catch {}
+
+    try {
+        const { getVoiceConnection } = require('@discordjs/voice');
+        if (typeof getVoiceConnection === 'function') {
+            const group = client?.user?.id;
+            const conn = (group ? getVoiceConnection(gid, group) : null) || getVoiceConnection(gid);
+            if (conn && typeof conn.destroy === 'function') {
+                conn.destroy();
+            }
+        }
+    } catch {}
+
+    if (client.ttsMap && typeof client.ttsMap.delete === 'function') {
+        client.ttsMap.delete(gid);
+    }
+}
 
 module.exports = (app, ctx = {}) => {
     // --- MUSIC Routes ---
@@ -43,31 +98,41 @@ module.exports = (app, ctx = {}) => {
             queueCount: 0
         };
 
-        // Get first active queue
-        for (const [guildId, queue] of queues) {
-            if (queue.nowPlaying) {
-                const guild = req.client.guilds.cache.get(guildId);
-                const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[guildId] : null; // Custom voiceStates storage
-                // OR check req.client.guilds.cache.get(guildId).me.voice.channel
+        // Get first active queue that is backed by an active Music voice session
+        for (const [guildId, queue] of Array.from(queues.entries())) {
+            if (queue && queue.nowPlaying) {
+                const owner = voiceOwnership.getOwner(req.client, guildId);
+                const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[guildId] : null;
+                const hasVoiceChannel = Boolean(voiceState && voiceState.channelId);
+                const isMusicOwned = owner === 'music';
+                const ownedByOther = Boolean(owner && owner !== 'music');
+
+                if (ownedByOther || (!isMusicOwned && !hasVoiceChannel)) {
+                    // Stale/ghost queue without active Music voice ownership/session — clear instead of reporting ghost Playing
+                    if (req.client.queueManager) {
+                        req.client.queueManager.delete(guildId);
+                    }
+                    if (req.client.lavalink && typeof req.client.lavalink.destroyPlayer === 'function') {
+                        req.client.lavalink.destroyPlayer(guildId).catch(() => {});
+                    }
+                    continue;
+                }
+
+                const guild = req.client.guilds?.cache?.get(guildId);
+                const channelId = voiceState?.channelId || voiceOwnership.getEntry(req.client, guildId)?.channelId || null;
 
                 musicData.activeGuildId = guildId;
                 musicData.isConnectedToVoice = true;
                 musicData.paused = Boolean(queue.paused);
                 musicData.isPlaying = !queue.paused;
                 musicData.guildName = guild ? guild.name : `Guild ${guildId}`;
-                musicData.guildIcon = guild ? guild.iconURL({ dynamic: true, size: 128 }) : null;
+                musicData.guildIcon = guild && typeof guild.iconURL === 'function' ? guild.iconURL({ dynamic: true, size: 128 }) : null;
                 musicData.volume = queue.volume !== undefined ? queue.volume : 100;
                 musicData.loop = queue.loop || 'none';
                 musicData.autoplay = queue.autoplay || false;
-                musicData.isMuted = req.client._muteState?.[guildId] ?? Boolean(guild?.me?.voice?.selfMute);
-                musicData.isDeafened = req.client._deafState?.[guildId] ?? Boolean(guild?.me?.voice?.selfDeaf);
-
-                // Try to find channel name
-                // queue doesn't store channelId? Lavalink might. 
-                // We'll leave channelName generic or try to find where bot is
-                if (guild && guild.me && guild.me.voice && guild.me.voice.channel) {
-                    musicData.channelName = guild.me.voice.channel.name;
-                }
+                musicData.isMuted = Boolean(req.client._muteState?.[guildId]);
+                musicData.isDeafened = Boolean(req.client._deafState?.[guildId]);
+                musicData.channelName = resolveChannelName(guild, channelId);
 
                 const info = queue.nowPlaying.info || {};
                 const cover = getCover(info);
@@ -101,18 +166,24 @@ module.exports = (app, ctx = {}) => {
             }
         }
 
+        // Connected idle: ONLY report guilds explicitly owned by 'music' (never scan guild.me.voice)
         if (!musicData.nowPlaying) {
-            for (const [id, guild] of req.client.guilds.cache) {
-                if (guild.me && guild.me.voice && guild.me.voice.channelId) {
-                    musicData.activeGuildId = id;
-                    musicData.isConnectedToVoice = true;
-                    musicData.guildName = guild.name;
-                    musicData.guildIcon = guild.iconURL ? guild.iconURL({ dynamic: true, size: 128 }) : null;
-                    if (guild.me.voice.channel) musicData.channelName = guild.me.voice.channel.name;
-                    musicData.isMuted = req.client._muteState?.[id] ?? Boolean(guild.me?.voice?.selfMute);
-                    musicData.isDeafened = req.client._deafState?.[id] ?? Boolean(guild.me?.voice?.selfDeaf);
-                    break;
-                }
+            const ownedGuilds = voiceOwnership.getOwnedGuilds(req.client, 'music');
+            for (const entry of ownedGuilds) {
+                const id = entry.guildId;
+                const vs = req.client.lavalinkVoiceStates?.[id];
+                const channelId = vs?.channelId || entry.channelId || null;
+                if (!channelId) continue;
+
+                const guild = req.client.guilds?.cache?.get(id);
+                musicData.activeGuildId = id;
+                musicData.isConnectedToVoice = true;
+                musicData.guildName = guild ? guild.name : `Guild ${id}`;
+                musicData.guildIcon = guild && typeof guild.iconURL === 'function' ? guild.iconURL({ dynamic: true, size: 128 }) : null;
+                musicData.channelName = resolveChannelName(guild, channelId);
+                musicData.isMuted = Boolean(req.client._muteState?.[id]);
+                musicData.isDeafened = Boolean(req.client._deafState?.[id]);
+                break;
             }
         }
 
@@ -121,41 +192,52 @@ module.exports = (app, ctx = {}) => {
 
     app.post('/api/music/stop', async (req, res) => {
         try {
-            const { guildId } = req.body;
+            const { guildId } = req.body || {};
             const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
             let stopped = false;
 
-            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
+            let targetGuildIds;
+            if (guildId) {
+                targetGuildIds = [String(guildId)];
+            } else {
+                const idSet = new Set(queues.keys());
+                for (const entry of voiceOwnership.getOwnedGuilds(req.client, 'music')) {
+                    idSet.add(entry.guildId);
+                }
+                if (req.client.lavalinkVoiceStates) {
+                    for (const [gId, vs] of Object.entries(req.client.lavalinkVoiceStates)) {
+                        if (vs && vs.channelId) {
+                            const owner = voiceOwnership.getOwner(req.client, gId);
+                            if (!owner || owner === 'music') idSet.add(gId);
+                        }
+                    }
+                }
+                targetGuildIds = Array.from(idSet);
+            }
 
             for (const gId of targetGuildIds) {
                 const queue = queues.get(gId);
-                if (queue && queue.nowPlaying) {
+                const owner = voiceOwnership.getOwner(req.client, gId);
+                const vs = req.client.lavalinkVoiceStates?.[gId];
+                const musicOwnsVoice = owner === 'music' || (!owner && Boolean(vs && vs.channelId));
+                const hasPlayback = Boolean(queue && queue.nowPlaying);
+
+                if (hasPlayback || musicOwnsVoice) {
                     if (req.client.lavalink) {
                         try { await req.client.lavalink.destroyPlayer(gId); } catch {}
                     }
                     if (req.client.queueManager) {
                         req.client.queueManager.delete(gId);
                     }
-                    if (req.client._muteState) delete req.client._muteState[gId];
-                    if (req.client._deafState) delete req.client._deafState[gId];
-
-                    // Disconnect from voice channel via raw gateway OP 4
-                    const payload = {
-                        op: 4,
-                        d: { guild_id: gId, channel_id: null, self_mute: false, self_deaf: false },
-                    };
-                    const guild = req.client.guilds?.cache?.get(gId);
-                    if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                        const sid = guild && guild.shardId != null ? guild.shardId : 0;
-                        let shard = req.client.ws.shards.get(sid);
-                        if (!shard && req.client.ws.shards.size > 0) shard = req.client.ws.shards.first();
-                        if (shard) shard.send(payload);
-                    } else if (typeof req.client.ws?.broadcast === 'function') {
-                        req.client.ws.broadcast(payload);
-                    } else if (typeof req.client.ws?.send === 'function') {
-                        req.client.ws.send(payload);
+                    if (!owner || owner === 'music') {
+                        if (req.client.lavalinkVoiceStates) delete req.client.lavalinkVoiceStates[gId];
+                        if (req.client._muteState) delete req.client._muteState[gId];
+                        if (req.client._deafState) delete req.client._deafState[gId];
+                        if (musicOwnsVoice || hasPlayback) {
+                            voiceOwnership.sendVoiceState(req.client, gId, null, { selfMute: false, selfDeaf: false });
+                        }
+                        voiceOwnership.release(req.client, gId, 'music');
                     }
-
                     stopped = true;
                 }
             }
@@ -266,10 +348,8 @@ module.exports = (app, ctx = {}) => {
                         req.client.queueManager.delete(gId);
                     } else {
                         req.client.queueManager.addToHistory(gId, queue.nowPlaying);
-                        queue.nowPlaying = nextSong;
-                        queue.position = 0;
+                        req.client.queueManager.setNowPlaying(gId, nextSong);
                         queue.paused = false;
-                        queue.lastUpdate = Date.now();
                         await req.client.lavalink.updatePlayer(gId, nextSong, voiceState, {
                             volume: queue.volume,
                             filters: queue.filters,
@@ -299,10 +379,8 @@ module.exports = (app, ctx = {}) => {
                     }
                     const prev = queue.history.pop();
                     queue.songs.unshift(queue.nowPlaying);
-                    queue.nowPlaying = prev;
-                    queue.position = 0;
+                    req.client.queueManager.setNowPlaying(gId, prev);
                     queue.paused = false;
-                    queue.lastUpdate = Date.now();
                     await req.client.lavalink.updatePlayer(gId, prev, voiceState, {
                         volume: queue.volume,
                         filters: queue.filters,
@@ -340,8 +418,11 @@ module.exports = (app, ctx = {}) => {
             const queue = req.client.queueManager ? req.client.queueManager.get(guildId) : null;
             if (queue && req.client.lavalink) {
                 const validModes = ['off', 'track', 'queue'];
-                if (typeof mode === 'string' && validModes.includes(mode)) {
-                    queue.loop = mode;
+                const normalizedMode = typeof mode === 'string'
+                    ? (mode.toLowerCase() === 'none' ? 'off' : mode.toLowerCase())
+                    : null;
+                if (normalizedMode && validModes.includes(normalizedMode)) {
+                    queue.loop = normalizedMode;
                 } else {
                     const currentLoop = queue.loop || 'off';
                     if (currentLoop === 'off' || currentLoop === 'none') queue.loop = 'track';
@@ -474,10 +555,8 @@ module.exports = (app, ctx = {}) => {
             if (added > 0 && !queue.nowPlaying && req.client.queueManager) {
                 const nextSong = req.client.queueManager.getNext(guildId);
                 if (nextSong) {
-                    queue.nowPlaying = nextSong;
-                    queue.position = 0;
+                    req.client.queueManager.setNowPlaying(guildId, nextSong);
                     queue.paused = false;
-                    queue.lastUpdate = Date.now();
                     await req.client.lavalink.updatePlayer(guildId, nextSong, voiceState, {
                         volume: queue.volume,
                         filters: queue.filters
@@ -518,43 +597,56 @@ module.exports = (app, ctx = {}) => {
     });
 
     app.post('/api/music/join', async (req, res) => {
-        const { guildId, channelId } = req.body;
+        const { guildId, channelId } = req.body || {};
         try {
-            const gid = guildId != null ? String(guildId) : '';
-            const cid = channelId != null ? String(channelId) : '';
+            const gid = guildId != null ? String(guildId).trim() : '';
+            const cid = channelId != null ? String(channelId).trim() : '';
             if (!gid || !cid) {
                 return res.status(400).json({ success: false, message: 'Server dan channel wajib dipilih' });
             }
-            const guild = req.client.guilds.cache.get(gid);
+            const guild = req.client.guilds?.cache?.get(gid);
             if (!guild) {
                 return res.status(404).json({ success: false, message: 'Bot tidak ada di server itu' });
             }
 
+            const channel = guild.channels?.cache?.get(cid);
+            if (!channel) {
+                return res.status(404).json({ success: false, message: 'Voice channel tidak ditemukan di server itu' });
+            }
+            if (typeof channel.isVoice === 'function' || channel.type !== undefined) {
+                const isVoice = typeof channel.isVoice === 'function'
+                    ? Boolean(channel.isVoice())
+                    : (channel.type === 'GUILD_VOICE' || channel.type === 'GUILD_STAGE_VOICE' || channel.type === 2 || channel.type === 13);
+                if (!isVoice) {
+                    return res.status(400).json({ success: false, message: 'Channel yang dipilih bukan voice/stage channel' });
+                }
+            }
+
+            // Stop conflicting bot modules ONLY in the same guild
+            await stopConflictingModulesSameGuild(req.client, gid);
+
             if (req.client._muteState) delete req.client._muteState[gid];
             if (req.client._deafState) delete req.client._deafState[gid];
+            if (req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid]?.channelId !== cid) {
+                delete req.client.lavalinkVoiceStates[gid];
+            }
 
-            const payload = {
-                op: 4,
-                d: {
-                    guild_id: gid,
-                    channel_id: cid,
-                    self_mute: false,
-                    self_deaf: false,
-                },
-            };
+            voiceOwnership.claim(req.client, gid, 'music', cid);
+            const sent = voiceOwnership.sendVoiceState(req.client, gid, cid, {
+                selfMute: false,
+                selfDeaf: false,
+            });
+            if (!sent) {
+                voiceOwnership.release(req.client, gid, 'music');
+                return res.status(500).json({ success: false, message: 'WebSocket shard tidak tersedia' });
+            }
 
-            if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                const sid = guild.shardId != null ? guild.shardId : 0;
-                let shard = req.client.ws.shards.get(sid);
-                if (!shard && req.client.ws.shards.size > 0) shard = req.client.ws.shards.first();
-                if (!shard) {
-                    return res.status(500).json({ success: false, message: 'WebSocket shard tidak tersedia' });
-                }
-                shard.send(payload);
-            } else if (typeof req.client.ws.broadcast === 'function') {
-                req.client.ws.broadcast(payload);
-            } else {
-                req.client.ws.send(payload);
+            // Wait up to 3000ms (polling every 100ms) for lavalinkVoiceStates[gid] to populate
+            const deadline = Date.now() + 3000;
+            while (Date.now() < deadline) {
+                const vs = req.client.lavalinkVoiceStates?.[gid];
+                if (vs && vs.token && vs.sessionId && vs.endpoint) break;
+                await new Promise(resolve => setTimeout(resolve, 100));
             }
 
             res.json({ success: true });
@@ -565,36 +657,39 @@ module.exports = (app, ctx = {}) => {
     });
 
     app.post('/api/music/leave', async (req, res) => {
-        const { guildId } = req.body;
+        const { guildId } = req.body || {};
         try {
-            const gid = guildId != null ? String(guildId) : '';
-            if (gid) {
-                if (req.client.queueManager) req.client.queueManager.delete(gid);
-                if (req.client.lavalink) {
-                    try { await req.client.lavalink.destroyPlayer(gid); } catch {}
-                }
+            const gid = guildId != null ? String(guildId).trim() : '';
+            if (!gid) {
+                return res.status(400).json({ success: false, message: 'guildId required' });
+            }
+
+            const owner = voiceOwnership.getOwner(req.client, gid);
+            const hasVoiceState = Boolean(req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid]);
+            const hasQueue = Boolean(req.client.queueManager && req.client.queueManager.get(gid));
+            const musicActiveHere = owner === 'music' || (!owner && (hasVoiceState || hasQueue));
+
+            if (req.client.queueManager) req.client.queueManager.delete(gid);
+            if (req.client.lavalink) {
+                try { await req.client.lavalink.destroyPlayer(gid); } catch {}
+            }
+
+            if (!owner || owner === 'music') {
+                if (req.client.lavalinkVoiceStates) delete req.client.lavalinkVoiceStates[gid];
                 if (req.client._muteState) delete req.client._muteState[gid];
                 if (req.client._deafState) delete req.client._deafState[gid];
             }
 
-            const payload = {
-                op: 4,
-                d: { guild_id: gid, channel_id: null, self_mute: false, self_deaf: false },
-            };
-
-            if (gid) {
-                const guild = req.client.guilds.cache.get(gid);
-                if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                    const sid = guild && guild.shardId != null ? guild.shardId : 0;
-                    let shard = req.client.ws.shards.get(sid);
-                    if (!shard && req.client.ws.shards.size > 0) shard = req.client.ws.shards.first();
-                    if (shard) shard.send(payload);
-                } else if (typeof req.client.ws.broadcast === 'function') {
-                    req.client.ws.broadcast(payload);
-                } else {
-                    req.client.ws.send(payload);
-                }
+            // ONLY send OP 4 disconnect if Music owns this guild (or had active music voiceState/queue)
+            // NEVER kick another Discord device (PC/mobile) or another bot subsystem!
+            if (musicActiveHere) {
+                voiceOwnership.sendVoiceState(req.client, gid, null, {
+                    selfMute: false,
+                    selfDeaf: false,
+                });
             }
+
+            voiceOwnership.release(req.client, gid, 'music');
 
             res.json({ success: true });
         } catch (e) {
@@ -605,52 +700,37 @@ module.exports = (app, ctx = {}) => {
 
 
     app.post('/api/music/mute', async (req, res) => {
-        const { guildId } = req.body;
+        const { guildId } = req.body || {};
         try {
-            const gid = guildId != null ? String(guildId) : '';
+            const gid = guildId != null ? String(guildId).trim() : '';
             if (!gid) return res.status(400).json({ success: false, message: 'guildId required' });
 
-            const guild = req.client.guilds.cache.get(gid);
+            const guild = req.client.guilds?.cache?.get(gid);
             if (!guild) return res.status(404).json({ success: false, message: 'Guild not found' });
 
-            // Get current voice channel from voiceStates or guild.me.voice
+            const owner = voiceOwnership.getOwner(req.client, gid);
+            if (owner && owner !== 'music') {
+                return res.status(400).json({ success: false, error: 'Music is not connected in this guild' });
+            }
+
+            // ONLY resolve from Music's own voiceState or ownership entry (NEVER guild.me.voice)
             const vs = req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid];
-            const channelId = (vs && vs.channelId) || guild?.me?.voice?.channelId || null;
+            const entry = voiceOwnership.getEntry(req.client, gid);
+            const channelId = (vs && vs.channelId) || (entry && entry.owner === 'music' ? entry.channelId : null) || null;
             if (!channelId) {
                 return res.status(400).json({ success: false, error: 'Bot is not in a voice channel' });
             }
 
-            // Toggle self_mute state (seed from Discord voice state if cache is empty)
             if (!req.client._muteState) req.client._muteState = {};
-            const prevMuted = req.client._muteState[gid] !== undefined
-                ? Boolean(req.client._muteState[gid])
-                : Boolean(guild?.me?.voice?.selfMute);
+            const prevMuted = Boolean(req.client._muteState[gid]);
             req.client._muteState[gid] = !prevMuted;
             const isMuted = req.client._muteState[gid];
-            const currentDeaf = req.client._deafState?.[gid] !== undefined
-                ? Boolean(req.client._deafState[gid])
-                : Boolean(guild?.me?.voice?.selfDeaf);
+            const currentDeaf = Boolean(req.client._deafState?.[gid]);
 
-            const payload = {
-                op: 4,
-                d: {
-                    guild_id: gid,
-                    channel_id: channelId,
-                    self_mute: isMuted,
-                    self_deaf: currentDeaf,
-                },
-            };
-
-            if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                const sid = guild.shardId != null ? guild.shardId : 0;
-                let shard = req.client.ws.shards.get(sid);
-                if (!shard) shard = req.client.ws.shards.first();
-                if (shard) shard.send(payload);
-            } else if (typeof req.client.ws.broadcast === 'function') {
-                req.client.ws.broadcast(payload);
-            } else {
-                req.client.ws.send(payload);
-            }
+            voiceOwnership.sendVoiceState(req.client, gid, channelId, {
+                selfMute: isMuted,
+                selfDeaf: currentDeaf,
+            });
 
             res.json({ success: true, muted: isMuted });
         } catch (e) {
@@ -661,50 +741,36 @@ module.exports = (app, ctx = {}) => {
 
 
     app.post('/api/music/deaf', async (req, res) => {
-        const { guildId } = req.body;
+        const { guildId } = req.body || {};
         try {
-            const gid = guildId != null ? String(guildId) : '';
+            const gid = guildId != null ? String(guildId).trim() : '';
             if (!gid) return res.status(400).json({ success: false, message: 'guildId required' });
 
-            const guild = req.client.guilds.cache.get(gid);
+            const guild = req.client.guilds?.cache?.get(gid);
             if (!guild) return res.status(404).json({ success: false, message: 'Guild not found' });
 
+            const owner = voiceOwnership.getOwner(req.client, gid);
+            if (owner && owner !== 'music') {
+                return res.status(400).json({ success: false, error: 'Music is not connected in this guild' });
+            }
+
             const vs = req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid];
-            const channelId = (vs && vs.channelId) || guild?.me?.voice?.channelId || null;
+            const entry = voiceOwnership.getEntry(req.client, gid);
+            const channelId = (vs && vs.channelId) || (entry && entry.owner === 'music' ? entry.channelId : null) || null;
             if (!channelId) {
                 return res.status(400).json({ success: false, error: 'Bot is not in a voice channel' });
             }
 
             if (!req.client._deafState) req.client._deafState = {};
-            const prevDeaf = req.client._deafState[gid] !== undefined
-                ? Boolean(req.client._deafState[gid])
-                : Boolean(guild?.me?.voice?.selfDeaf);
+            const prevDeaf = Boolean(req.client._deafState[gid]);
             req.client._deafState[gid] = !prevDeaf;
             const isDeafened = req.client._deafState[gid];
-            const currentMute = req.client._muteState?.[gid] !== undefined
-                ? Boolean(req.client._muteState[gid])
-                : Boolean(guild?.me?.voice?.selfMute);
+            const currentMute = Boolean(req.client._muteState?.[gid]);
 
-            const payload = {
-                op: 4,
-                d: {
-                    guild_id: gid,
-                    channel_id: channelId,
-                    self_mute: currentMute,
-                    self_deaf: isDeafened,
-                },
-            };
-
-            if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                const sid = guild.shardId != null ? guild.shardId : 0;
-                let shard = req.client.ws.shards.get(sid);
-                if (!shard) shard = req.client.ws.shards.first();
-                if (shard) shard.send(payload);
-            } else if (typeof req.client.ws.broadcast === 'function') {
-                req.client.ws.broadcast(payload);
-            } else {
-                req.client.ws.send(payload);
-            }
+            voiceOwnership.sendVoiceState(req.client, gid, channelId, {
+                selfMute: currentMute,
+                selfDeaf: isDeafened,
+            });
 
             res.json({ success: true, deafened: isDeafened });
         } catch (e) {
@@ -714,12 +780,15 @@ module.exports = (app, ctx = {}) => {
     });
 
     app.post('/api/music/play', async (req, res) => {
-        const { guildId, query } = req.body;
+        const { guildId, query } = req.body || {};
         if (!guildId || !query) return res.json({ success: false, message: 'Missing args' });
 
         try {
+            if (req.client.ttsMap && typeof req.client.ttsMap.delete === 'function') {
+                req.client.ttsMap.delete(String(guildId));
+            }
             const { playLogic } = require('../commands/play');
-            const result = await playLogic(req.client, guildId, query); // Use req.client (per-session account)
+            const result = await playLogic(req.client, String(guildId), query); // Use req.client (per-session account)
             if (result && !result.success) {
                 return res.json({ ...result, message: result.message || result.reason || 'Failed to play track' });
             }

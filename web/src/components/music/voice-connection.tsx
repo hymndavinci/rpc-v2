@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Chip } from '@heroui/react'
 import {
   HeadphoneOffIcon,
@@ -21,7 +22,6 @@ import {
   AlertDialogHeader,
   AlertDialogMedia,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -91,13 +91,26 @@ export function VoiceConnection({
   onToggleDeaf,
 }: VoiceConnectionProps) {
   const canJoin = selectedGuildId !== '' && selectedChannelId !== '' && !joinPending
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
+
+  useEffect(() => {
+    if (!connected) {
+      setLeaveDialogOpen(false)
+    }
+  }, [connected])
 
   if (connected) {
     const leaveButton = (
       <Button
         size="sm"
         variant="outline"
-        onClick={confirmLeave ? undefined : onLeave}
+        onClick={() => {
+          if (confirmLeave) {
+            setLeaveDialogOpen(true)
+          } else {
+            onLeave()
+          }
+        }}
         disabled={leavePending}
         aria-label="Leave voice channel"
       >
@@ -167,35 +180,34 @@ export function VoiceConnection({
               {isDeafened ? 'Undeafen' : 'Deafen'}
             </Button>
           )}
-          {confirmLeave ? (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>{leaveButton}</AlertDialogTrigger>
-              <AlertDialogContent size="sm">
-                <AlertDialogHeader>
-                  <AlertDialogMedia>
-                    <TriangleAlertIcon aria-hidden="true" />
-                  </AlertDialogMedia>
-                  <AlertDialogTitle>Leave voice channel?</AlertDialogTitle>
-                  <AlertDialogDescription>{confirmLeaveMessage}</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    variant="destructive"
-                    onClick={onLeave}
-                    disabled={leavePending}
-                  >
-                    {leavePending && (
-                      <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
-                    )}
-                    Leave anyway
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          ) : (
-            leaveButton
-          )}
+          {leaveButton}
+          <AlertDialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
+            <AlertDialogContent size="sm">
+              <AlertDialogHeader>
+                <AlertDialogMedia>
+                  <TriangleAlertIcon aria-hidden="true" />
+                </AlertDialogMedia>
+                <AlertDialogTitle>Leave voice channel?</AlertDialogTitle>
+                <AlertDialogDescription>{confirmLeaveMessage}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    setLeaveDialogOpen(false)
+                    onLeave()
+                  }}
+                  disabled={leavePending}
+                >
+                  {leavePending && (
+                    <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+                  )}
+                  Leave anyway
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
     )

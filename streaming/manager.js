@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { getStore } = require('../utils/jsonStore');
 const { assertPublicHttpUrl } = require('../worker/src/urlGuard');
+const voiceOwnership = require('../utils/voiceOwnership');
 
 let ytdlCoreLoaded = false;
 let ytdlCore = null;
@@ -1081,6 +1082,125 @@ function matchesUploadedVideo(customInput, filename) {
     }
 }
 
+async function cleanupConflictingVoiceModules(client, guildId, logFn = () => {}) {
+    if (!client || !guildId) return;
+    const gid = String(guildId);
+
+    // 1. Stop Music / Lavalink ONLY in this guildId
+    const hasMusicQueue = Boolean(
+        client.queueManager
+        && typeof client.queueManager.has === 'function'
+        && client.queueManager.has(gid)
+    );
+    const isMusicOwner = voiceOwnership.getOwner(client, gid) === 'music';
+    if (client.lavalink && (hasMusicQueue || isMusicOwner)) {
+        if (typeof client.lavalink.destroyPlayer === 'function') {
+            try {
+                await client.lavalink.destroyPlayer(gid);
+            } catch {}
+        }
+        if (client.queueManager && typeof client.queueManager.delete === 'function') {
+            try { client.queueManager.delete(gid); } catch {}
+        }
+        if (client.lavalinkVoiceStates && typeof client.lavalinkVoiceStates === 'object') {
+            try { delete client.lavalinkVoiceStates[gid]; } catch {}
+        }
+        voiceOwnership.release(client, gid, 'music');
+        logFn(`Menghentikan Music/Lavalink di server ${gid} sebelum memulai Stream Badge.`);
+    } else if (isMusicOwner) {
+        if (client.queueManager && typeof client.queueManager.delete === 'function') {
+            try { client.queueManager.delete(gid); } catch {}
+        }
+        if (client.lavalinkVoiceStates && typeof client.lavalinkVoiceStates === 'object') {
+            try { delete client.lavalinkVoiceStates[gid]; } catch {}
+        }
+        voiceOwnership.release(client, gid, 'music');
+    }
+
+    // 2. Stop active Recorder session ONLY in this guildId
+    try {
+        const recService = require('../commands/recService');
+        if (recService && typeof recService.getSession === 'function' && recService.getSession(client, gid)) {
+            await recService.stopRecordingDirect(client, gid).catch(() => {});
+            logFn(`Menghentikan sesi Recorder di server ${gid} sebelum memulai Stream Badge.`);
+        }
+    } catch {}
+
+    // 3. Destroy any @discordjs/voice connection (Recorder / TTS) for (guildId, client.user.id)
+    try {
+        const { getVoiceConnection } = require('@discordjs/voice');
+        if (typeof getVoiceConnection === 'function' && client.user?.id) {
+            const existingConn = getVoiceConnection(gid, client.user.id);
+            if (existingConn && typeof existingConn.destroy === 'function') {
+                try { existingConn.destroy(); } catch {}
+            }
+        }
+    } catch {}
+
+    // 4. Clear TTS state ONLY in this guildId
+    if (client.ttsMap && typeof client.ttsMap.delete === 'function') {
+        try { client.ttsMap.delete(gid); } catch {}
+    }
+
+    voiceOwnership.release(client, gid, 'recorder');
+    voiceOwnership.release(client, gid, 'tts');
+}
+
+function patchStreamerInstance(streamer, client) {
+    if (!streamer || streamer.__hymnMultiDevicePatched) return streamer;
+    streamer.__hymnMultiDevicePatched = true;
+
+    if (typeof streamer.joinVoice === 'function') {
+        const origJoinVoice = streamer.joinVoice.bind(streamer);
+        streamer.joinVoice = function patchedJoinVoice(guildId, channelId) {
+            this._lastGuildId = guildId ? String(guildId) : null;
+            return origJoinVoice(guildId, channelId);
+        };
+    }
+
+    // Replace signalLeaveVoice so it NEVER sends unscoped guild_id: null (which can
+    // interfere with or disconnect the user's PC/mobile client or other servers).
+    streamer.signalLeaveVoice = function patchedSignalLeaveVoice(explicitGuildId = null) {
+        const targetGuildId = explicitGuildId
+            || this.voiceConnection?.guildId
+            || this._lastGuildId
+            || null;
+        if (!targetGuildId) return;
+        voiceOwnership.sendVoiceState(client, targetGuildId, null, {
+            selfMute: false,
+            selfDeaf: false,
+        });
+    };
+
+    // Guard Streamer's internal gateway event emitter against VOICE_STATE_UPDATE /
+    // VOICE_SERVER_UPDATE packets from other Discord devices (PC/mobile) or other guilds.
+    if (streamer._gatewayEmitter && typeof streamer._gatewayEmitter.emit === 'function') {
+        const origEmit = streamer._gatewayEmitter.emit.bind(streamer._gatewayEmitter);
+        streamer._gatewayEmitter.emit = function patchedGatewayEmit(eventName, d, ...rest) {
+            if (eventName === 'VOICE_STATE_UPDATE' && d && typeof d === 'object') {
+                const selfId = client?.user?.id;
+                if (selfId && String(d.user_id || '') === String(selfId)) {
+                    if (d.session_id && !voiceOwnership.isBotGatewaySession(client, d.session_id)) {
+                        return false;
+                    }
+                    const activeGuildId = streamer.voiceConnection?.guildId || streamer._lastGuildId || null;
+                    if (activeGuildId && d.guild_id && String(d.guild_id) !== String(activeGuildId)) {
+                        return false;
+                    }
+                }
+            } else if (eventName === 'VOICE_SERVER_UPDATE' && d && typeof d === 'object') {
+                const activeGuildId = streamer.voiceConnection?.guildId || streamer._lastGuildId || null;
+                if (activeGuildId && d.guild_id && String(d.guild_id) !== String(activeGuildId)) {
+                    return false;
+                }
+            }
+            return origEmit(eventName, d, ...rest);
+        };
+    }
+
+    return streamer;
+}
+
 class StreamBadgeManager {
     constructor() {
         this.sessions = new Map();
@@ -1286,7 +1406,7 @@ class StreamBadgeManager {
 
     async getOrCreateStreamer(client, logFn) {
         if (this.streamers.has(client)) {
-            return this.streamers.get(client);
+            return patchStreamerInstance(this.streamers.get(client), client);
         }
         if (this.streamerPromises.has(client)) {
             return this.streamerPromises.get(client);
@@ -1294,9 +1414,9 @@ class StreamBadgeManager {
         const pending = (async () => {
             const lib = await loadVideoStreamLib(logFn);
             if (this.streamers.has(client)) {
-                return this.streamers.get(client);
+                return patchStreamerInstance(this.streamers.get(client), client);
             }
-            const streamer = new lib.Streamer(client);
+            const streamer = patchStreamerInstance(new lib.Streamer(client), client);
             this.streamers.set(client, streamer);
             return streamer;
         })().finally(() => {
@@ -1313,6 +1433,22 @@ class StreamBadgeManager {
             const session = this.getOrCreateSession(accountIndex);
             if (!session.shouldRun || session.status !== 'streaming') return;
             if (newState.guild?.id !== session.guildId) return;
+
+            // Ignore voice state updates from another Discord device (PC/mobile) whose
+            // gateway session_id differs from the selfbot's own shard session, unless it
+            // is a disconnect/kick of the selfbot's own gateway session.
+            const newSid = typeof newState?.sessionId === 'string' ? newState.sessionId.trim() : '';
+            const oldSid = typeof oldState?.sessionId === 'string' ? oldState.sessionId.trim() : '';
+            const isBotOwnDisconnect = !newState?.channelId
+                && (newSid
+                    ? voiceOwnership.isBotGatewaySession(client, newSid)
+                    : (!oldSid || voiceOwnership.isBotGatewaySession(client, oldSid)));
+            if (newSid && !voiceOwnership.isBotGatewaySession(client, newSid) && !isBotOwnDisconnect) {
+                return;
+            }
+            if (!newSid && oldSid && !voiceOwnership.isBotGatewaySession(client, oldSid)) {
+                return;
+            }
 
             const leftTarget = newState.channelId !== session.channelId;
             const cfg = this.getConfig(accountIndex);
@@ -1363,24 +1499,38 @@ class StreamBadgeManager {
         }
 
         const streamer = session.client ? this.streamers.get(session.client) : null;
+        const guildId = session.guildId || streamer?.voiceConnection?.guildId || streamer?._lastGuildId || '';
         if (streamer) {
             try { streamer.stopStream(); } catch {}
             try { streamer.signalVideo(false); } catch {}
             if (leaveVoice) {
-                const guildId = session.guildId;
-                try { streamer.leaveVoice(); } catch {}
-                if (guildId && session.client?.ws) {
+                // Close voiceConnection + internal Streamer references directly instead of
+                // relying on unpatched streamer.leaveVoice() (which broadcasts guild_id: null).
+                try { streamer.voiceConnection?.stop(); } catch {}
+                try {
+                    if ('_voiceConnection' in streamer) {
+                        streamer._voiceConnection = undefined;
+                    } else {
+                        streamer.voiceConnection = undefined;
+                    }
+                } catch {}
+                try {
+                    streamer._gatewayEmitter?.removeAllListeners('VOICE_STATE_UPDATE');
+                    streamer._gatewayEmitter?.removeAllListeners('VOICE_SERVER_UPDATE');
+                } catch {}
+                if (guildId && session.client) {
                     try {
-                        streamer.sendOpcode(4, {
-                            guild_id: guildId,
-                            channel_id: null,
-                            self_mute: false,
-                            self_deaf: false,
-                            self_video: false,
-                        });
+                        voiceOwnership.sendVoiceState(session.client, guildId, null);
                     } catch {}
                 }
             }
+        } else if (leaveVoice && guildId && session.client) {
+            try {
+                voiceOwnership.sendVoiceState(session.client, guildId, null);
+            } catch {}
+        }
+        if (leaveVoice && guildId && session.client) {
+            voiceOwnership.release(session.client, guildId, 'stream');
         }
     }
 
@@ -1439,6 +1589,10 @@ class StreamBadgeManager {
             this._stopUnlocked(key, { silent: true });
         }
 
+        // Clean up conflicting bot voice modules ONLY in this target guild, then claim ownership.
+        await cleanupConflictingVoiceModules(client, guild.id, (msg) => this.addLog(key, msg));
+        voiceOwnership.claim(client, guild.id, 'stream', channel.id);
+
         session.client = client;
         session.guildId = guild.id;
         session.channelId = channel.id;
@@ -1474,6 +1628,9 @@ class StreamBadgeManager {
             session.status = 'error';
             session.shouldRun = false;
             session.lastError = 'FFmpeg binary tidak tersedia.';
+            if (session.client && session.guildId) {
+                voiceOwnership.release(session.client, session.guildId, 'stream');
+            }
             this.addLog(accountIndex, `Error: ${session.lastError}`);
             return;
         }
@@ -1511,11 +1668,33 @@ class StreamBadgeManager {
 
             this.cleanupRuntime(session, { leaveVoice: false, preserveCacheFile: true });
             if (streamer.voiceConnection) {
-                try { streamer.leaveVoice(); } catch {}
+                const prevConnGuildId = streamer.voiceConnection.guildId || streamer._lastGuildId || '';
+                try { streamer.voiceConnection.stop(); } catch {}
+                try {
+                    if ('_voiceConnection' in streamer) {
+                        streamer._voiceConnection = undefined;
+                    } else {
+                        streamer.voiceConnection = undefined;
+                    }
+                } catch {}
+                try {
+                    streamer._gatewayEmitter?.removeAllListeners('VOICE_STATE_UPDATE');
+                    streamer._gatewayEmitter?.removeAllListeners('VOICE_SERVER_UPDATE');
+                } catch {}
+                if (prevConnGuildId && String(prevConnGuildId) !== String(session.guildId)) {
+                    try { voiceOwnership.sendVoiceState(session.client, prevConnGuildId, null); } catch {}
+                }
             }
 
             const abortController = new AbortController();
             session.abortController = abortController;
+
+            // Ensure conflicting modules in this guild are cleaned and ownership is claimed before joinVoice
+            if (voiceOwnership.getOwner(session.client, session.guildId) !== 'stream') {
+                await cleanupConflictingVoiceModules(session.client, session.guildId, logFn);
+                if (!session.shouldRun || session.runToken !== runToken || abortController.signal.aborted) return;
+                voiceOwnership.claim(session.client, session.guildId, 'stream', session.channelId);
+            }
 
             this.addLog(accountIndex, `Menghubungkan ke VC #${session.channelName} (${session.channelId})...`);
             const joinAbortPromise = new Promise((_, reject) => {
@@ -1800,6 +1979,8 @@ class StreamBadgeManager {
             session.reconnectTimer = null;
         }
 
+        const prevGuildId = session.guildId || streamer?.voiceConnection?.guildId || streamer?._lastGuildId || '';
+
         this.flushElapsed(key);
         store.flush();
         session.streamingSince = null;
@@ -1808,6 +1989,9 @@ class StreamBadgeManager {
             leaveVoice: wasActive,
             forceImmediate: Boolean(options.forceImmediate),
         });
+        if (session.client && prevGuildId) {
+            voiceOwnership.release(session.client, prevGuildId, 'stream');
+        }
 
         session.guildId = '';
         session.channelId = '';
@@ -1871,4 +2055,6 @@ module.exports = {
     isYouTubeUrl,
     needsExternalUrlResolve,
     resolveMediaSource,
+    patchStreamerInstance,
+    cleanupConflictingVoiceModules,
 };

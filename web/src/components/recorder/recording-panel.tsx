@@ -195,6 +195,25 @@ export function RecordingPanel({
             />
           </div>
 
+          {!status.isConnectedToVoice && status.mutedUserIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {status.mutedUserIds.length} manually muted{' '}
+                {status.mutedUserIds.length === 1 ? 'user' : 'users'}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={filterPending}
+                onClick={onClearMutedUsers}
+                className="h-6 px-2 text-xs text-muted-foreground"
+              >
+                Clear manual mutes ({status.mutedUserIds.length})
+              </Button>
+            </div>
+          )}
+
           {status.isConnectedToVoice && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -222,7 +241,7 @@ export function RecordingPanel({
               ) : (
                 <ul className="divide-y rounded-md border">
                   {status.voiceMembers.map((member) => {
-                    const lockedByBotToggle = member.isMutedByBotFilter && !member.isManuallyMuted
+                    const lockedByBotToggle = member.isMutedByBotFilter
                     return (
                       <li
                         key={member.id}
@@ -296,7 +315,7 @@ export function RecordingPanel({
                             ) : (
                               <>
                                 <Volume2Icon aria-hidden="true" className="size-3.5" />
-                                Recording
+                                {status.isRecording ? 'Recording' : 'Active'}
                               </>
                             )}
                           </Button>

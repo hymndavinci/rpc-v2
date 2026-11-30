@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { atomicWriteJson } = require('../utils/atomicJson');
 const { spawn } = require('child_process');
+const voiceOwnership = require('../utils/voiceOwnership');
 
 let _voiceModule = null;
 function getVoice() {
@@ -27,7 +28,14 @@ function getOpusEncoder() {
                     this.encoder = new OpusScript(rate, channels, OpusScript.Application.AUDIO);
                 }
                 decode(buffer) {
+                    if (!this.encoder) throw new Error('Opus encoder already deleted');
                     return Buffer.from(this.encoder.decode(buffer));
+                }
+                delete() {
+                    if (this.encoder && typeof this.encoder.delete === 'function') {
+                        try { this.encoder.delete(); } catch (_) {}
+                    }
+                    this.encoder = null;
                 }
             };
         }
@@ -43,6 +51,167 @@ const RECORDINGS_META = path.join(RECORDINGS_DIR, 'recordings.json');
 const RECORDER_CONFIG_PATH = path.join(__dirname, '..', 'data', 'recorder_config.json');
 
 const SILENCE_FRAME = Buffer.alloc(3840, 0);
+const SILENCE_CHUNK_FRAMES = 500;
+const SILENCE_CHUNK = Buffer.alloc(3840 * SILENCE_CHUNK_FRAMES, 0);
+
+const REC_ERROR_HANDLER_ATTACHED = Symbol('recErrorHandlerAttached');
+const botFlagCache = new WeakMap();
+const userInfoCache = new WeakMap();
+const userFetchTimestamps = new WeakMap();
+const pendingUserFetches = new WeakMap();
+const USER_FETCH_THROTTLE_MS = 30_000;
+const MAX_CACHED_USERS_PER_CLIENT = 5000;
+
+function getClientCacheMap(weakMap, client) {
+    if (!client || typeof client !== 'object') return null;
+    let map = weakMap.get(client);
+    if (!map) {
+        map = new Map();
+        weakMap.set(client, map);
+    }
+    return map;
+}
+
+function setBoundedMapEntry(map, key, value) {
+    if (!map) return;
+    if (map.size >= MAX_CACHED_USERS_PER_CLIENT && !map.has(key)) {
+        const firstKey = map.keys().next().value;
+        if (firstKey !== undefined) map.delete(firstKey);
+    }
+    map.set(key, value);
+}
+
+function memoizeUser(client, userId, user, member = null) {
+    const uid = String(userId || '');
+    if (!client || !uid) return;
+    const botMap = getClientCacheMap(botFlagCache, client);
+    const infoMap = getClientCacheMap(userInfoCache, client);
+    const prev = infoMap ? infoMap.get(uid) : null;
+
+    let isBot = prev ? prev.isBot : undefined;
+    if (user && typeof user.bot === 'boolean') {
+        isBot = user.bot;
+        setBoundedMapEntry(botMap, uid, user.bot);
+    }
+
+    let avatarUrl = prev?.avatarUrl || '';
+    try {
+        if (user && typeof user.displayAvatarURL === 'function') {
+            avatarUrl = user.displayAvatarURL({ size: 64 }) || avatarUrl;
+        }
+    } catch (_) {}
+
+    const displayName = member?.displayName || user?.globalName || user?.username || prev?.displayName || uid;
+    const username = user?.username || prev?.username || displayName;
+
+    if (user || member) {
+        setBoundedMapEntry(infoMap, uid, {
+            username,
+            displayName,
+            avatarUrl,
+            isBot: Boolean(isBot),
+        });
+    }
+}
+
+function hasKnownBotFlag(client, guild, userId) {
+    const uid = String(userId || '');
+    if (!uid) return true;
+    const member = guild?.members?.cache?.get(uid);
+    if (member?.user && typeof member.user.bot === 'boolean') return true;
+    const user = client?.users?.cache?.get(uid);
+    if (user && typeof user.bot === 'boolean') return true;
+    const botMap = client && typeof client === 'object' ? botFlagCache.get(client) : null;
+    if (botMap && botMap.has(uid)) return true;
+    return false;
+}
+
+function warmUserCache(client, guild, userId) {
+    const uid = String(userId || '');
+    if (!client || !uid) return null;
+    const canFetchMember = Boolean(guild && typeof guild.members?.fetch === 'function');
+    const canFetchUser = Boolean(typeof client.users?.fetch === 'function');
+    if (!canFetchMember && !canFetchUser) return null;
+
+    const pendingMap = getClientCacheMap(pendingUserFetches, client);
+    if (pendingMap.has(uid)) return pendingMap.get(uid);
+
+    const tsMap = getClientCacheMap(userFetchTimestamps, client);
+    const now = Date.now();
+    const lastTs = tsMap.get(uid) || 0;
+    if (now - lastTs < USER_FETCH_THROTTLE_MS) return null;
+    setBoundedMapEntry(tsMap, uid, now);
+
+    const promise = (async () => {
+        let member = null;
+        let user = null;
+        try {
+            if (canFetchMember) {
+                member = await guild.members.fetch(uid).catch(() => null);
+                user = member?.user || null;
+            }
+            if (!user && canFetchUser) {
+                user = await client.users.fetch(uid).catch(() => null);
+            }
+        } catch (_) {}
+        if (user || member) {
+            memoizeUser(client, uid, user || member?.user || null, member);
+        }
+        return { member, user };
+    })().finally(() => {
+        pendingMap.delete(uid);
+    });
+
+    pendingMap.set(uid, promise);
+    return promise;
+}
+
+function attachConnectionErrorHandler(connection) {
+    if (!connection || typeof connection.on !== 'function') return;
+    if (connection[REC_ERROR_HANDLER_ATTACHED]) return;
+    connection[REC_ERROR_HANDLER_ATTACHED] = true;
+    connection.on('error', (err) => {
+        console.warn('[rec] VoiceConnection error:', err?.message || err);
+    });
+}
+
+function closeWriteStreamSafe(ws, timeoutMs = 3000) {
+    return new Promise((resolve) => {
+        if (!ws || ws.closed || ws.destroyed) return resolve();
+        let settled = false;
+        let finishTimer = null;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (finishTimer) clearTimeout(finishTimer);
+            resolve();
+        };
+        const timer = setTimeout(done, timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+        if (typeof ws.once === 'function') {
+            ws.once('close', done);
+            ws.once('error', done);
+            ws.once('finish', () => {
+                if (ws.closed || typeof ws.fd !== 'number') {
+                    done();
+                } else {
+                    finishTimer = setTimeout(done, 100);
+                    if (typeof finishTimer.unref === 'function') finishTimer.unref();
+                }
+            });
+        }
+        try {
+            if (!ws.writableEnded && typeof ws.end === 'function') {
+                ws.end();
+            } else if (ws.writableFinished && typeof ws.once !== 'function') {
+                done();
+            }
+        } catch (_) {
+            done();
+        }
+    });
+}
 
 function ensureDir() {
     if (!fs.existsSync(RECORDINGS_DIR)) fs.mkdirSync(RECORDINGS_DIR, { recursive: true });
@@ -94,9 +263,19 @@ function isUserBot(client, guild, userId) {
     const uid = String(userId || '');
     if (!uid) return false;
     const member = guild?.members?.cache?.get(uid);
-    if (member?.user && typeof member.user.bot === 'boolean') return member.user.bot;
+    if (member?.user && typeof member.user.bot === 'boolean') {
+        memoizeUser(client, uid, member.user, member);
+        return member.user.bot;
+    }
     const user = client?.users?.cache?.get(uid);
-    if (user && typeof user.bot === 'boolean') return user.bot;
+    if (user && typeof user.bot === 'boolean') {
+        memoizeUser(client, uid, user, member || null);
+        return user.bot;
+    }
+    const botMap = client && typeof client === 'object' ? botFlagCache.get(client) : null;
+    if (botMap && botMap.has(uid)) {
+        return Boolean(botMap.get(uid));
+    }
     return false;
 }
 
@@ -123,9 +302,28 @@ function applyFilterToActiveSessions(client, filter) {
         if (session.activeStreamsByUser) {
             for (const [uid, opusStream] of session.activeStreamsByUser.entries()) {
                 if (shouldIgnoreUser(client, guild, uid, session.filter)) {
-                    try { opusStream.destroy(); } catch (_) {}
                     session.activeStreamsByUser.delete(uid);
+                    if (session.activeOpusStreams) session.activeOpusStreams.delete(opusStream);
                     if (session.activeSubscriptions) session.activeSubscriptions.delete(uid);
+                    try { opusStream.destroy(); } catch (_) {}
+                }
+            }
+        }
+        // If ignoreBots was turned OFF or a user was unmuted live, re-subscribe
+        // any currently speaking users who are no longer ignored.
+        const speakingUsers = session.connection?.receiver?.speaking?.users;
+        if (speakingUsers && typeof session.onSpeakingStart === 'function') {
+            const uids = speakingUsers instanceof Map
+                ? speakingUsers.keys()
+                : (speakingUsers instanceof Set || Array.isArray(speakingUsers))
+                    ? speakingUsers
+                    : (typeof speakingUsers.keys === 'function' ? speakingUsers.keys() : []);
+            for (const rawUid of uids) {
+                const uid = String(rawUid || '');
+                if (!uid) continue;
+                if (session.activeSubscriptions?.has(uid)) continue;
+                if (!shouldIgnoreUser(client, guild, uid, session.filter)) {
+                    try { session.onSpeakingStart(uid); } catch (_) {}
                 }
             }
         }
@@ -199,18 +397,28 @@ function getVoiceChannelMembers(client, guildId, channelId) {
         });
     }
 
+    const infoMap = client && typeof client === 'object' ? userInfoCache.get(client) : null;
+    const botMap = client && typeof client === 'object' ? botFlagCache.get(client) : null;
     const list = [];
     for (const [uid, member] of memberMap.entries()) {
         const user = member?.user || client.users?.cache?.get(uid) || null;
-        const isBot = Boolean(user?.bot);
+        if (user) {
+            memoizeUser(client, uid, user, member);
+        } else {
+            warmUserCache(client, guild, uid);
+        }
+        const cachedInfo = infoMap ? infoMap.get(uid) : null;
+        const isBot = user && typeof user.bot === 'boolean'
+            ? user.bot
+            : (botMap && botMap.has(uid) ? Boolean(botMap.get(uid)) : Boolean(cachedInfo?.isBot));
         const isManuallyMuted = filter.mutedUserIds.includes(uid);
         const isMutedByBotFilter = Boolean(filter.ignoreBots && isBot);
-        const displayName = member?.displayName || user?.globalName || user?.username || uid;
-        const username = user?.username || displayName;
-        let avatarUrl = '';
+        const displayName = member?.displayName || user?.globalName || user?.username || cachedInfo?.displayName || uid;
+        const username = user?.username || cachedInfo?.username || displayName;
+        let avatarUrl = cachedInfo?.avatarUrl || '';
         try {
             if (user && typeof user.displayAvatarURL === 'function') {
-                avatarUrl = user.displayAvatarURL({ size: 64 }) || '';
+                avatarUrl = user.displayAvatarURL({ size: 64 }) || avatarUrl;
             }
         } catch (_) {}
 
@@ -313,26 +521,83 @@ async function joinTargetVC(client, guildId, channelId) {
     const { joinVoiceChannel, entersState, VoiceConnectionStatus } = getVoice();
     const guild = client.guilds.cache.get(guildId);
     if (!guild) throw new Error("Guild not found");
+
+    // Stop Stream Badge only if it is running in this same guild
     try {
         const { manager: streamBadgeManager } = require('../streaming/manager');
         const st = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-        if (st && st.isRunning) {
+        if (st && st.isRunning && String(st.guildId) === String(guildId)) {
             await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
         }
     } catch (_) {}
-    const connection = joinVoiceChannel({
-        channelId, guildId,
-        group: client.user.id,
-        adapterCreator: guild.voiceAdapterCreator,
-        selfDeaf: false, selfMute: false
-    });
-    // Wait shorter time, prevent extreme hangs
+
+    // Clean up same-guild Music (Lavalink) if active
     try {
-        await entersState(connection, VoiceConnectionStatus.Ready, 4000);
-    } catch(e) {
-        // Disregard strict state timeout if connection object is present
-        // since often it is connected but DJS missed the state update packet
+        const hasMusicQueue = Boolean(client.queueManager && typeof client.queueManager.has === 'function' && client.queueManager.has(guildId));
+        const isMusicOwner = voiceOwnership.getOwner(client, guildId) === 'music';
+        if (client.lavalink && (hasMusicQueue || isMusicOwner)) {
+            try {
+                await Promise.resolve(client.lavalink.destroyPlayer(guildId)).catch(() => {});
+            } catch (_) {}
+            if (client.queueManager && typeof client.queueManager.delete === 'function') {
+                client.queueManager.delete(guildId);
+            }
+            if (client.lavalinkVoiceStates && Object.prototype.hasOwnProperty.call(client.lavalinkVoiceStates, guildId)) {
+                delete client.lavalinkVoiceStates[guildId];
+            }
+        }
+    } catch (_) {}
+
+    // Clean up same-guild TTS if active
+    try {
+        if (client.ttsMap && typeof client.ttsMap.delete === 'function') {
+            client.ttsMap.delete(guildId);
+        }
+    } catch (_) {}
+
+    voiceOwnership.claim(client, guildId, 'recorder', channelId);
+
+    let connection;
+    try {
+        connection = joinVoiceChannel({
+            channelId, guildId,
+            group: client.user.id,
+            adapterCreator: guild.voiceAdapterCreator,
+            selfDeaf: false, selfMute: false
+        });
+    } catch (err) {
+        voiceOwnership.release(client, guildId, 'recorder');
+        throw err;
     }
+
+    attachConnectionErrorHandler(connection);
+
+    try {
+        await entersState(connection, VoiceConnectionStatus.Ready, 6000);
+    } catch (e) {
+        const status = connection?.state?.status;
+        if (status === VoiceConnectionStatus.Destroyed || status === VoiceConnectionStatus.Disconnected) {
+            voiceOwnership.release(client, guildId, 'recorder');
+            try {
+                if (status !== VoiceConnectionStatus.Destroyed && typeof connection.destroy === 'function') {
+                    connection.destroy();
+                }
+            } catch (_) {}
+            throw new Error(`Voice connection failed to become ready (${status})`);
+        }
+    }
+
+    const finalStatus = connection?.state?.status;
+    if (finalStatus === VoiceConnectionStatus.Destroyed || finalStatus === VoiceConnectionStatus.Disconnected) {
+        voiceOwnership.release(client, guildId, 'recorder');
+        try {
+            if (finalStatus !== VoiceConnectionStatus.Destroyed && typeof connection.destroy === 'function') {
+                connection.destroy();
+            }
+        } catch (_) {}
+        throw new Error(`Voice connection is not ready (${finalStatus})`);
+    }
+
     return connection;
 }
 
@@ -349,12 +614,25 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
 
         let connection = getVoiceConnection(guildId, client.user.id);
         let g = client.guilds.cache.get(guildId);
-        let c = g ? g.channels.cache.get(channelId) : null;
+        let c = g && channelId ? g.channels.cache.get(channelId) : null;
 
-        if (!connection && c) {
-            connection = await joinTargetVC(client, guildId, c.id);
-        } else if (!connection) {
-            throw new Error("Bot is not in VC and channelId is missing.");
+        const connStatus = connection?.state?.status;
+        const isDeadConn = !connection || connStatus === VoiceConnectionStatus.Destroyed || connStatus === VoiceConnectionStatus.Disconnected;
+        const requestedChId = channelId ? String(channelId) : null;
+        const connChIdBefore = connection?.joinConfig?.channelId ? String(connection.joinConfig.channelId) : null;
+        const isWrongChannel = Boolean(connection && requestedChId && connChIdBefore && connChIdBefore !== requestedChId);
+
+        if (isDeadConn || isWrongChannel) {
+            const targetJoinChId = c ? c.id : (requestedChId || connChIdBefore);
+            if (targetJoinChId) {
+                connection = await joinTargetVC(client, guildId, targetJoinChId);
+                if (!c && g) c = g.channels.cache.get(targetJoinChId) || null;
+            } else {
+                throw new Error("Bot is not in VC and channelId is missing.");
+            }
+        } else {
+            attachConnectionErrorHandler(connection);
+            voiceOwnership.claim(client, guildId, 'recorder', c?.id || connChIdBefore || null);
         }
 
         if (!c && g) {
@@ -395,6 +673,9 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             active: true,
             onSpeakingStart: null,
             onConnectionDestroyed: null,
+            onConnectionDisconnected: null,
+            onConnectionReady: null,
+            clearDisconnectTimer: null,
         };
 
         function getOrCreateUser(userId) {
@@ -404,11 +685,24 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             writeStream.on('error', () => {});
             const encoder = new OpusEncoder(48000, 2);
 
-            const elapsed = Date.now() - recordingStartTime;
-            const padFrames = Math.floor(elapsed / 20);
-            for (let i = 0; i < padFrames; i++) writeStream.write(SILENCE_FRAME);
+            const elapsed = Math.max(0, Date.now() - recordingStartTime);
+            let remainingFrames = Math.floor(elapsed / 20);
+            while (remainingFrames >= SILENCE_CHUNK_FRAMES) {
+                writeStream.write(SILENCE_CHUNK);
+                remainingFrames -= SILENCE_CHUNK_FRAMES;
+            }
+            if (remainingFrames > 0) {
+                writeStream.write(SILENCE_CHUNK.subarray(0, remainingFrames * 3840));
+            }
 
-            const userData = { pcmPath, writeStream, encoder, silenceInterval: null };
+            const userData = {
+                pcmPath,
+                writeStream,
+                encoder,
+                silenceInterval: null,
+                decodedPackets: 0,
+                removed: false,
+            };
             userStreams.set(userId, userData);
             return userData;
         }
@@ -416,9 +710,9 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         function beginSilence(userId) {
             if (!session.active) return;
             const u = userStreams.get(userId);
-            if (!u || u.silenceInterval) return;
+            if (!u || u.removed || u.silenceInterval) return;
             u.silenceInterval = setInterval(() => {
-                if (!session.active) {
+                if (!session.active || u.removed) {
                     endSilence(userId);
                     return;
                 }
@@ -433,18 +727,58 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             u.silenceInterval = null;
         }
 
+        function discardIgnoredUserTrack(uid) {
+            const stream = activeStreamsByUser.get(uid);
+            if (stream) {
+                activeStreamsByUser.delete(uid);
+                activeOpusStreams.delete(stream);
+                activeSubscriptions.delete(uid);
+                try { stream.destroy(); } catch (_) {}
+            } else {
+                activeSubscriptions.delete(uid);
+            }
+            const u = userStreams.get(uid);
+            if (u) {
+                u.removed = true;
+                endSilence(uid);
+                userStreams.delete(uid);
+                if (typeof u.encoder?.delete === 'function') {
+                    try { u.encoder.delete(); } catch (_) {}
+                }
+                closeWriteStreamSafe(u.writeStream, 1500).then(() => {
+                    try { if (fs.existsSync(u.pcmPath)) fs.unlinkSync(u.pcmPath); } catch (_) {}
+                });
+            }
+        }
+
         const onSpeakingStart = (userId) => {
             if (!session.active) return;
             const uid = String(userId || '');
+            if (!uid) return;
             const guildObj = g || client.guilds.cache.get(guildId) || null;
             if (shouldIgnoreUser(client, guildObj, uid, session.filter)) return;
+
+            // Under LOW_MEMORY_MODE, user/member may have been evicted; fetch asynchronously
+            // and abort + discard track immediately if it turns out to be a bot or ignored user.
+            if (!hasKnownBotFlag(client, guildObj, uid)) {
+                const warmPromise = warmUserCache(client, guildObj, uid);
+                if (warmPromise && typeof warmPromise.then === 'function') {
+                    warmPromise.then(() => {
+                        if (!session.active) return;
+                        if (shouldIgnoreUser(client, guildObj, uid, session.filter)) {
+                            discardIgnoredUserTrack(uid);
+                        }
+                    }).catch(() => {});
+                }
+            }
+
             if (activeSubscriptions.has(uid)) return;
             const userData = getOrCreateUser(uid);
             endSilence(uid);
 
             activeSubscriptions.add(uid);
             const opusStream = receiver.subscribe(uid, {
-                end: { behavior: EndBehaviorType.AfterSilence, duration: 1000 }
+                end: { behavior: EndBehaviorType.AfterSilence, duration: 200 }
             });
             activeOpusStreams.add(opusStream);
             activeStreamsByUser.set(uid, opusStream);
@@ -453,18 +787,23 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                 activeOpusStreams.delete(opusStream);
                 if (activeStreamsByUser.get(uid) === opusStream) {
                     activeStreamsByUser.delete(uid);
+                    activeSubscriptions.delete(uid);
+                    if (startSilence && session.active && !userData.removed) {
+                        beginSilence(uid);
+                    }
                 }
-                activeSubscriptions.delete(uid);
-                if (startSilence && session.active) beginSilence(uid);
             };
 
             let decodeErrLogged = false;
             opusStream.on('data', (chunk) => {
-                if (!session.active) return;
+                if (!session.active || userData.removed) return;
                 if (shouldIgnoreUser(client, guildObj, uid, session.filter)) return;
                 try {
                     const pcm = userData.encoder.decode(chunk);
-                    if (userData.writeStream.writable) userData.writeStream.write(pcm);
+                    if (pcm && pcm.length > 0) {
+                        userData.decodedPackets += 1;
+                        if (userData.writeStream.writable) userData.writeStream.write(pcm);
+                    }
                 } catch (e) {
                     if (!decodeErrLogged) {
                         decodeErrLogged = true;
@@ -481,10 +820,26 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             });
         };
 
+        let disconnectRecoveryTimer = null;
+        const clearDisconnectTimer = () => {
+            if (disconnectRecoveryTimer) {
+                clearTimeout(disconnectRecoveryTimer);
+                disconnectRecoveryTimer = null;
+            }
+        };
+
         const onConnectionDestroyed = () => {
             if (activeSessions.get(key) !== session) return;
             activeSessions.delete(key);
             session.active = false;
+            clearDisconnectTimer();
+            try {
+                if (session.connection) {
+                    session.connection.off(VoiceConnectionStatus.Destroyed, onConnectionDestroyed);
+                    session.connection.off(VoiceConnectionStatus.Disconnected, onConnectionDisconnected);
+                    session.connection.off(VoiceConnectionStatus.Ready, onConnectionReady);
+                }
+            } catch (_) {}
             try {
                 if (session.onSpeakingStart && session.connection?.receiver?.speaking) {
                     session.connection.receiver.speaking.off('start', session.onSpeakingStart);
@@ -496,17 +851,59 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             session.activeOpusStreams.clear();
             activeStreamsByUser.clear();
             activeSubscriptions.clear();
+
+            const closePromises = [];
             for (const [, userData] of session.userStreams) {
                 if (userData.silenceInterval) {
                     clearInterval(userData.silenceInterval);
                     userData.silenceInterval = null;
                 }
-                try { userData.writeStream.end(); } catch (e) {}
+                if (typeof userData.encoder?.delete === 'function') {
+                    try { userData.encoder.delete(); } catch (_) {}
+                }
+                closePromises.push(closeWriteStreamSafe(userData.writeStream, 1500));
             }
+
+            voiceOwnership.release(client, guildId, 'recorder');
+
+            if (closePromises.length === 0) {
+                try { fs.rmSync(session.sessionDir, { recursive: true, force: true }); } catch (_) {}
+            } else {
+                Promise.allSettled(closePromises).then(() => {
+                    for (const [, userData] of session.userStreams) {
+                        try { if (fs.existsSync(userData.pcmPath)) fs.unlinkSync(userData.pcmPath); } catch (_) {}
+                    }
+                    try { fs.rmSync(session.sessionDir, { recursive: true, force: true }); } catch (_) {}
+                });
+            }
+        };
+
+        const onConnectionDisconnected = () => {
+            if (!session.active) return;
+            clearDisconnectTimer();
+            disconnectRecoveryTimer = setTimeout(() => {
+                disconnectRecoveryTimer = null;
+                if (!session.active) return;
+                const st = connection?.state?.status;
+                if (st !== VoiceConnectionStatus.Ready) {
+                    onConnectionDestroyed();
+                }
+            }, 4000);
+            if (typeof disconnectRecoveryTimer.unref === 'function') {
+                disconnectRecoveryTimer.unref();
+            }
+        };
+
+        const onConnectionReady = () => {
+            clearDisconnectTimer();
         };
 
         session.onSpeakingStart = onSpeakingStart;
         session.onConnectionDestroyed = onConnectionDestroyed;
+        session.onConnectionDisconnected = onConnectionDisconnected;
+        session.onConnectionReady = onConnectionReady;
+        session.clearDisconnectTimer = clearDisconnectTimer;
+
         receiver.speaking.on('start', onSpeakingStart);
         // Tangkap juga user yang sudah keburu berbicara saat tombol Start diklik
         if (receiver.speaking?.users && typeof receiver.speaking.users.keys === 'function') {
@@ -514,6 +911,8 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                 onSpeakingStart(uid);
             }
         }
+        connection.on(VoiceConnectionStatus.Disconnected, onConnectionDisconnected);
+        connection.on(VoiceConnectionStatus.Ready, onConnectionReady);
         connection.once(VoiceConnectionStatus.Destroyed, onConnectionDestroyed);
         activeSessions.set(key, session);
     } finally {
@@ -528,10 +927,21 @@ async function stopRecordingDirect(client, guildId) {
     activeSessions.delete(key);
 
     session.active = false;
+    if (typeof session.clearDisconnectTimer === 'function') {
+        try { session.clearDisconnectTimer(); } catch (_) {}
+    }
     try {
-        if (session.onConnectionDestroyed && session.connection) {
+        if (session.connection) {
             const { VoiceConnectionStatus } = getVoice();
-            session.connection.off(VoiceConnectionStatus.Destroyed, session.onConnectionDestroyed);
+            if (session.onConnectionDestroyed) {
+                session.connection.off(VoiceConnectionStatus.Destroyed, session.onConnectionDestroyed);
+            }
+            if (session.onConnectionDisconnected) {
+                session.connection.off(VoiceConnectionStatus.Disconnected, session.onConnectionDisconnected);
+            }
+            if (session.onConnectionReady) {
+                session.connection.off(VoiceConnectionStatus.Ready, session.onConnectionReady);
+            }
         }
     } catch (e) {}
     try {
@@ -550,12 +960,19 @@ async function stopRecordingDirect(client, guildId) {
     if (session.activeSubscriptions) session.activeSubscriptions.clear();
 
     const durationMs = Date.now() - session.recordingStartTime;
+    const closePromises = [];
     for (const [, userData] of session.userStreams) {
-        if (userData.silenceInterval) { clearInterval(userData.silenceInterval); userData.silenceInterval = null; }
-        try { userData.writeStream.end(); } catch (e) {}
+        if (userData.silenceInterval) {
+            clearInterval(userData.silenceInterval);
+            userData.silenceInterval = null;
+        }
+        if (typeof userData.encoder?.delete === 'function') {
+            try { userData.encoder.delete(); } catch (_) {}
+        }
+        closePromises.push(closeWriteStreamSafe(userData.writeStream, 3000));
     }
 
-    await new Promise(r => setTimeout(r, 2000)); // wait for streams to close
+    await Promise.allSettled(closePromises);
 
     const safeChannelName = session.channelName.replace(/[^a-z0-9]/gi, '_');
     const safeGuildName = session.guildName.replace(/[^a-z0-9]/gi, '_');
@@ -564,13 +981,21 @@ async function stopRecordingDirect(client, guildId) {
 
     try {
         const tracks = [];
+        let totalPackets = 0;
         for (const [userId, userData] of session.userStreams) {
-            if (fs.existsSync(userData.pcmPath)) {
+            const pktCount = Number(userData.decodedPackets) || 0;
+            totalPackets += pktCount;
+            if (pktCount > 0 && fs.existsSync(userData.pcmPath)) {
                 const stat = fs.statSync(userData.pcmPath);
                 if (stat.size > 0) tracks.push({ userId, pcmPath: userData.pcmPath });
             }
         }
 
+        console.log(`[rec] stopped ${filename}: ${tracks.length} track(s), decodedPackets=${totalPackets}`);
+
+        if (totalPackets === 0) {
+            throw new Error("Recording stopped but no voice audio was decoded");
+        }
         if (tracks.length === 0) {
             throw new Error("Recording stopped but no audio captured");
         }
@@ -613,20 +1038,46 @@ async function playRecordingDirect(client, guildId, filename) {
     }
     if (!stat.isFile()) throw new Error("Invalid recording filename");
 
-    const { getVoiceConnection, createAudioPlayer, createAudioResource, AudioPlayerStatus, NoSubscriberBehavior } = getVoice();
+    const { getVoiceConnection, VoiceConnectionStatus, createAudioPlayer, createAudioResource, AudioPlayerStatus, NoSubscriberBehavior } = getVoice();
     const key = sessionKey(client, guildId);
     let connection = getVoiceConnection(guildId, client.user.id);
-    if (!connection) throw new Error("Bot must be in the voice channel first.");
-    
+    if (
+        !connection ||
+        connection.state?.status === VoiceConnectionStatus.Destroyed ||
+        connection.state?.status === VoiceConnectionStatus.Disconnected
+    ) {
+        throw new Error("Bot must be in the voice channel first.");
+    }
+
     if (playbackPlayers.has(key)) {
-        try { playbackPlayers.get(key).stop(); } catch(e) {}
+        try { playbackPlayers.get(key).stop(); } catch (e) {}
+        playbackPlayers.delete(key);
     }
     if (playbackProcesses.has(key)) {
-        try { playbackProcesses.get(key).kill(); } catch(e) {}
+        try { playbackProcesses.get(key).kill(); } catch (e) {}
+        playbackProcesses.delete(key);
     }
 
     const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
+    const onConnDestroy = () => {
+        if (playbackPlayers.get(key) === player) {
+            try { player.stop(); } catch (_) {}
+            playbackPlayers.delete(key);
+        }
+    };
+    const detachDestroy = () => {
+        try {
+            if (typeof connection.off === 'function') {
+                connection.off(VoiceConnectionStatus.Destroyed, onConnDestroy);
+            }
+        } catch (_) {}
+    };
+
+    if (typeof connection.once === 'function') {
+        connection.once(VoiceConnectionStatus.Destroyed, onConnDestroy);
+    }
     player.on('error', () => {
+        detachDestroy();
         if (playbackPlayers.get(key) === player) playbackPlayers.delete(key);
     });
     playbackPlayers.set(key, player);
@@ -637,6 +1088,7 @@ async function playRecordingDirect(client, guildId, filename) {
     player.play(resource);
 
     player.on(AudioPlayerStatus.Idle, () => {
+        detachDestroy();
         if (playbackPlayers.get(key) === player) playbackPlayers.delete(key);
     });
 }

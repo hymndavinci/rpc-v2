@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getStore } = require('../utils/jsonStore');
+const voiceOwnership = require('../utils/voiceOwnership');
 
 const afkLogPath = path.join(__dirname, '..', 'data', 'afklog.json');
 const afkLogStore = getStore(afkLogPath, {
@@ -136,31 +137,52 @@ module.exports = (app, ctx = {}) => {
         };
         try {
             const client = req.client;
+            const resolveChannelName = (guild, cid) => {
+                if (!guild || !cid) return '';
+                const ch = guild.channels?.cache?.get(String(cid));
+                if (ch?.name) return ch.name;
+                if (guild.me?.voice?.channel?.name && String(guild.me.voice.channelId || '') === String(cid)) {
+                    return guild.me.voice.channel.name;
+                }
+                return '';
+            };
+
             const queues = client?.queueManager?.getAll ? client.queueManager.getAll() : null;
-            let foundNowPlaying = false;
+            let found = false;
             if (queues) {
                 for (const [guildId, queue] of queues) {
                     if (queue?.nowPlaying) {
+                        const owner = voiceOwnership.getOwner(client, guildId);
+                        const vs = client.lavalinkVoiceStates?.[guildId];
+                        if (owner && owner !== 'music') continue;
+                        if (owner !== 'music' && !vs?.channelId) continue;
+
                         const guild = client.guilds?.cache?.get(guildId);
+                        const cid = vs?.channelId || voiceOwnership.getEntry(client, guildId)?.channelId || null;
                         music.activeGuildId = guildId;
                         music.paused = Boolean(queue.paused);
                         music.isPlaying = !queue.paused;
                         music.isConnectedToVoice = true;
                         music.title = String(queue.nowPlaying?.info?.title || '');
-                        music.channelName = guild?.me?.voice?.channel?.name || '';
-                        foundNowPlaying = true;
+                        music.channelName = resolveChannelName(guild, cid);
+                        found = true;
                         break;
                     }
                 }
             }
-            if (!foundNowPlaying && client?.guilds?.cache) {
-                for (const [id, guild] of client.guilds.cache) {
-                    if (guild?.me?.voice?.channelId) {
-                        music.activeGuildId = id;
-                        music.isConnectedToVoice = true;
-                        music.channelName = guild.me.voice.channel?.name || '';
-                        break;
-                    }
+            if (!found && client) {
+                const owned = voiceOwnership.getOwnedGuilds(client, 'music');
+                for (const entry of owned) {
+                    const guildId = entry.guildId;
+                    const vs = client.lavalinkVoiceStates?.[guildId];
+                    const cid = vs?.channelId || entry.channelId || null;
+                    if (!cid) continue;
+                    const guild = client.guilds?.cache?.get(guildId);
+                    music.activeGuildId = guildId;
+                    music.isConnectedToVoice = true;
+                    music.channelName = resolveChannelName(guild, cid);
+                    found = true;
+                    break;
                 }
             }
         } catch { /* fallback defaults */ }

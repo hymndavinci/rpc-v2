@@ -7,7 +7,12 @@ module.exports = {
             return;
         }
 
-        const queue = client.queueManager.get(message.guild.id);
+        if (!client.lavalink) {
+            await message.channel.send('```Lavalink is not active```');
+            return;
+        }
+
+        const queue = client.queueManager ? client.queueManager.get(message.guild.id) : null;
 
         if (!queue || !queue.nowPlaying) {
             await message.channel.send('```No music is playing```');
@@ -53,10 +58,8 @@ module.exports = {
                 { volume: queue.volume, filters: queue.filters, paused: false }
             );
 
-            queue.nowPlaying = nextSong;
+            client.queueManager.setNowPlaying(message.guild.id, nextSong);
             queue.paused = false;
-            queue.position = 0;
-            queue.lastUpdate = Date.now();
 
             let response = '```\n';
             response += '╭─[ SKIPPED ]─╮\n\n';

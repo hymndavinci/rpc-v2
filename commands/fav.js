@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { atomicWriteJson } = require('../utils/atomicJson');
 const { manager: streamBadgeManager } = require('../streaming/manager');
+const voiceOwnership = require('../utils/voiceOwnership');
 
 const favsFile = path.join(__dirname, '../data/playlists.json');
 
@@ -113,57 +114,96 @@ module.exports = {
                     break;
 
                 case 'load':
-                case 'play':
+                case 'play': {
                     if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
                     if (!client.lavalink) return message.reply('Lavalink tidak aktif.');
+                    if (!client.queueManager) return message.channel.send('```Queue manager unavailable```');
 
                     if (data.fav.length === 0) {
                         return message.channel.send('Your favorite list is empty.');
                     }
 
-                    const vc = message.member?.voice?.channel;
-                    if (!vc) return message.channel.send('```You need to be in a voice channel```');
+                    const guildId = message.guild.id;
+                    const gid = String(guildId);
+                    let voiceState = client.lavalinkVoiceStates?.[gid];
+                    const hasValidVoiceState = Boolean(voiceState && voiceState.token && voiceState.sessionId && voiceState.endpoint);
+
+                    const vcChannelId = message.member?.voice?.channelId
+                        || message.guild.members?.cache?.get(message.author.id)?.voice?.channelId
+                        || message.guild.voiceStates?.cache?.get(message.author.id)?.channelId
+                        || null;
+
+                    if (!hasValidVoiceState && !vcChannelId) {
+                        return message.channel.send('```You need to be in a voice channel```');
+                    }
 
                     if (message.deletable) message.delete().catch(() => { });
 
                     try {
-                        const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-                        if (streamStatus && streamStatus.isRunning) {
-                            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+                        const accNum = client.accountIndex || client._accountIndex || 1;
+                        try {
+                            const streamStatus = streamBadgeManager.getStatus(accNum, client);
+                            if (streamStatus && streamStatus.isRunning && String(streamStatus.guildId) === gid) {
+                                await streamBadgeManager.stop(accNum, { silent: true }).catch(() => {});
+                            }
+                        } catch {}
+
+                        if (client.ttsMap && typeof client.ttsMap.delete === 'function') {
+                            client.ttsMap.delete(gid);
                         }
 
-                        let voiceState = client.lavalinkVoiceStates?.[message.guild.id];
-                        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
-                            const shard = (client.ws.shards && client.ws.shards.size > 0)
-                                ? client.ws.shards.get(message.guild.shardId || 0)
-                                : client.ws;
-
-                            shard.send({
-                                op: 4,
-                                d: {
-                                    guild_id: vc.guild.id,
-                                    channel_id: vc.id,
-                                    self_mute: false,
-                                    self_deaf: false
+                        if (!hasValidVoiceState) {
+                            try {
+                                const recService = require('./recService');
+                                const session = typeof recService.getSession === 'function' ? recService.getSession(client, gid) : null;
+                                if (session && typeof recService.stopRecordingDirect === 'function') {
+                                    await recService.stopRecordingDirect(client, gid).catch(() => {});
                                 }
+                                if (typeof recService.stopPlaybackDirect === 'function') {
+                                    recService.stopPlaybackDirect(client, gid);
+                                }
+                            } catch {}
+
+                            try {
+                                const { getVoiceConnection } = require('@discordjs/voice');
+                                if (typeof getVoiceConnection === 'function') {
+                                    const group = client?.user?.id;
+                                    const conn = (group ? getVoiceConnection(gid, group) : null) || getVoiceConnection(gid);
+                                    if (conn && typeof conn.destroy === 'function') {
+                                        conn.destroy();
+                                    }
+                                }
+                            } catch {}
+
+                            voiceOwnership.claim(client, gid, 'music', vcChannelId);
+                            const sent = voiceOwnership.sendVoiceState(client, gid, vcChannelId, {
+                                selfMute: false,
+                                selfDeaf: false,
                             });
+                            if (!sent) {
+                                voiceOwnership.release(client, gid, 'music');
+                                return message.channel.send('```Failed to join voice channel (no active gateway shard)```');
+                            }
 
                             let waited = 0;
                             while (waited < 5000) {
                                 await new Promise(resolve => setTimeout(resolve, 200));
                                 waited += 200;
-                                const vs = client.lavalinkVoiceStates?.[message.guild.id];
+                                const vs = client.lavalinkVoiceStates?.[gid];
                                 if (vs && vs.token && vs.sessionId && vs.endpoint) break;
                             }
-                            voiceState = client.lavalinkVoiceStates?.[message.guild.id];
+                            voiceState = client.lavalinkVoiceStates?.[gid];
+                        } else if (!voiceOwnership.getOwner(client, gid)) {
+                            voiceOwnership.claim(client, gid, 'music', voiceState.channelId || null);
                         }
 
-                        let loadQueue = client.queueManager.get(message.guild.id);
+                        let loadQueue = client.queueManager.get(gid);
                         if (!loadQueue) {
-                            loadQueue = client.queueManager.create(message.guild.id);
+                            loadQueue = client.queueManager.create(gid);
                         }
 
                         if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
+                            voiceOwnership.release(client, gid, 'music');
                             return message.channel.send('```Bot not connected to voice```');
                         }
 
@@ -177,11 +217,11 @@ module.exports = {
                                 let trackToLoad;
 
                                 if (lRes.loadType === 'track') trackToLoad = lRes.data;
-                                else if (lRes.loadType === 'playlist') trackToLoad = lRes.data.tracks[0];
-                                else if (lRes.loadType === 'search') trackToLoad = lRes.data[0];
+                                else if (lRes.loadType === 'playlist') trackToLoad = lRes.data?.tracks?.[0];
+                                else if (lRes.loadType === 'search') trackToLoad = lRes.data?.[0];
 
                                 if (trackToLoad) {
-                                    client.queueManager.addSong(message.guild.id, trackToLoad);
+                                    client.queueManager.addSong(gid, trackToLoad);
                                     added++;
                                 }
                             } catch (e) {
@@ -190,19 +230,25 @@ module.exports = {
                         }
 
                         if (added > 0 && !loadQueue.nowPlaying) {
-                            const nextSong = client.queueManager.getNext(message.guild.id);
+                            const nextSong = client.queueManager.getNext(gid);
                             if (nextSong) {
-                                loadQueue.nowPlaying = nextSong;
-                                await client.lavalink.updatePlayer(message.guild.id, nextSong, voiceState, {
-                                    volume: loadQueue.volume,
-                                    filters: loadQueue.filters
-                                });
-                                loadQueue.textChannel = message.channel;
+                                client.queueManager.setNowPlaying(gid, nextSong);
+                                loadQueue.paused = false;
+                                try {
+                                    await client.lavalink.updatePlayer(gid, nextSong, voiceState, {
+                                        volume: loadQueue.volume,
+                                        filters: loadQueue.filters
+                                    });
+                                    loadQueue.textChannel = message.channel;
+                                } catch (playErr) {
+                                    loadQueue.nowPlaying = null;
+                                    throw playErr;
+                                }
                             }
                         }
 
                         if (loadQueue && loadQueue.autoplay && loadQueue.songs.length < 5) {
-                            await client.queueManager.fillAutoplayQueue(client, message.guild.id);
+                            await client.queueManager.fillAutoplayQueue(client, gid);
                         }
 
                         if (loadingMsg.deletable) loadingMsg.delete().catch(() => { });
@@ -213,6 +259,7 @@ module.exports = {
                         message.channel.send(`\`\`\`Error loading favs\`\`\``);
                     }
                     break;
+                }
 
                 default:
                     message.channel.send('Use `!fav` (adds playing song), `!fav list`, `!fav remove`, or `!fav load`.');

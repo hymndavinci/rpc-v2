@@ -6,8 +6,11 @@ module.exports = {
     usage: 'volume <0-500>',
     async execute(message, args, client) {
         if (!message.guild) return;
+        if (!client.lavalink) {
+            return message.channel.send('Lavalink tidak aktif.');
+        }
 
-        const queue = client.queueManager.get(message.guild.id);
+        const queue = client.queueManager ? client.queueManager.get(message.guild.id) : null;
         if (!queue) {
             return message.channel.send('bro no music playing!');
         }

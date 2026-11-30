@@ -112,7 +112,7 @@ export function RecorderPage() {
         }
         description="Pick a server and voice channel to record audio in."
         confirmLeave={Boolean(status?.isRecording)}
-        confirmLeaveMessage="A recording is currently in progress. Leaving now may interrupt it. Stop recording first or leave anyway?"
+        confirmLeaveMessage="A recording is currently in progress. Leaving will stop and save the recording. Continue?"
         onGuildChange={(guildId) => {
           setSelectedGuildId(guildId)
           setSelectedChannelId('')
@@ -183,7 +183,7 @@ export function RecorderPage() {
         <CardContent>
           <RecordingsList
             recordings={status?.recordings ?? []}
-            canPlay={activeGuildId !== null}
+            canPlay={activeGuildId !== null && !status?.isRecording}
             actionPending={actions.play.isPending || actions.remove.isPending}
             onPlay={(filename) => {
               if (activeGuildId) actions.play.mutate({ guildId: activeGuildId, filename })

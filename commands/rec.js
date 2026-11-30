@@ -67,7 +67,7 @@ module.exports = {
         if (targetChannel) {
             try {
                 const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-                if (streamStatus && streamStatus.isRunning) {
+                if (streamStatus && streamStatus.isRunning && String(streamStatus.guildId) === String(message.guild.id)) {
                     await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
                 }
                 await service.startRecordingDirect(client, message.guild.id, targetChannel.id, message.author.tag);
@@ -85,7 +85,7 @@ module.exports = {
                 
                 if (vChannel && vChannel.isVoice()) {
                     const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-                    if (streamStatus && streamStatus.isRunning) {
+                    if (streamStatus && streamStatus.isRunning && String(streamStatus.guildId) === String(message.guild.id)) {
                         await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
                     }
                     await service.startRecordingDirect(client, message.guild.id, vChannel.id, message.author.tag);

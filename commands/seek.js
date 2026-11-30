@@ -3,6 +3,7 @@ module.exports = {
     description: '`120`, `1:20`, `+10`, `-10`',
     async execute(message, args, client) {
         if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
+        if (!client.lavalink) return message.reply('Lavalink tidak aktif.');
         if (!client.queueManager) return;
         const guildId = message.guild.id;
         const queue = client.queueManager.get(guildId);

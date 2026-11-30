@@ -1,4 +1,5 @@
 const { manager: streamBadgeManager } = require('../streaming/manager');
+const voiceOwnership = require('../utils/voiceOwnership');
 
 module.exports = {
     name: 'left',
@@ -8,52 +9,85 @@ module.exports = {
         if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
 
         const guildId = message.guild.id;
+        const gid = String(guildId);
+        const accNum = client.accountIndex || client._accountIndex || 1;
 
-        const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-        if (streamStatus && streamStatus.isRunning) {
-            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+        let botOwnedVoice = Boolean(voiceOwnership.getOwner(client, gid));
+
+        // Stop same-guild Stream Badge only
+        try {
+            const streamStatus = streamBadgeManager.getStatus(accNum, client);
+            if (streamStatus && streamStatus.isRunning && String(streamStatus.guildId) === gid) {
+                botOwnedVoice = true;
+                await streamBadgeManager.stop(accNum, { silent: true }).catch(() => {});
+            }
+        } catch {}
+
+        // Stop same-guild Recorder / @discordjs/voice connection only
+        try {
+            const recService = require('./recService');
+            const session = typeof recService.getSession === 'function' ? recService.getSession(client, gid) : null;
+            if (session) {
+                botOwnedVoice = true;
+                if (typeof recService.stopRecordingDirect === 'function') {
+                    await recService.stopRecordingDirect(client, gid).catch(() => {});
+                }
+            }
+            if (typeof recService.stopPlaybackDirect === 'function') {
+                recService.stopPlaybackDirect(client, gid);
+            }
+        } catch {}
+
+        try {
+            const { getVoiceConnection } = require('@discordjs/voice');
+            if (typeof getVoiceConnection === 'function') {
+                const group = client?.user?.id;
+                const conn = (group ? getVoiceConnection(gid, group) : null) || getVoiceConnection(gid);
+                if (conn && typeof conn.destroy === 'function') {
+                    botOwnedVoice = true;
+                    conn.destroy();
+                }
+            }
+        } catch {}
+
+        // Clear same-guild TTS
+        if (client.ttsMap && typeof client.ttsMap.delete === 'function') {
+            if (client.ttsMap.has?.(gid)) botOwnedVoice = true;
+            client.ttsMap.delete(gid);
         }
 
         // Stop music and clear queue
-        const queue = client.queueManager.get(guildId);
+        const queue = client.queueManager ? client.queueManager.get(gid) : null;
         if (queue) {
-            client.queueManager.delete(guildId);
+            botOwnedVoice = true;
+            client.queueManager.delete(gid);
         }
+
+        if (client.lavalinkVoiceStates && client.lavalinkVoiceStates[gid]) {
+            botOwnedVoice = true;
+            delete client.lavalinkVoiceStates[gid];
+        }
+        if (client._muteState) delete client._muteState[gid];
+        if (client._deafState) delete client._deafState[gid];
 
         if (client.lavalink) {
             try {
-                await client.lavalink.destroyPlayer(guildId);
+                await client.lavalink.destroyPlayer(gid);
             } catch (e) { }
         }
 
-        // Leave Voice Channel
+        // Only send OP 4 disconnect if the bot actually owns voice in this guild (never blindly kick PC/HP!)
         try {
-            if (client.ws && client.ws.shards && client.ws.shards.size > 0) {
-                const sid = message.guild.shardId != null ? message.guild.shardId : 0;
-                let shard = client.ws.shards.get(sid);
-                if (!shard) shard = client.ws.shards.first();
-                if (!shard) throw new Error('No shard');
-                shard.send({
-                    op: 4,
-                    d: {
-                        guild_id: guildId,
-                        channel_id: null,
-                        self_mute: false,
-                        self_deaf: false
-                    }
+            if (botOwnedVoice) {
+                voiceOwnership.sendVoiceState(client, gid, null, {
+                    selfMute: false,
+                    selfDeaf: false,
                 });
+                voiceOwnership.release(client, gid);
+                message.reply('Disconnected and stopped music.');
             } else {
-                client.ws.broadcast({
-                    op: 4,
-                    d: {
-                        guild_id: guildId,
-                        channel_id: null,
-                        self_mute: false,
-                        self_deaf: false
-                    }
-                });
+                message.reply('Bot is not connected to a voice channel in this server.');
             }
-            message.reply('Disconnected and stopped music.');
         } catch (error) {
             console.error(error);
             message.reply('Failed to leave voice channel.');

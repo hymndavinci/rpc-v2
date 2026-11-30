@@ -6,17 +6,126 @@
 //     index:        nomor akun (1-based, untuk prefix log)
 //     clientQueue:  instans music/queue milik client ini
 //     voiceStates:  map guildId -> { sessionId, token, endpoint, ... }
+const voiceOwnership = require('../utils/voiceOwnership');
+
 function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
+    const clearGuildMusicState = (guildId, { destroyPlayer = true } = {}) => {
+        delete voiceStates[guildId];
+        if (client._muteState) delete client._muteState[guildId];
+        if (client._deafState) delete client._deafState[guildId];
+        voiceOwnership.release(client, guildId, 'music');
+        if (clientQueue && typeof clientQueue.delete === 'function') {
+            clientQueue.delete(guildId);
+        }
+        if (client.queueManager && client.queueManager !== clientQueue && typeof client.queueManager.delete === 'function') {
+            client.queueManager.delete(guildId);
+        }
+        if (destroyPlayer && client.lavalink && typeof client.lavalink.destroyPlayer === 'function') {
+            client.lavalink.destroyPlayer(guildId).catch(() => {});
+        }
+    };
+
+    const advanceAfterTrackEvent = async (guildId, { reason = 'finished', skipLoop = false, failedTrackEncoded = null } = {}) => {
+        const queue = clientQueue.get(guildId);
+        if (!queue) return;
+
+        if (queue.nowPlaying) {
+            if (reason === 'loadFailed' || skipLoop) {
+                clientQueue.addToHistory(guildId, queue.nowPlaying);
+            } else if (queue.loop === 'track') {
+                queue.songs.unshift(queue.nowPlaying);
+            } else if (queue.loop === 'queue') {
+                clientQueue.addToHistory(guildId, queue.nowPlaying);
+                clientQueue.addSong(guildId, queue.nowPlaying);
+            } else {
+                clientQueue.addToHistory(guildId, queue.nowPlaying);
+            }
+        }
+
+        if (failedTrackEncoded) {
+            queue._lastFailedTrackEncoded = failedTrackEncoded;
+            queue._lastFailedAt = Date.now();
+        }
+
+        let nextSong = clientQueue.getNext(guildId);
+
+        if (queue.autoplay && queue.songs.length < 5) {
+            await clientQueue.fillAutoplayQueue(client, guildId);
+            if (!nextSong) {
+                nextSong = clientQueue.getNext(guildId);
+            }
+        }
+
+        if (!nextSong) {
+            await client.lavalink.destroyPlayer(guildId).catch(() => {});
+            clientQueue.delete(guildId);
+
+            if (queue.textChannel) {
+                queue.textChannel.send('```Queue finished' + (queue.autoplay ? ' (Autoplay failed to find songs)' : '') + '```').catch(() => {});
+            }
+
+            return;
+        }
+
+        clientQueue.setNowPlaying(guildId, nextSong);
+        queue.paused = false;
+        const voiceState = voiceStates[guildId];
+
+        if (voiceState && voiceState.token && voiceState.sessionId && voiceState.endpoint) {
+            try {
+                await client.lavalink.updatePlayer(guildId, nextSong, voiceState, {
+                    volume: queue.volume,
+                    filters: queue.filters
+                });
+
+                if (queue.textChannel) {
+                    let nowPlayingMsg = '```\n';
+                    nowPlayingMsg += '╭─[ NOW PLAYING ]─╮\n\n';
+                    nowPlayingMsg += `  🎵 ${nextSong.info.title}\n`;
+                    nowPlayingMsg += `  👤 ${nextSong.info.author}\n`;
+                    nowPlayingMsg += '\n╰──────────────────────────────────╯\n```';
+
+                    queue.textChannel.send(nowPlayingMsg).catch(() => {});
+                }
+            } catch (err) {
+                console.error(`[Akun ${index}] [Auto-play Error]:`, err);
+
+                queue.songs.unshift(nextSong);
+                queue.nowPlaying = null;
+
+                if (queue.textChannel) {
+                    queue.textChannel.send('```⚠️ Error playing next song, will retry on reconnect```').catch(() => {});
+                }
+            }
+        } else {
+            console.warn(`[Akun ${index}] [TrackEnd] voiceState not ready for guild ${guildId}, re-queuing song`);
+            queue.songs.unshift(nextSong);
+            queue.nowPlaying = null;
+        }
+    };
+
     client.ws.on('VOICE_STATE_UPDATE', (packet) => {
-        if (!client.user || packet.user_id !== client.user.id) return;
+        if (!packet || !client.user || packet.user_id !== client.user.id) return;
+        if (!voiceOwnership.isBotGatewaySession(client, packet.session_id)) return;
 
         const guildId = packet.guild_id;
+        if (!guildId) return;
+
+        const owner = voiceOwnership.getOwner(client, guildId);
+        if (owner && owner !== 'music') return;
 
         if (!packet.channel_id) {
-            delete voiceStates[guildId];
-            if (client._muteState) delete client._muteState[guildId];
-            if (client._deafState) delete client._deafState[guildId];
-            console.log(`[Akun ${index}] [Voice] Left voice channel for guild ${guildId}`);
+            const hadMusicState = owner === 'music'
+                || Boolean(voiceStates[guildId])
+                || Boolean(clientQueue?.get?.(guildId))
+                || Boolean(client.queueManager?.get?.(guildId))
+                || Boolean(client._muteState && Object.hasOwn(client._muteState, guildId))
+                || Boolean(client._deafState && Object.hasOwn(client._deafState, guildId));
+
+            if (hadMusicState) {
+                clearGuildMusicState(guildId, { destroyPlayer: true });
+                console.log(`[Akun ${index}] [Voice] Left voice channel for guild ${guildId}`);
+            }
             return;
         }
 
@@ -30,11 +139,19 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
         client._muteState[guildId] = Boolean(packet.self_mute);
         client._deafState[guildId] = Boolean(packet.self_deaf);
 
+        if (owner === 'music') {
+            voiceOwnership.claim(client, guildId, 'music', packet.channel_id);
+        }
+
         console.log(`[Akun ${index}] [Voice] State update for guild ${guildId}`);
     });
 
     client.ws.on('VOICE_SERVER_UPDATE', (packet) => {
+        if (!packet || !packet.guild_id) return;
         const guildId = packet.guild_id;
+
+        const owner = voiceOwnership.getOwner(client, guildId);
+        if (owner && owner !== 'music') return;
 
         if (!voiceStates[guildId]) voiceStates[guildId] = {};
 
@@ -51,6 +168,9 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
         const allQueues = clientQueue.getAll();
 
         for (const [guildId, queue] of allQueues) {
+            const owner = voiceOwnership.getOwner(client, guildId);
+            if (owner && owner !== 'music') continue;
+
             const voiceState = voiceStates[guildId];
 
             if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
@@ -90,7 +210,61 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
     });
 
     client.lavalink.on('event', async (evt) => {
+        if (!evt) return;
         console.log(`[Akun ${index}] [Lavalink Event] Type: ${evt.type}, Guild: ${evt.guildId}`);
+
+        if (evt.type === 'WebSocketClosedEvent') {
+            const code = Number(evt.code);
+            console.warn(`[Akun ${index}] [Lavalink WS Closed] Guild: ${evt.guildId}, Code: ${code}, ByRemote: ${Boolean(evt.byRemote)}, Reason: ${evt.reason || ''}`);
+            if (code === 4014 || code === 4006) {
+                const owner = voiceOwnership.getOwner(client, evt.guildId);
+                if (!owner || owner === 'music') {
+                    clearGuildMusicState(evt.guildId, { destroyPlayer: true });
+                }
+            }
+            return;
+        }
+
+        if (evt.type === 'TrackExceptionEvent') {
+            try {
+                const errMsg = evt.exception?.message || evt.exception?.cause || 'Unknown track exception';
+                console.warn(`[Akun ${index}] [TrackException] Guild ${evt.guildId}: ${errMsg} (severity=${evt.exception?.severity || 'unknown'})`);
+                const queue = clientQueue.get(evt.guildId);
+                if (!queue) return;
+                const failedEncoded = evt.track?.encoded || null;
+                if (failedEncoded && queue.nowPlaying?.encoded && queue.nowPlaying.encoded !== failedEncoded) {
+                    return;
+                }
+                await advanceAfterTrackEvent(evt.guildId, {
+                    reason: 'loadFailed',
+                    skipLoop: true,
+                    failedTrackEncoded: failedEncoded || queue.nowPlaying?.encoded || null,
+                });
+            } catch (err) {
+                console.error(`[Akun ${index}] [TrackException Handler Error]:`, err);
+            }
+            return;
+        }
+
+        if (evt.type === 'TrackStuckEvent') {
+            try {
+                console.warn(`[Akun ${index}] [TrackStuck] Guild ${evt.guildId}: thresholdMs=${evt.thresholdMs}`);
+                const queue = clientQueue.get(evt.guildId);
+                if (!queue) return;
+                const stuckEncoded = evt.track?.encoded || null;
+                if (stuckEncoded && queue.nowPlaying?.encoded && queue.nowPlaying.encoded !== stuckEncoded) {
+                    return;
+                }
+                await advanceAfterTrackEvent(evt.guildId, {
+                    reason: 'loadFailed',
+                    skipLoop: true,
+                    failedTrackEncoded: stuckEncoded || queue.nowPlaying?.encoded || null,
+                });
+            } catch (err) {
+                console.error(`[Akun ${index}] [TrackStuck Handler Error]:`, err);
+            }
+            return;
+        }
 
         if (evt.type === 'TrackEndEvent') {
             try {
@@ -98,73 +272,20 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
                     const queue = clientQueue.get(evt.guildId);
                     if (!queue) return;
 
-                    if (queue.nowPlaying) {
-                        if (evt.reason === 'loadFailed') {
-                            clientQueue.addToHistory(evt.guildId, queue.nowPlaying);
-                        } else if (queue.loop === 'track') {
-                            queue.songs.unshift(queue.nowPlaying);
-                        } else if (queue.loop === 'queue') {
-                            clientQueue.addToHistory(evt.guildId, queue.nowPlaying);
-                            clientQueue.addSong(evt.guildId, queue.nowPlaying);
-                        } else {
-                            clientQueue.addToHistory(evt.guildId, queue.nowPlaying);
-                        }
-                    }
-
-                    let nextSong = clientQueue.getNext(evt.guildId);
-
-                    if (queue.autoplay && queue.songs.length < 5) {
-                        await clientQueue.fillAutoplayQueue(client, evt.guildId);
-                        if (!nextSong) {
-                            nextSong = clientQueue.getNext(evt.guildId);
-                        }
-                    }
-
-                    if (!nextSong) {
-                        await client.lavalink.destroyPlayer(evt.guildId).catch(() => {});
-                        clientQueue.delete(evt.guildId);
-
-                        if (queue.textChannel) {
-                            queue.textChannel.send('```Queue finished' + (queue.autoplay ? ' (Autoplay failed to find songs)' : '') + '```').catch(() => {});
-                        }
-
+                    // Prevent double-skipping when TrackExceptionEvent/TrackStuckEvent already advanced this track
+                    const endedEncoded = evt.track?.encoded || null;
+                    if (
+                        evt.reason === 'loadFailed'
+                        && endedEncoded
+                        && queue._lastFailedTrackEncoded === endedEncoded
+                        && (Date.now() - (queue._lastFailedAt || 0)) < 10000
+                    ) {
+                        queue._lastFailedTrackEncoded = null;
+                        queue._lastFailedAt = 0;
                         return;
                     }
 
-                    clientQueue.setNowPlaying(evt.guildId, nextSong);
-                    const voiceState = voiceStates[evt.guildId];
-
-                    if (voiceState && voiceState.token && voiceState.sessionId && voiceState.endpoint) {
-                        try {
-                            await client.lavalink.updatePlayer(evt.guildId, nextSong, voiceState, {
-                                volume: queue.volume,
-                                filters: queue.filters
-                            });
-
-                            if (queue.textChannel) {
-                                let nowPlayingMsg = '```\n';
-                                nowPlayingMsg += '╭─[ NOW PLAYING ]─╮\n\n';
-                                nowPlayingMsg += `  🎵 ${nextSong.info.title}\n`;
-                                nowPlayingMsg += `  👤 ${nextSong.info.author}\n`;
-                                nowPlayingMsg += '\n╰──────────────────────────────────╯\n```';
-
-                                queue.textChannel.send(nowPlayingMsg).catch(() => {});
-                            }
-                        } catch (err) {
-                            console.error(`[Akun ${index}] [Auto-play Error]:`, err);
-
-                            queue.songs.unshift(nextSong);
-                            queue.nowPlaying = null;
-
-                            if (queue.textChannel) {
-                                queue.textChannel.send('```⚠️ Error playing next song, will retry on reconnect```').catch(() => {});
-                            }
-                        }
-                    } else {
-                        console.warn(`[Akun ${index}] [TrackEnd] voiceState not ready for guild ${evt.guildId}, re-queuing song`);
-                        queue.songs.unshift(nextSong);
-                        queue.nowPlaying = null;
-                    }
+                    await advanceAfterTrackEvent(evt.guildId, { reason: evt.reason });
                 }
             } catch (err) {
                 console.error(`[Akun ${index}] [TrackEnd Error]:`, err);
