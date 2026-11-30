@@ -1,32 +1,42 @@
-node_modules/
+# Secrets — JANGAN PERNAH commit file .env (berisi token Discord + secret worker)
 .env
 .env.*
 !.env.example
 
-# Runtime JSON/user data
-data/*.json
-data/runtime-cache/
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Data runtime (berisi log aktivitas, konfigurasi akun, cookies, cache)
+data/*
+!data/.gitkeep
+
+# Backup (bisa berisi .env terenkripsi + data)
+backups/
+
+# Build frontend
+web/dist/
+
+# Output & state job worker (screenshot, unduhan, hasil convert, jobs.json)
+worker/outputs/
 worker/data/
 
-# Generated uploads/cache
-dashboard/public/uploads/*
-!dashboard/public/uploads/.gitkeep
-!dashboard/public/uploads/rpc/
-dashboard/public/uploads/rpc/*
-!dashboard/public/uploads/rpc/.gitkeep
-dashboard/public/recordings/
-dashboard/public/cache/
+# Upload media RPC user
+dashboard/public/uploads/
 
-# Backups/logs/temp
-backups/
-backup/
-*.log
-*.tar
-*.tar.gz
-*.zip
-.cache/
-npm-debug.log*
-.DS_Store
-
-# Local binaries
+# Binary yt-dlp (terlalu besar untuk repo; unduh otomatis / manual)
 bin/yt-dlp
+bin/yt-dlp.exe
+
+# Arsip zip lokal
+*.zip
+
+# Runtime state (lock boot, pid lavalink)
+.runtime/
+
+# Cache browser Playwright + tmp
+.cache/
+tmp/
+
+# Log
+*.log

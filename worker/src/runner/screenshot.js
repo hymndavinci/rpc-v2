@@ -1,5 +1,9 @@
 module.exports = (ctx) => {
-    const { fs, path, os, crypto, sharp, chromium, cfg, store, validHttpUrl, assertPublicHttpUrl, guardPlaywrightRoute, fileUrl, fileSizeMb, downloadToFile } = ctx;
+    const { fs, path, os, crypto, sharp, getSharp, chromium, getChromium, cfg, store, validHttpUrl, assertPublicHttpUrl, guardPlaywrightRoute, fileUrl, fileSizeMb, downloadToFile, acquireBrowser } = ctx;
+    const resolveSharp = () => (typeof getSharp === 'function' ? getSharp() : sharp);
+    const resolveChromium = () => (typeof getChromium === 'function' ? getChromium() : chromium);
+    let imageCacheTmpCounter = 0;
+
 async function assertValidImageFile(filePath, label = 'screenshot') {
     if (!fs.existsSync(filePath)) throw new Error(`${label} tidak membuat file output`);
     const size = fs.statSync(filePath).size;
@@ -7,7 +11,7 @@ async function assertValidImageFile(filePath, label = 'screenshot') {
 
     let meta;
     try {
-        meta = await sharp(filePath).metadata();
+        meta = await resolveSharp()(filePath).metadata();
     } catch (err) {
         throw new Error(`${label} output bukan image valid: ${err.message}`);
     }
@@ -21,18 +25,26 @@ async function assertValidImageFile(filePath, label = 'screenshot') {
 
 async function normalizeImageToPng(inputPath, outputPath) {
     await assertValidImageFile(inputPath, 'external screenshot');
-    const tmpOut = `${outputPath}.${Date.now()}.png`;
-    await sharp(inputPath)
-        .rotate()
-        .png({ compressionLevel: 9, adaptiveFiltering: true })
-        .toFile(tmpOut);
-    await assertValidImageFile(tmpOut, 'normalized screenshot');
-    fs.renameSync(tmpOut, outputPath);
+    const tmpOut = `${outputPath}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.png`;
+    let moved = false;
+    try {
+        await resolveSharp()(inputPath)
+            .rotate()
+            .png({ compressionLevel: 9, adaptiveFiltering: true })
+            .toFile(tmpOut);
+        await assertValidImageFile(tmpOut, 'normalized screenshot');
+        fs.renameSync(tmpOut, outputPath);
+        moved = true;
+    } finally {
+        if (!moved) {
+            try { fs.rmSync(tmpOut, { force: true, maxRetries: 3, retryDelay: 100 }); } catch {}
+        }
+    }
 }
 
 function shouldUseExternalBrowserFallback(err) {
     const msg = (err && (err.stack || err.message || String(err))) || '';
-    return /Executable doesn't exist|install.*browser|shared libraries|libatk|libnss|libx11|libxcomposite|libxdamage|Target page.*closed|exitCode=127|cannot open shared object file/i.test(msg);
+    return /Executable doesn't exist|install.*browser|shared libraries|libatk|libnss|libx11|libxcomposite|libxdamage|exitCode=127|cannot open shared object file/i.test(msg);
 }
 
 function truthyEnv(name, fallback = false) {
@@ -228,13 +240,23 @@ async function routeImageWithMinuteCache(route, jobId, ttlMs) {
         const body = await response.body();
 
         if (status >= 200 && status < 300 && /^image\//i.test(contentType) && body.length > 0 && body.length <= 15 * 1024 * 1024) {
-            const tmpBody = `${paths.body}.${process.pid}.${Date.now()}.tmp`;
-            const tmpMeta = `${paths.meta}.${process.pid}.${Date.now()}.tmp`;
-            fs.writeFileSync(tmpBody, body);
-            fs.writeFileSync(tmpMeta, JSON.stringify({ status, contentType, savedAt: now }));
-            fs.renameSync(tmpBody, paths.body);
-            fs.renameSync(tmpMeta, paths.meta);
-            scheduleImageCacheDelete(paths, ttlMs);
+            const suffix = `${process.pid}.${Date.now()}.${++imageCacheTmpCounter}.${Math.random().toString(36).slice(2, 8)}`;
+            const tmpBody = `${paths.body}.${suffix}.tmp`;
+            const tmpMeta = `${paths.meta}.${suffix}.tmp`;
+            let bodyRenamed = false;
+            let metaRenamed = false;
+            try {
+                fs.writeFileSync(tmpBody, body);
+                fs.writeFileSync(tmpMeta, JSON.stringify({ status, contentType, savedAt: now }));
+                fs.renameSync(tmpBody, paths.body);
+                bodyRenamed = true;
+                fs.renameSync(tmpMeta, paths.meta);
+                metaRenamed = true;
+                scheduleImageCacheDelete(paths, ttlMs);
+            } finally {
+                if (!bodyRenamed) { try { fs.unlinkSync(tmpBody); } catch {} }
+                if (!metaRenamed) { try { fs.unlinkSync(tmpMeta); } catch {} }
+            }
         }
 
         return route.fulfill({
@@ -300,6 +322,28 @@ async function waitForSpaHydration(page, jobId, timeoutMs = 15000) {
     }
 }
 
+// Clamp parameter dari payload (#5): delay tanpa batas atas sebelumnya bisa
+// menahan 1 dari 2 slot worker selama berjam-jam (--delay 3600000); viewport
+// tanpa clamp bisa meminta render raksasa. Ikuti pola handleQr (web.js).
+function clampViewportWidth(value, fallback = 1366) {
+    return Math.max(320, Math.min(1920, Number(value) || fallback));
+}
+function clampViewportHeight(value, fallback = 768) {
+    return Math.max(240, Math.min(3000, Number(value) || fallback));
+}
+function clampDelayMs(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(n, 15_000);
+}
+
+function throwIfCancelled(job) {
+    const current = store.get(job.id);
+    if (current && current.status === 'cancelled') {
+        throw new Error('Job dibatalkan');
+    }
+}
+
 async function handleScreenshot(job) {
     const pageCacheBustDefault = truthyEnv('SS_PAGE_CACHE_BUST', false);
     const hardNoCacheDefault = truthyEnv('SS_HARD_NOCACHE', false);
@@ -317,6 +361,12 @@ async function handleScreenshot(job) {
         scroll = true,
         imageCacheTtl = Number(process.env.SS_IMAGE_CACHE_TTL_MS || 60000),
     } = job.payload;
+
+    // #5: clamp di sini (bukan hanya di use-site) supaya nilai yang sama
+    // dipakai konsisten oleh jalur Playwright maupun fallback external.
+    const viewportWidth = clampViewportWidth(width);
+    const viewportHeight = clampViewportHeight(height);
+    const renderDelayMs = clampDelayMs(delay);
 
     if (!validHttpUrl(url)) throw new Error('URL tidak valid');
     const safeUrl = await assertPublicHttpUrl(url, 'url');
@@ -341,25 +391,35 @@ async function handleScreenshot(job) {
     }
 
     if (forceExternal) {
-        await externalScreenshot(job, outputPath, safeUrl, width, height, cacheBust);
+        await externalScreenshot(job, outputPath, safeUrl, viewportWidth, viewportHeight, cacheBust);
         return { fileName, fileUrl: fileUrl(fileName), sizeMb: fileSizeMb(outputPath), engine: 'external-forced', cacheBust, imageCacheTtlMs: ttlMs };
     }
 
     let browser = null;
+    let browserOwned = false;
     let context = null;
     try {
-        browser = await chromium.launch({
-            headless: true,
-            args: [
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage',
-                '--font-render-hinting=none',
-            ],
-        });
+        // #23a: browser dipakai bersama (pool) bila tersedia; fallback ke
+        // launch per job bila acquireBrowser tidak ada (ctx lama) atau pool
+        // dimatikan via PLAYWRIGHT_SHARED_BROWSER=0.
+        if (typeof acquireBrowser === 'function') {
+            ({ browser, owned: browserOwned } = await acquireBrowser());
+        } else {
+            browser = await resolveChromium().launch({
+                headless: true,
+                args: [
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                    '--disable-dev-shm-usage',
+                    '--font-render-hinting=none',
+                ],
+            });
+            browserOwned = true;
+        }
+        throwIfCancelled(job);
 
         context = await browser.newContext({
-            viewport: { width: Number(width) || 1366, height: Number(height) || 768 },
+            viewport: { width: viewportWidth, height: viewportHeight },
             deviceScaleFactor: 1,
             ignoreHTTPSErrors: true,
             bypassCSP: true,
@@ -370,6 +430,11 @@ async function handleScreenshot(job) {
                 'Expires': '0',
             } : {},
         });
+
+        // #9: daftarkan context agar cancel/timeout bisa menutupnya (menutup
+        // context membuat await Playwright yang menggantung langsung reject).
+        store.registerBrowser(job.id, context);
+        throwIfCancelled(job);
 
         // Intercept every browser request. This blocks redirect/subresource SSRF
         // and still keeps the screenshot image-cache/no-cache behavior intact.
@@ -414,6 +479,7 @@ async function handleScreenshot(job) {
 
         store.addLog(job.id, `Navigating screenshot URL...`);
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        throwIfCancelled(job);
 
         // Inject CSS to kill CSS animations/transitions
         await page.addStyleTag({
@@ -443,6 +509,12 @@ async function handleScreenshot(job) {
         // FIX: SS_APP_READY_TIMEOUT default dipangkas 20000 → 10000
         await waitForMeaningfulPaint(page, job.id, Number(process.env.SS_APP_READY_TIMEOUT || 10000));
 
+        // #23a: wait adaptif berbasis event untuk SPA Next.js — fungsi ini
+        // sudah ada tapi tidak pernah dipanggil. Return langsung bila bukan
+        // Next.js, jadi tidak menambah waktu untuk situs biasa.
+        await waitForSpaHydration(page, job.id);
+        throwIfCancelled(job);
+
         if (waitForSelector) {
             store.addLog(job.id, `Waiting selector: ${waitForSelector}`);
             await page.waitForSelector(waitForSelector, { timeout: 30_000 });
@@ -455,11 +527,12 @@ async function handleScreenshot(job) {
             await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
         }
 
-        // Final render delay
-        if (Number(delay) > 0) {
-            store.addLog(job.id, `Final render delay ${Number(delay)}ms...`);
-            await page.waitForTimeout(Number(delay));
+        // Final render delay (#5: sudah di-clamp maks 15 dtk di atas)
+        if (renderDelayMs > 0) {
+            store.addLog(job.id, `Final render delay ${renderDelayMs}ms...`);
+            await page.waitForTimeout(renderDelayMs);
         }
+        throwIfCancelled(job);
 
         // Scroll back to top, repaint
         await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
@@ -469,13 +542,18 @@ async function handleScreenshot(job) {
         await page.screenshot({ path: outputPath, fullPage: Boolean(fullPage), animations: 'disabled' });
         await assertValidImageFile(outputPath, 'playwright screenshot');
     } catch (err) {
+        const cur = store.get(job.id);
+        if (cur && (cur.status === 'cancelled' || cur.status === 'failed')) throw err;
         store.addLog(job.id, `Playwright failed: ${err.message}`);
         if (!shouldUseExternalBrowserFallback(err)) throw err;
-        await externalScreenshot(job, outputPath, safeUrl, width, height, cacheBust);
+        await externalScreenshot(job, outputPath, safeUrl, viewportWidth, viewportHeight, cacheBust);
         return { fileName, fileUrl: fileUrl(fileName), sizeMb: fileSizeMb(outputPath), engine: 'external', cacheBust, imageCacheTtlMs: ttlMs };
     } finally {
+        store.unregisterBrowser(job.id);
         try { if (context) await context.close(); } catch {}
-        try { if (browser) await browser.close(); } catch {}
+        // Browser pool milik bersama — hanya ditutup bila job ini yang
+        // me-launch-nya sendiri (pool dimatikan / ctx lama).
+        try { if (browserOwned && browser) await browser.close(); } catch {}
         purgeExpiredImageCache(ttlMs, true);
     }
 

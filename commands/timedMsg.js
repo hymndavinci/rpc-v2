@@ -1,33 +1,69 @@
 const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
-const CONFIG_PATH = path.join(__dirname, '../data/timed_msg.json');
+const DATA_DIR = path.join(__dirname, '../data');
+const LEGACY_CONFIG_PATH = path.join(DATA_DIR, 'timed_msg.json');
 
 let activeJobs = new Map();
 
-function loadData() {
-    if (!fs.existsSync(CONFIG_PATH)) {
-        const dir = path.dirname(CONFIG_PATH);
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+function normalizeAccountIndex(accountIndex) {
+    const parsed = Number.parseInt(accountIndex, 10);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
 
-        atomicWriteJson(CONFIG_PATH, [], 4);
-        return [];
-    }
+// Timed Msg PER-AKUN: tiap akun punya data/timed_msg_<n>.json (pola status_N/rpc_N).
+// Job dijalankan per-client, jadi list global bikin pesan terkirim oleh SEMUA
+// akun sekaligus. Legacy data/timed_msg.json hanya jadi seed akun 1 (main)
+// sampai akun tersebut menyimpan file per-akunnya sendiri.
+function getConfigPath(accountIndex) {
+    const normalized = normalizeAccountIndex(accountIndex);
+    if (!normalized) return LEGACY_CONFIG_PATH;
+    return path.join(DATA_DIR, `timed_msg_${normalized}.json`);
+}
+
+function readListFile(configPath) {
+    if (!fs.existsSync(configPath)) return null;
     try {
-        return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+        const data = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        return Array.isArray(data) ? data : [];
     } catch (e) {
         return [];
     }
 }
 
-function saveData(data) {
-    atomicWriteJson(CONFIG_PATH, data, 4);
+// Cache in-memory + debounce flush via jsonStore (#21), satu store per file
+// akun (registry getStore berbagi cache untuk path yang sama).
+function getListStore(accountIndex) {
+    return getStore(getConfigPath(accountIndex), { defaultValue: () => [], indent: 4 });
+}
+
+function loadData(accountIndex) {
+    const configPath = getConfigPath(accountIndex);
+    // File per-akun ada (termasuk yang korup → []): pakai store, jangan seed.
+    // hasFile() — bukan fs.existsSync — supaya loadData() sesaat setelah
+    // saveData() (flush debounce belum menulis) tetap membaca cache store.
+    if (getListStore(accountIndex).hasFile()) return getListStore(accountIndex).get();
+
+    // Seed legacy: hanya untuk akun 1 supaya job lama tidak jalan di semua akun.
+    const normalized = normalizeAccountIndex(accountIndex);
+    if (configPath !== LEGACY_CONFIG_PATH && normalized === 1) {
+        const legacy = readListFile(LEGACY_CONFIG_PATH);
+        if (legacy !== null) return legacy;
+    }
+
+    return [];
+}
+
+function saveData(data, accountIndex) {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    getListStore(accountIndex).set(data);
 }
 
 async function executeMessage(client, item) {
     const jobId = item.id;
+    const idx = normalizeAccountIndex(client?.accountIndex ?? client?._accountIndex);
     try {
         console.log(`[Timed Msg] Executing ${jobId} for ${item.channelId}...`);
 
@@ -47,11 +83,10 @@ async function executeMessage(client, item) {
         } else {
             console.warn(`[Timed Msg] FAILED: Target ${item.channelId} not found.`);
         }
-
-        removeTimedMsg(jobId);
-
     } catch (e) {
         console.error(`[Timed Msg] Error executing ${jobId}:`, e.message);
+    } finally {
+        removeTimedMsg(jobId, idx);
     }
 }
 
@@ -59,7 +94,9 @@ async function initialize(client) {
     console.log("[Timed Msg] Initializing...");
     if (client._timedMsgInitialized) return;
     client._timedMsgInitialized = true;
-    const saved = loadData();
+
+    const idx = normalizeAccountIndex(client.accountIndex ?? client._accountIndex);
+    const saved = loadData(idx);
     const now = Date.now();
     let count = 0;
 
@@ -68,9 +105,11 @@ async function initialize(client) {
         const targetTime = new Date(item.timestamp).getTime();
 
         if (targetTime <= now) {
-
             console.log(`[Timed Msg] Found missed message ${item.id}. Sending immediately...`);
-            executeMessage(client, item);
+            executeMessage(client, item).catch(err => {
+                console.error(`[Timed Msg] Missed message ${item.id} error:`, err.message);
+                removeTimedMsg(item.id, idx);
+            });
         } else {
 
             scheduleMessage(client, item);
@@ -89,7 +128,9 @@ function scheduleMessage(client, item) {
     }
 
     const date = new Date(item.timestamp);
+    if (Number.isNaN(date.getTime())) return;
 
+    const targetYear = date.getFullYear();
     const seconds = date.getSeconds();
     const minutes = date.getMinutes();
     const hours = date.getHours();
@@ -98,15 +139,23 @@ function scheduleMessage(client, item) {
     const cronPattern = `${seconds} ${minutes} ${hours} ${day} ${month} *`;
 
     try {
-        const task = cron.schedule(cronPattern, () => executeMessage(client, item));
+        const task = cron.schedule(cronPattern, () => {
+            if (new Date().getFullYear() !== targetYear) return;
+            executeMessage(client, item);
+        });
         activeJobs.set(jobId, task);
     } catch (e) {
         console.error(`[Timed Msg] Failed to schedule ${jobId}:`, e.message);
     }
 }
 
-function addTimedMsg(client, channelId, message, timestamp, timezone) {
-    const list = loadData();
+function addTimedMsg(client, channelId, message, timestamp, timezone, accountIndex) {
+    // Index eksplisit dari route (cookie) lebih diutamakan agar add/remove
+    // selalu menyentuh file akun yang sama — mencegah job orphan di file legacy.
+    const idx = normalizeAccountIndex(
+        accountIndex ?? client?.accountIndex ?? client?._accountIndex
+    );
+    const list = loadData(idx);
     const id = Date.now().toString(36) + Math.random().toString(36).substr(2);
 
     const newItem = {
@@ -118,17 +167,38 @@ function addTimedMsg(client, channelId, message, timestamp, timezone) {
     };
 
     list.push(newItem);
-    saveData(list);
+    saveData(list, idx);
 
     // Schedule
     scheduleMessage(client, newItem);
     return newItem;
 }
 
-function removeTimedMsg(id) {
-    const list = loadData();
-    const newList = list.filter(x => x.id !== id);
-    saveData(newList);
+function removeTimedMsg(id, accountIndex) {
+    const idx = normalizeAccountIndex(accountIndex);
+
+    if (idx) {
+        const list = loadData(idx);
+        const newList = list.filter(x => x.id !== id);
+        if (newList.length !== list.length) saveData(newList, idx);
+    } else {
+        // Index tidak diketahui: cari & hapus dari semua file per-akun + legacy.
+        let candidates = [];
+        try {
+            candidates = fs.readdirSync(DATA_DIR)
+                .filter(name => /^timed_msg(_\d+)?\.json$/.test(name))
+                .map(name => path.join(DATA_DIR, name));
+        } catch (_) { }
+
+        for (const filePath of candidates) {
+            // Lewat store (bukan tulis disk langsung) agar cache tetap koheren.
+            const fileStore = getStore(filePath, { defaultValue: () => [], indent: 4 });
+            const list = fileStore.get();
+            if (!list || list.length === 0) continue;
+            const filtered = list.filter(x => x.id !== id);
+            if (filtered.length !== list.length) fileStore.set(filtered);
+        }
+    }
 
     if (activeJobs.has(id)) {
         activeJobs.get(id).stop();
@@ -136,8 +206,8 @@ function removeTimedMsg(id) {
     }
 }
 
-function getList() {
-    return loadData();
+function getList(accountIndex) {
+    return loadData(accountIndex);
 }
 
 module.exports = { initialize, addTimedMsg, removeTimedMsg, getList };

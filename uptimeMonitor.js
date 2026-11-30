@@ -6,50 +6,57 @@
 const fs = require('fs');
 const path = require('path');
 const { fetch } = require('undici');
-const { atomicWriteJson } = require('./utils/atomicJson');
+const { getStore } = require('./utils/jsonStore');
 
 const DATA_PATH = path.join(__dirname, 'data', 'uptime-monitors.json');
 const MAX_HISTORY = 30; // keep last 30 checks per monitor
 
 // ─── Persistence ─────────────────────────────────────────────────────────────
+// Cache in-memory + debounce flush via jsonStore (#21). Ping monitor yang
+// berjalan tiap interval tidak lagi membaca/menulis ulang file per cek.
 
 function ensureDataDir() {
     const dir = path.dirname(DATA_PATH);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
+const store = getStore(DATA_PATH, {
+    defaultValue: () => ({ monitors: [] }),
+    indent: 2,
+    normalize: (data) => {
+        if (!data || typeof data !== 'object') return { monitors: [] };
+        if (!Array.isArray(data.monitors)) data.monitors = [];
+        return data;
+    },
+});
+
 function loadData() {
     ensureDataDir();
-    if (!fs.existsSync(DATA_PATH)) return { monitors: [] };
-    try {
-        return JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
-    } catch {
-        return { monitors: [] };
-    }
+    return store.get();
 }
 
 function saveData(data) {
     ensureDataDir();
-    atomicWriteJson(DATA_PATH, data, 2);
+    store.set(data);
 }
 
 // ─── Check Logic ──────────────────────────────────────────────────────────────
 
 async function checkMonitor(monitor) {
     const start = Date.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    if (typeof timeout.unref === 'function') timeout.unref();
     try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-
         const res = await fetch(monitor.url, {
             method: 'GET',
             signal: controller.signal,
             headers: { 'User-Agent': 'Hymn+/1.0 UptimeMonitor' }
         });
-        clearTimeout(timeout);
 
         const ms = Date.now() - start;
         const ok = res.status >= 200 && res.status < 400;
+        await res.body?.cancel?.().catch(() => {});
 
         return {
             ts: Date.now(),
@@ -65,6 +72,8 @@ async function checkMonitor(monitor) {
             code: 0,
             error: e.message?.slice(0, 80)
         };
+    } finally {
+        clearTimeout(timeout);
     }
 }
 
@@ -75,36 +84,54 @@ function getMonitors() {
 }
 
 function addMonitor(name, url, interval = 60) {
-    const data = loadData();
     const id = `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    data.monitors.push({
+    const monitor = {
         id,
         name: String(name).slice(0, 60),
         url: String(url).slice(0, 300),
         interval: Math.max(30, Math.min(3600, parseInt(interval) || 60)),
         history: [],
         createdAt: Date.now()
+    };
+    ensureDataDir();
+    store.update((data) => {
+        data.monitors.push(monitor);
     });
-    saveData(data);
+    if (schedulerRunning) {
+        scheduleMonitor(monitor);
+    }
     return id;
 }
 
 function removeMonitor(id) {
-    const data = loadData();
-    data.monitors = data.monitors.filter(m => m.id !== id);
-    saveData(data);
+    const t = timers.get(id);
+    if (t) {
+        clearInterval(t);
+        timers.delete(id);
+    }
+    ensureDataDir();
+    store.update((data) => {
+        data.monitors = data.monitors.filter(m => m.id !== id);
+    });
 }
 
 async function pingMonitor(id) {
     const data = loadData();
-    const monitor = data.monitors.find(m => m.id === id);
-    if (!monitor) throw new Error('Monitor not found');
+    const existing = data.monitors.find(m => m.id === id);
+    if (!existing) throw new Error('Monitor not found');
 
-    const result = await checkMonitor(monitor);
-    monitor.history.unshift(result);
-    if (monitor.history.length > MAX_HISTORY) monitor.history = monitor.history.slice(0, MAX_HISTORY);
-    monitor.lastCheck = result;
-    saveData(data);
+    const target = { id: existing.id, url: existing.url };
+    const result = await checkMonitor(target);
+
+    ensureDataDir();
+    store.update((d) => {
+        const m = d.monitors.find(x => x.id === id);
+        if (!m) return;
+        if (!Array.isArray(m.history)) m.history = [];
+        m.history.unshift(result);
+        if (m.history.length > MAX_HISTORY) m.history = m.history.slice(0, MAX_HISTORY);
+        m.lastCheck = result;
+    });
     return result;
 }
 
@@ -118,7 +145,7 @@ function getStats(monitor) {
         uptime: Math.round((up / monitor.history.length) * 1000) / 10, // one decimal
         avgMs,
         lastStatus: monitor.history[0]?.status || 'unknown',
-        lastMs: monitor.history[0]?.ms || null,
+        lastMs: monitor.history[0]?.ms ?? null,
         lastCode: monitor.history[0]?.code || null,
         lastTs: monitor.history[0]?.ts || null
     };
@@ -128,6 +155,19 @@ function getStats(monitor) {
 
 let schedulerRunning = false;
 const timers = new Map();
+
+function scheduleMonitor(monitor) {
+    if (!monitor || timers.has(monitor.id)) return;
+    // Initial check
+    pingMonitor(monitor.id).catch(() => {});
+
+    const safeInterval = Math.max(30, Math.min(3600, parseInt(monitor.interval, 10) || 60));
+    const t = setInterval(() => {
+        pingMonitor(monitor.id).catch(() => {});
+    }, safeInterval * 1000);
+    if (typeof t.unref === 'function') t.unref();
+    timers.set(monitor.id, t);
+}
 
 function startScheduler() {
     if (schedulerRunning) return;
@@ -144,21 +184,14 @@ function startScheduler() {
 
         // Schedule new / existing
         for (const monitor of data.monitors) {
-            if (!timers.has(monitor.id)) {
-                // Initial check
-                pingMonitor(monitor.id).catch(() => {});
-
-                const t = setInterval(() => {
-                    pingMonitor(monitor.id).catch(() => {});
-                }, monitor.interval * 1000);
-                timers.set(monitor.id, t);
-            }
+            scheduleMonitor(monitor);
         }
     }
 
     scheduleAll();
     // Re-sync every 5 min to pick up added/removed monitors
-    setInterval(scheduleAll, 5 * 60 * 1000);
+    const syncTimer = setInterval(scheduleAll, 5 * 60 * 1000);
+    if (typeof syncTimer.unref === 'function') syncTimer.unref();
 }
 
 module.exports = { getMonitors, addMonitor, removeMonitor, pingMonitor, getStats, startScheduler };

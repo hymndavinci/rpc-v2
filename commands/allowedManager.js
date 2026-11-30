@@ -1,43 +1,29 @@
-const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 const ALLOWED_PATH = path.join(__dirname, '../data/allowed.json');
 
-// In-memory cache — baca disk sekali aja, update cache kalau ada perubahan
-let _cache = null;
+// Cache in-memory + debounce flush via jsonStore (#13 + #21).
+// isAllowed() sudah memakai cache sebelumnya; migrasi ini menyatukan pola
+// cache + antrean tulis dengan manager lain. get() mengembalikan clone,
+// jadi pemanggil yang memutasi hasil loadData() lalu saveData() tetap aman.
+const store = getStore(ALLOWED_PATH, {
+    defaultValue: () => ({ allowedUsers: [] }),
+    indent: 4,
+    normalize: (data) => {
+        if (!data || typeof data !== 'object') return { allowedUsers: [] };
+        if (!Array.isArray(data.allowedUsers)) data.allowedUsers = [];
+        return data;
+    },
+    onError: (e) => console.error('[Allowed Manager] Error loading data:', e),
+});
 
 function loadData() {
-    if (_cache) return _cache;
-    try {
-        if (!fs.existsSync(ALLOWED_PATH)) {
-            const dir = path.dirname(ALLOWED_PATH);
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            const defaultData = { allowedUsers: [] };
-            atomicWriteJson(ALLOWED_PATH, defaultData, 4);
-            _cache = defaultData;
-            return _cache;
-        }
-        const data = JSON.parse(fs.readFileSync(ALLOWED_PATH, 'utf8'));
-        if (!data.allowedUsers) data.allowedUsers = [];
-        _cache = data;
-        return _cache;
-    } catch (e) {
-        console.error('[Allowed Manager] Error loading data:', e);
-        _cache = { allowedUsers: [] };
-        return _cache;
-    }
+    return store.get();
 }
 
 function saveData(data) {
-    try {
-        const dir = path.dirname(ALLOWED_PATH);
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        atomicWriteJson(ALLOWED_PATH, data, 4);
-        _cache = data; // update cache setelah save
-    } catch (e) {
-        console.error('[Allowed Manager] Error saving data:', e);
-    }
+    store.set(data);
 }
 
 function addAllowedUser(userId) {

@@ -1,20 +1,21 @@
 const fs = require('fs');
 const path = require('path');
 const { fetch } = require('undici');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 const qrPath = path.join(__dirname, '..', 'data', 'qr.json');
 
 const activeSetup = new Map();
 
+// Cache in-memory + debounce flush via jsonStore (#21).
+const store = getStore(qrPath, { defaultValue: () => ({}), indent: 2 });
+
 function loadData() {
-    if (!fs.existsSync(qrPath)) return {};
-    try { return JSON.parse(fs.readFileSync(qrPath, 'utf8')); }
-    catch (e) { return {}; }
+    return store.get();
 }
 
 function saveData(data) {
-    atomicWriteJson(qrPath, data, 2);
+    store.set(data);
 }
 
 async function deleteSoon(msg) {

@@ -11,6 +11,14 @@ module.exports = function registerSystemRoutes(app, options = {}) {
     let lastCpuTime = Date.now();
     let uptimeStarted = false;
 
+    // Cache /api/sysinfo (#8): handler ini me-walk 4 direktori secara rekursif
+    // + `df` per panggilan (s.d. ~3 dtk) dan dipoll frontend tiap 5 dtk.
+    // Data berubah lambat — cache 20 dtk. processCpuPercent() tetap akurat:
+    // ia mengukur delta sejak perhitungan terakhir (tiap cache miss).
+    const SYSINFO_CACHE_TTL_MS = 20_000;
+    let sysinfoCache = null;
+    let sysinfoCacheAt = 0;
+
     function processCpuPercent() {
         const now = Date.now();
         const curCpu = process.cpuUsage();
@@ -24,12 +32,16 @@ module.exports = function registerSystemRoutes(app, options = {}) {
 
     app.get('/api/sysinfo', (req, res) => {
         try {
+            if (sysinfoCache && Date.now() - sysinfoCacheAt < SYSINFO_CACHE_TTL_MS) {
+                return res.json(sysinfoCache);
+            }
+
             const mem = process.memoryUsage();
             const totalRam = os.totalmem();
             const freeRam = os.freemem();
             const usedRam = totalRam - freeRam;
 
-            res.json({
+            sysinfoCache = {
                 cpu: {
                     brand: os.cpus()[0]?.model || 'Unknown',
                     cores: os.cpus().length,
@@ -58,7 +70,9 @@ module.exports = function registerSystemRoutes(app, options = {}) {
                     distro: os.type(),
                     uptime: Math.floor(process.uptime()),
                 },
-            });
+            };
+            sysinfoCacheAt = Date.now();
+            res.json(sysinfoCache);
         } catch (error) {
             res.status(500).json({ success: false, error: error.message });
         }
@@ -87,8 +101,12 @@ module.exports = function registerSystemRoutes(app, options = {}) {
         const { name, url, interval } = req.body;
         if (!name || !url) return res.status(400).json({ success: false, error: 'name and url required' });
 
-        try { new URL(url); }
+        let parsed;
+        try { parsed = new URL(url); }
         catch (_) { return res.status(400).json({ success: false, error: 'Invalid URL' }); }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return res.status(400).json({ success: false, error: 'URL must use http or https protocol' });
+        }
 
         const id = uptimeMonitor.addMonitor(name, url, interval);
         res.json({ success: true, id });

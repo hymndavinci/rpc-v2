@@ -2,6 +2,7 @@ module.exports = {
     name: 'seek',
     description: '`120`, `1:20`, `+10`, `-10`',
     async execute(message, args, client) {
+        if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
         if (!client.queueManager) return;
         const guildId = message.guild.id;
         const queue = client.queueManager.get(guildId);
@@ -14,7 +15,10 @@ module.exports = {
             return message.reply('specify the time to seek to (e.g. `120`, `1:20`, `+10`, `-10`)');
         }
 
-        let newPosition = queue.position;
+        let newPosition = queue.position || 0;
+        if (!queue.paused && queue.lastUpdate) {
+            newPosition += Date.now() - queue.lastUpdate;
+        }
         const input = args[0];
 
         if (input.startsWith('+')) {
@@ -50,10 +54,10 @@ module.exports = {
             await client.lavalink.updatePlayerProperties(guildId, { position: newPosition });
             queue.position = newPosition;
             queue.lastUpdate = Date.now();
-            message.reply(`Seeked to \`${formatTime(newPosition)}\`.`);
+            await message.reply(`Seeked to \`${formatTime(newPosition)}\`.`).catch(() => {});
         } catch (error) {
             console.error('Error seeking:', error);
-            message.reply('An error occurred while seeking.');
+            await message.reply('An error occurred while seeking.').catch(() => {});
         }
 
         function formatTime(ms) {

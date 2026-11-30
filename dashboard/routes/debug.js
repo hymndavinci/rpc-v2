@@ -44,15 +44,20 @@ module.exports = function registerDebugRoutes(app, options = {}) {
                 heapTotal: mem.heapTotal,
                 external: mem.external,
             },
-            clients: (options.clients || []).map((client, index) => ({
-                index: index + 1,
-                ready: Boolean(client?.user),
-                user: client?.user?.username || null,
-                id: client?.user?.id || null,
-                guilds: client?.guilds?.cache?.size || 0,
-                ping: client?.ws?.ping ?? null,
-                status: client?.presence?.status || null,
-            })),
+            clients: (options.clients || [])
+                .map((client, index) => {
+                    if (!client) return null;
+                    return {
+                        index: index + 1,
+                        ready: Boolean(client.user),
+                        user: client.user?.username || null,
+                        id: client.user?.id || null,
+                        guilds: client.guilds?.cache?.size || 0,
+                        ping: client.ws?.ping ?? null,
+                        status: client.presence?.status || null,
+                    };
+                })
+                .filter(Boolean),
         });
     });
 };

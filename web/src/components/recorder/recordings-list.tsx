@@ -1,0 +1,234 @@
+import { useMemo, useState } from 'react'
+import { Table } from '@heroui/react'
+import {
+  DownloadIcon,
+  HardDriveIcon,
+  HeadphonesIcon,
+  RadioIcon,
+  SearchIcon,
+  XIcon,
+} from 'lucide-react'
+
+import { downloadRecordingUrl, type RecordingMeta } from '@/api/recorder'
+import { ConfirmDeleteButton } from '@/components/commands/confirm-delete-button'
+import { ListStates } from '@/components/commands/list-states'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { formatBytes, formatDateTime, formatDuration } from '@/lib/format'
+
+interface RecordingsListProps {
+  recordings: RecordingMeta[]
+  /** A recording can only be broadcast while connected to a voice channel. */
+  canPlay: boolean
+  actionPending: boolean
+  onPlay: (filename: string) => void
+  onDelete: (filename: string) => void
+}
+
+/** Saved captures from the recorder status response, newest first. */
+export function RecordingsList({
+  recordings,
+  canPlay,
+  actionPending,
+  onPlay,
+  onDelete,
+}: RecordingsListProps) {
+  const [search, setSearch] = useState('')
+  const [previewFilename, setPreviewFilename] = useState<string | null>(null)
+
+  const sorted = useMemo(
+    () => [...recordings].sort((a, b) => b.number - a.number),
+    [recordings],
+  )
+
+  const totalBytes = useMemo(
+    () => recordings.reduce((sum, item) => sum + (Number.isFinite(item.fileSize) ? item.fileSize : 0), 0),
+    [recordings],
+  )
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (query === '') return sorted
+    return sorted.filter((rec) => {
+      const numStr = `#${rec.number}`
+      return (
+        rec.filename.toLowerCase().includes(query) ||
+        rec.channel.toLowerCase().includes(query) ||
+        rec.guild.toLowerCase().includes(query) ||
+        numStr.includes(query)
+      )
+    })
+  }, [sorted, search])
+
+  return (
+    <ListStates
+      isLoading={false}
+      isEmpty={sorted.length === 0}
+      emptyTitle="No recordings yet"
+      emptyDescription="Start a recording above and finished captures will be listed here."
+    >
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 sm:max-w-xs">
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search captures, channel, server…"
+              aria-label="Search saved recordings"
+              className="h-8 pr-7 pl-8 text-xs"
+            />
+            {search !== '' && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear recording search"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <XIcon aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <Badge variant="secondary" className="self-start font-mono text-xs sm:self-auto">
+            <HardDriveIcon aria-hidden="true" className="size-3" />
+            {sorted.length} {sorted.length === 1 ? 'capture' : 'captures'} ·{' '}
+            {formatBytes(totalBytes)}
+          </Badge>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">
+            <p>No recordings match &ldquo;{search.trim()}&rdquo;.</p>
+            <Button type="button" size="xs" variant="outline" onClick={() => setSearch('')}>
+              Clear search
+            </Button>
+          </div>
+        ) : (
+          <Table>
+            <Table.ScrollContainer>
+              <Table.Content aria-label="Saved recordings" selectionMode="none">
+                <Table.Header>
+                  <Table.Column isRowHeader>Recording</Table.Column>
+                  <Table.Column className="hidden sm:table-cell">Server</Table.Column>
+                  <Table.Column className="hidden md:table-cell">Recorded</Table.Column>
+                  <Table.Column className="text-end">Duration</Table.Column>
+                  <Table.Column className="text-end">Size</Table.Column>
+                  <Table.Column className="w-36">
+                    <span className="sr-only">Actions</span>
+                  </Table.Column>
+                </Table.Header>
+                <Table.Body>
+                  {filtered.map((recording) => {
+                    const isPreviewing = previewFilename === recording.filename
+                    return (
+                      <Table.Row key={recording.filename} id={recording.filename}>
+                        <Table.Cell className={isPreviewing ? 'min-w-60' : 'max-w-52'}>
+                          <span className="block max-w-52 truncate font-medium">
+                            #{recording.number} · #{recording.channel}
+                          </span>
+                          <span className="block max-w-52 truncate text-xs text-muted-foreground md:hidden">
+                            {recording.guild} · {formatDateTime(recording.startedAt)}
+                          </span>
+                          <span className="block max-w-52 truncate font-mono text-xs text-muted-foreground">
+                            {recording.filename}
+                          </span>
+                          {isPreviewing && (
+                            <div className="mt-2">
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={`${downloadRecordingUrl(recording.filename)}&inline=1`}
+                                className="h-8 w-full min-w-56 max-w-sm"
+                                aria-label={`Preview recording #${recording.number}`}
+                              />
+                            </div>
+                          )}
+                        </Table.Cell>
+                        <Table.Cell className="hidden max-w-40 truncate text-muted-foreground sm:table-cell">
+                          {recording.guild}
+                        </Table.Cell>
+                        <Table.Cell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
+                          {formatDateTime(recording.startedAt)}
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
+                          {formatDuration(recording.duration)}
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
+                          {formatBytes(recording.fileSize)}
+                        </Table.Cell>
+                        <Table.Cell>
+                          <span className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant={isPreviewing ? 'secondary' : 'ghost'}
+                              size="icon-sm"
+                              aria-pressed={isPreviewing}
+                              aria-label={
+                                isPreviewing
+                                  ? `Close preview for recording #${recording.number}`
+                                  : `Preview recording #${recording.number} in browser`
+                              }
+                              title={isPreviewing ? 'Close preview' : 'Preview in browser'}
+                              onClick={() =>
+                                setPreviewFilename((current) =>
+                                  current === recording.filename ? null : recording.filename,
+                                )
+                              }
+                            >
+                              {isPreviewing ? (
+                                <XIcon aria-hidden="true" />
+                              ) : (
+                                <HeadphonesIcon aria-hidden="true" />
+                              )}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Broadcast recording #${recording.number} to VC`}
+                              title="Broadcast to VC"
+                              disabled={!canPlay || actionPending}
+                              onClick={() => onPlay(recording.filename)}
+                            >
+                              <RadioIcon aria-hidden="true" />
+                            </Button>
+                            <Button variant="ghost" size="icon-sm" asChild>
+                              <a
+                                href={downloadRecordingUrl(recording.filename)}
+                                download={recording.filename}
+                                aria-label={`Download recording #${recording.number}`}
+                                title="Download recording"
+                              >
+                                <DownloadIcon aria-hidden="true" />
+                              </a>
+                            </Button>
+                            <ConfirmDeleteButton
+                              itemLabel={`recording #${recording.number}`}
+                              description="The audio file will be deleted permanently."
+                              pending={actionPending}
+                              onConfirm={() => {
+                                if (previewFilename === recording.filename) {
+                                  setPreviewFilename(null)
+                                }
+                                onDelete(recording.filename)
+                              }}
+                            />
+                          </span>
+                        </Table.Cell>
+                      </Table.Row>
+                    )
+                  })}
+                </Table.Body>
+              </Table.Content>
+            </Table.ScrollContainer>
+          </Table>
+        )}
+      </div>
+    </ListStates>
+  )
+}

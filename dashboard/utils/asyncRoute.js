@@ -5,9 +5,15 @@ function asyncRoute(fn) {
 }
 
 function sendError(res, error, status = 500) {
-    res.status(error.statusCode || error.status || status).json({
+    const code = error.statusCode || error.status || status;
+    // Pesan error generik ke klien (#22c): detail hanya ke log server.
+    // Error 4xx (validasi klien) tetap memakai pesannya.
+    if (code >= 500) {
+        console.error('[dashboard:asyncRoute]', error.stack || error.message || error);
+    }
+    res.status(code).json({
         success: false,
-        error: error.message || String(error),
+        error: code >= 500 ? 'Internal server error' : (error.message || String(error)),
     });
 }
 

@@ -1,0 +1,249 @@
+// Dipindah verbatim dari dashboard/commands.routes.js (#26b).
+// Satu require rec di atas menggantikan 8x require di dalam handler.
+// rec.js sudah ter-load sejak startup oleh loader command index.js,
+// jadi require ini hanya mengambil dari cache — tanpa perubahan perilaku.
+const fs = require('fs');
+const path = require('path');
+const recManager = require('../../commands/rec');
+
+module.exports = (app, ctx = {}) => {
+    function ensureClientReady(req, res) {
+        if (!req.client?.user) {
+            res.status(503).json({ success: false, error: 'Client not ready' });
+            return false;
+        }
+        return true;
+    }
+
+    // --- RECORDER Routes ---
+    app.get('/api/recorder/status', (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        const userId = req.client.user.id;
+        let recordingStatus = false;
+        let recordingTime = 0;
+        let activeGuildId = null;
+        let channelId = null;
+        let guildName = '';
+        let channelName = '';
+        let guildIcon = '';
+    
+        for (const [key, session] of recManager.activeSessions.entries()) {
+            if (session?.clientId && session.clientId !== userId) continue;
+            const keyStr = String(key);
+            if (keyStr.includes(':') && !keyStr.startsWith(`${userId}:`)) continue;
+            const gid = session?.guildId || (keyStr.includes(':') ? keyStr.split(':').slice(1).join(':') : keyStr);
+            if (!session?.clientId && !keyStr.includes(':') && !req.client.guilds.cache.has(gid)) continue;
+            activeGuildId = gid;
+            channelId = session.channelId;
+            guildName = session.guildName;
+            channelName = session.channelName;
+            const g = req.client.guilds.cache.get(gid);
+            guildIcon = g ? g.iconURL({ dynamic: true }) : '';
+            recordingStatus = true;
+            recordingTime = Date.now() - session.recordingStartTime;
+            break;
+        }
+    
+        if (!activeGuildId) {
+            // Check if connected to any VC
+            for (const [gId, guild] of req.client.guilds.cache.entries()) {
+                const member = guild.members.cache.get(userId);
+                if (member && member.voice && member.voice.channelId) {
+                    activeGuildId = gId;
+                    channelId = member.voice.channelId;
+                    guildName = guild.name;
+                    channelName = member.voice.channel?.name || '';
+                    guildIcon = guild.iconURL({ dynamic: true }) || '';
+                    break;
+                }
+            }
+        }
+    
+        res.json({
+            isConnectedToVoice: !!activeGuildId,
+            isPlayingRecording: Boolean(
+                activeGuildId && (
+                    recManager.playbackPlayers.has(`${userId}:${activeGuildId}`) ||
+                    recManager.playbackPlayers.has(activeGuildId)
+                )
+            ),
+            isRecording: recordingStatus,
+            activeGuildId,
+            channelId,
+            guildName,
+            channelName,
+            guildIcon,
+            recordingTime,
+            recordings: recManager.loadMeta()
+        });
+    });
+    
+    app.post('/api/recorder/join', async (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            await recManager.joinTargetVC(req.client, req.body.guildId, req.body.channelId);
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+    
+    app.post('/api/recorder/leave', async (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        const guildId = req.body.guildId != null ? String(req.body.guildId) : '';
+        if (guildId) {
+            if (typeof recManager.getSession === 'function' && recManager.getSession(req.client, guildId)) {
+                try {
+                    await recManager.stopRecordingDirect(req.client, guildId);
+                } catch (_) {}
+            }
+            if (typeof recManager.stopPlaybackDirect === 'function') {
+                try {
+                    recManager.stopPlaybackDirect(req.client, guildId);
+                } catch (_) {}
+            }
+        }
+        const { getVoiceConnection } = require('@discordjs/voice');
+        const conn = guildId ? getVoiceConnection(guildId, req.client.user.id) : null;
+        if (conn) {
+            try { conn.destroy(); } catch (e) { }
+        } else if (guildId) {
+            const payload = {
+                op: 4,
+                d: { guild_id: guildId, channel_id: null, self_mute: false, self_deaf: false },
+            };
+            const guild = req.client.guilds?.cache?.get(guildId);
+            if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
+                const sid = guild && guild.shardId != null ? guild.shardId : 0;
+                let shard = req.client.ws.shards.get(sid);
+                if (!shard) shard = req.client.ws.shards.first();
+                if (shard) shard.send(payload);
+            } else if (typeof req.client.ws?.broadcast === 'function') {
+                req.client.ws.broadcast(payload);
+            } else if (typeof req.client.ws?.send === 'function') {
+                req.client.ws.send(payload);
+            }
+        }
+        res.json({ success: true });
+    });
+    
+    app.post('/api/recorder/start', async (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            await recManager.startRecordingDirect(req.client, req.body.guildId, req.body.channelId, "Dashboard");
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+    
+    app.post('/api/recorder/stop', async (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            await recManager.stopRecordingDirect(req.client, req.body.guildId);
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+    
+    app.post('/api/recorder/play', async (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            await recManager.playRecordingDirect(req.client, req.body.guildId, req.body.filename);
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+    
+    app.post('/api/recorder/stopplay', (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            recManager.stopPlaybackDirect(req.client, req.body.guildId);
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+    
+    app.post('/api/recorder/delete', (req, res) => {
+        try {
+            recManager.deleteRecordingDirect(req.body.filename);
+            res.json({ success: true });
+        } catch (e) {
+            const status = /invalid/i.test(e.message) ? 400 : 500;
+            res.status(status).json({ error: e.message });
+        }
+    });
+    
+    // #31c: download/stream file rekaman.
+    // KONTRAK DENGAN FRONTEND (jangan diubah): GET /api/recorder/download
+    // ?filename=<name> — terautentikasi (route ini di belakang auth guard
+    // dashboard), filename disanitasi dengan aturan yang sama seperti #3,
+    // stream file dari RECORDINGS_DIR dengan Content-Disposition attachment.
+    app.get('/api/recorder/download', (req, res) => {
+        const filename = req.query.filename;
+    
+        let filePath;
+        try {
+            if (typeof recManager.resolveRecordingPath === 'function') {
+                // Satu sumber kebenaran dengan play/delete (#3): basename
+                // polos .mp3 saja, tolak `..`, `/`, `\`, NUL, dan pastikan hasil
+                // akhir tetap di dalam RECORDINGS_DIR.
+                filePath = recManager.resolveRecordingPath(filename);
+            } else {
+                // Fallback bila helper #3 tidak tersedia: aturan yang sama.
+                if (typeof filename !== 'string' || !filename ||
+                    filename.includes('..') || filename.includes('/') ||
+                    filename.includes('\\') || filename.includes('\0') ||
+                    filename !== path.basename(filename) ||
+                    !/\.mp3$/i.test(filename)) {
+                    return res.status(400).json({ success: false, error: 'Invalid filename' });
+                }
+                const recordingsDir = path.join(__dirname, '..', 'public', 'recordings');
+                filePath = path.join(recordingsDir, filename);
+                const rel = path.relative(recordingsDir, filePath);
+                if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+                    return res.status(400).json({ success: false, error: 'Invalid filename' });
+                }
+            }
+        } catch (e) {
+            return res.status(400).json({ success: false, error: 'Invalid filename' });
+        }
+    
+        let stat;
+        try {
+            stat = fs.lstatSync(filePath);
+        } catch {
+            return res.status(404).json({ success: false, error: 'Recording not found' });
+        }
+        if (!stat.isFile()) {
+            return res.status(400).json({ success: false, error: 'Invalid filename' });
+        }
+
+        if (req.query.inline === '1' || req.query.inline === 'true') {
+            return res.sendFile(
+                filePath,
+                {
+                    headers: {
+                        'Content-Type': 'audio/mpeg',
+                        'Content-Disposition': 'inline',
+                    },
+                },
+                (err) => {
+                    if (err && !res.headersSent) {
+                        res.status(500).json({ success: false, error: err.message });
+                    }
+                }
+            );
+        }
+
+        // res.download men-stream file + header Content-Disposition: attachment.
+        res.download(filePath, filename, (err) => {
+            if (err && !res.headersSent) {
+                res.status(500).json({ success: false, error: err.message });
+            }
+        });
+    });
+};

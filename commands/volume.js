@@ -13,7 +13,7 @@ module.exports = {
         }
 
         if (!args[0]) {
-            return message.channel.send(`Current Volume: **${queue.volume || 100}%**`);
+            return message.channel.send(`Current Volume: **${queue.volume ?? 100}%**`);
         }
 
         const vol = parseInt(args[0]);

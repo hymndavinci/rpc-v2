@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { RichPresence } = require('discord.js-selfbot-v13');
 const statusManager = require('./statusManager');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 let workerClient = null;
 try { workerClient = require('../utils/workerClient'); } catch (_) { workerClient = null; }
@@ -52,6 +52,47 @@ function getRpcFile(accountIndex) {
     return path.join(DATA_DIR, `rpc_${accountIndex || 1}.json`);
 }
 
+const PRESETS_FILE = path.join(DATA_DIR, 'rpc_presets.json');
+
+// Cache in-memory + debounce flush via jsonStore (#21). Preset dibaca di
+// tiap heartbeat game-spoofing (setPresence), jadi cache menghilangkan
+// baca+parse disk tiap 30 dtk.
+const presetsStore = getStore(PRESETS_FILE, {
+    defaultValue: () => ({}),
+    indent: 2,
+    onError: (e) => console.error('[RPC] Failed to load presets:', e.message),
+});
+
+function loadPresets() {
+    return presetsStore.get();
+}
+
+function savePresets(presets) {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    presetsStore.set(presets);
+}
+
+function addPreset(key, preset) {
+    const presets = loadPresets();
+    presets[key] = {
+        name: preset.name || key,
+        applicationId: preset.applicationId || '',
+        image: preset.image || ''
+    };
+    savePresets(presets);
+    return presets[key];
+}
+
+function deletePreset(key) {
+    const presets = loadPresets();
+    if (presets[key]) {
+        delete presets[key];
+        savePresets(presets);
+        return true;
+    }
+    return false;
+}
+
 const defaultData = {
     enabled: false,
     type: 'PLAYING',
@@ -75,24 +116,29 @@ const defaultData = {
     selectedGame: 'none'
 };
 
+// Cache in-memory + debounce flush via jsonStore (#21), satu store per file
+// akun. Ini menutup race heartbeat RPC (baca tiap 30 dtk) vs POST /api/rpc
+// (tulis): keduanya kini lewat cache + antrean tulis yang sama dalam proses.
+function getRpcStore(accountIndex) {
+    return getStore(getRpcFile(accountIndex), {
+        defaultValue: () => ({ ...defaultData }),
+        indent: 2,
+        normalize: (data) => ({ ...defaultData, ...(data || {}) }),
+    });
+}
+
 function loadData(accountIndex) {
-    const RPC_FILE = getRpcFile(accountIndex);
-    if (!fs.existsSync(RPC_FILE)) return { ...defaultData };
-    try {
-        const loaded = JSON.parse(fs.readFileSync(RPC_FILE, 'utf8'));
-        return { ...defaultData, ...loaded };
-    } catch (e) { return { ...defaultData }; }
+    return getRpcStore(accountIndex).get();
 }
 
 function saveData(data, accountIndex) {
-    const RPC_FILE = getRpcFile(accountIndex);
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
     const startOffset = parseInt(data.startTimestamp);
     const endOffset = parseInt(data.endTimestamp);
 
     if (data.gameSpoofing) {
-        const oldData = fs.existsSync(RPC_FILE) ? JSON.parse(fs.readFileSync(RPC_FILE, 'utf8')) : {};
+        const oldData = loadData(accountIndex);
         if (!oldData.gameSpoofing || oldData.selectedGame !== data.selectedGame || !oldData.epochGameTimestamp) {
             data.epochGameTimestamp = Date.now();
         } else {
@@ -113,7 +159,7 @@ function saveData(data, accountIndex) {
         }
     }
 
-    atomicWriteJson(RPC_FILE, data, 2);
+    getRpcStore(accountIndex).set(data);
 
     // Clear cache supaya image baru di-resolve ulang (per-account cache)
     clearImageCache(accountIndex);
@@ -219,6 +265,18 @@ async function getWorkerContext() {
     return workerHealthCache;
 }
 
+function countConfiguredAccounts() {
+    const numbered = Object.keys(process.env)
+        .filter((k) => /^TOKEN_\d+$/.test(k) && String(process.env[k] || '').trim());
+    if (numbered.length > 0) return numbered.length;
+    if (process.env.TOKENS) {
+        const list = process.env.TOKENS.split(',').map((s) => s.trim()).filter(Boolean);
+        if (list.length > 0) return list.length;
+    }
+    if (String(process.env.TOKEN || '').trim()) return 1;
+    return 0;
+}
+
 async function buildTemplateContext(client, accountIndex) {
     const now = new Date();
     const pingNum = Math.max(0, Math.round(client?.ws?.ping || 0));
@@ -286,7 +344,7 @@ async function buildTemplateContext(client, accountIndex) {
         pid: String(process.pid),
         worker_status: worker.status,
         worker_ms: worker.ms,
-        accounts: String(process.env.TOKENS ? process.env.TOKENS.split(',').filter(Boolean).length : ''),
+        accounts: String(countConfiguredAccounts()),
         guilds: String(guilds),
         users: String(users),
         index: String(accountIndex || 1),
@@ -325,8 +383,9 @@ async function setPresence(client, data, accountIndex) {
             const renderedButton1Text = renderTemplate(data.button1Text || '', ctx, 32);
             const renderedButton2Text = renderTemplate(data.button2Text || '', ctx, 32);
 
+            const activityType = String(data.type || 'PLAYING').toUpperCase();
             const rpcActivity = {
-                type: data.type.toUpperCase(),
+                type: activityType,
                 application_id: appId,
                 name: renderedName || 'Hymn+',
                 details: renderedDetails || undefined,
@@ -336,7 +395,7 @@ async function setPresence(client, data, accountIndex) {
                 metadata: { button_urls: [] }
             };
 
-            if (data.type.toUpperCase() === 'STREAMING') {
+            if (activityType === 'STREAMING') {
                 rpcActivity.url = 'https://twitch.tv/discord';
             }
 
@@ -354,23 +413,26 @@ async function setPresence(client, data, accountIndex) {
 
             // --- SPOOFING LOGIC ---
             if (data.gameSpoofing) {
+                // Keep the same raw-activity flow used by the working base games.
+                // Do NOT replace the activity with a RichPresence instance.
                 delete rpcActivity.details;
                 delete rpcActivity.state;
                 rpcActivity.assets = {};
-                delete rpcActivity.buttons;
-                delete rpcActivity.metadata;
+                rpcActivity.buttons = [];
+                rpcActivity.metadata = { button_urls: [] };
 
                 rpcActivity.type = 'PLAYING';
                 rpcActivity.timestamps = { start: data.epochGameTimestamp || Date.now() };
 
-                if (data.selectedGame === 'minecraft') {
-                    rpcActivity.application_id = '1402418491272986635';
-                    rpcActivity.name = 'Minecraft';
-                    rpcActivity.assets.large_image = 'https://cdn.discordapp.com/app-icons/1402418491272986635/166fbad351ecdd02d11a3b464748f66b.png?size=240&keep_aspect_ratio=false';
-                } else if (data.selectedGame === 'genshin') {
-                    rpcActivity.application_id = '762434991303950386';
-                    rpcActivity.name = 'Genshin Impact';
-                    rpcActivity.assets.large_image = 'https://cdn.discordapp.com/app-icons/762434991303950386/eb0e25b739e4fa38c1671a3d1edcd1e0.png?size=240&keep_aspect_ratio=false';
+                const gamePresets = loadPresets();
+                const game = gamePresets[data.selectedGame];
+                if (game) {
+                    rpcActivity.application_id = game.applicationId;
+                    rpcActivity.name = game.name;
+
+                    if (game.image) {
+                        rpcActivity.assets.large_image = game.image;
+                    }
                 }
 
             } else if (data.spoofEnabled) {
@@ -408,17 +470,28 @@ async function setPresence(client, data, accountIndex) {
 
             if (Object.keys(rpcActivity.assets).length === 0) delete rpcActivity.assets;
 
-            // Buttons
+            // Buttons -- normalize the containers before using push().
+            // Some activity variants (including game spoofing) intentionally omit
+            // button metadata, so never assume these arrays already exist.
             const isValidUrl = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
-            if (renderedButton1Text && isValidUrl(data.button1Url)) {
-                rpcActivity.buttons.push(renderedButton1Text);
-                rpcActivity.metadata.button_urls.push(data.button1Url);
-            }
-            if (renderedButton2Text && isValidUrl(data.button2Url)) {
-                rpcActivity.buttons.push(renderedButton2Text);
-                rpcActivity.metadata.button_urls.push(data.button2Url);
-            }
-            if (rpcActivity.buttons && rpcActivity.buttons.length === 0) {
+            const hasButton1 = !data.gameSpoofing && renderedButton1Text && isValidUrl(data.button1Url);
+            const hasButton2 = !data.gameSpoofing && renderedButton2Text && isValidUrl(data.button2Url);
+            if (!data.gameSpoofing && (hasButton1 || hasButton2)) {
+                if (!Array.isArray(rpcActivity.buttons)) rpcActivity.buttons = [];
+                if (!rpcActivity.metadata || typeof rpcActivity.metadata !== 'object') rpcActivity.metadata = {};
+                if (!Array.isArray(rpcActivity.metadata.button_urls)) rpcActivity.metadata.button_urls = [];
+
+                if (hasButton1) {
+                    rpcActivity.buttons.push(renderedButton1Text);
+                    rpcActivity.metadata.button_urls.push(data.button1Url);
+                }
+                if (hasButton2) {
+                    rpcActivity.buttons.push(renderedButton2Text);
+                    rpcActivity.metadata.button_urls.push(data.button2Url);
+                }
+            } else {
+                // No valid buttons: keep the activity clean and avoid sending
+                // empty/undefined button metadata.
                 delete rpcActivity.buttons;
                 delete rpcActivity.metadata;
             }
@@ -461,7 +534,22 @@ module.exports = {
     setPresence,
     renderTemplate,
     buildTemplateContext,
+    loadPresets,
+    addPreset,
+    deletePreset,
     initialize: async (client, accountIndex) => {
+        if (client && typeof client.on === 'function') {
+            if (client._rpcShardResetHandler) {
+                client.off('shardResume', client._rpcShardResetHandler);
+                client.off('shardReady', client._rpcShardResetHandler);
+            }
+            client._rpcShardResetHandler = () => {
+                const fpKey = `${client.user?.id}:${accountIndex || 1}`;
+                lastPresenceFingerprints.delete(fpKey);
+            };
+            client.on('shardResume', client._rpcShardResetHandler);
+            client.on('shardReady', client._rpcShardResetHandler);
+        }
         const data = loadData(accountIndex);
         await setPresence(client, data, accountIndex);
     }

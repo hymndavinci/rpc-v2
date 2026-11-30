@@ -1,20 +1,26 @@
 const fs = require('fs');
 const path = require('path');
-const { joinVoiceChannel } = require('@discordjs/voice');
 const { atomicWriteJson } = require('../utils/atomicJson');
+const { manager: streamBadgeManager } = require('../streaming/manager');
 
 const favsFile = path.join(__dirname, '../data/playlists.json');
 
 function loadFavs() {
     if (!fs.existsSync(favsFile)) {
-        atomicWriteJson(favsFile, {}, 2);
+        atomicWriteJson(favsFile, { fav: [] }, 2);
+        return { fav: [] };
     }
-    const data = JSON.parse(fs.readFileSync(favsFile, 'utf8'));
-    if (!data.fav) {
-        data.fav = [];
-        saveFavs(data);
+    try {
+        const data = JSON.parse(fs.readFileSync(favsFile, 'utf8'));
+        if (!data || typeof data !== 'object') return { fav: [] };
+        if (!data.fav) {
+            data.fav = [];
+            saveFavs(data);
+        }
+        return data;
+    } catch (e) {
+        return { fav: [] };
     }
-    return data;
 }
 
 function saveFavs(data) {
@@ -33,7 +39,8 @@ module.exports = {
 
         try {
             switch (action) {
-                case 'add':
+                case 'add': {
+                    if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
                     const queue = client.queueManager.get(message.guild.id);
                     if (!queue || !queue.nowPlaying) {
                         return message.channel.send('No music is currently playing to add to favorites!');
@@ -55,6 +62,7 @@ module.exports = {
 
                     message.channel.send(`❤️ Added **${track.info.title}** to favorites!`);
                     break;
+                }
 
                 case 'list':
                     if (data.fav.length === 0) {
@@ -86,13 +94,14 @@ module.exports = {
                     const collector = message.channel.createMessageCollector({ filter, time: 30000, max: 1 });
 
                     collector.on('collect', m => {
+                        const currentData = loadFavs();
                         const index = parseInt(m.content) - 1;
-                        if (index < 0 || index >= data.fav.length) {
+                        if (index < 0 || index >= currentData.fav.length) {
                             return message.channel.send('Invalid number. Please enter a number from the list above.');
                         }
 
-                        const removed = data.fav.splice(index, 1);
-                        saveFavs(data);
+                        const removed = currentData.fav.splice(index, 1);
+                        saveFavs(currentData);
                         message.channel.send(`Removed **${removed[0].title}** from favorites.`);
                     });
 
@@ -105,6 +114,9 @@ module.exports = {
 
                 case 'load':
                 case 'play':
+                    if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
+                    if (!client.lavalink) return message.reply('Lavalink tidak aktif.');
+
                     if (data.fav.length === 0) {
                         return message.channel.send('Your favorite list is empty.');
                     }
@@ -115,22 +127,43 @@ module.exports = {
                     if (message.deletable) message.delete().catch(() => { });
 
                     try {
-                        joinVoiceChannel({
-                            channelId: vc.id,
-                            guildId: vc.guild.id,
-                            adapterCreator: vc.guild.voiceAdapterCreator,
-                            selfDeaf: false,
-                        });
+                        const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
+                        if (streamStatus && streamStatus.isRunning) {
+                            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+                        }
 
-                        await new Promise(resolve => setTimeout(resolve, 1000));
+                        let voiceState = client.lavalinkVoiceStates?.[message.guild.id];
+                        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
+                            const shard = (client.ws.shards && client.ws.shards.size > 0)
+                                ? client.ws.shards.get(message.guild.shardId || 0)
+                                : client.ws;
+
+                            shard.send({
+                                op: 4,
+                                d: {
+                                    guild_id: vc.guild.id,
+                                    channel_id: vc.id,
+                                    self_mute: false,
+                                    self_deaf: false
+                                }
+                            });
+
+                            let waited = 0;
+                            while (waited < 5000) {
+                                await new Promise(resolve => setTimeout(resolve, 200));
+                                waited += 200;
+                                const vs = client.lavalinkVoiceStates?.[message.guild.id];
+                                if (vs && vs.token && vs.sessionId && vs.endpoint) break;
+                            }
+                            voiceState = client.lavalinkVoiceStates?.[message.guild.id];
+                        }
 
                         let loadQueue = client.queueManager.get(message.guild.id);
                         if (!loadQueue) {
                             loadQueue = client.queueManager.create(message.guild.id);
                         }
 
-                        const voiceState = client.lavalinkVoiceStates[message.guild.id];
-                        if (!voiceState || !voiceState.token) {
+                        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
                             return message.channel.send('```Bot not connected to voice```');
                         }
 

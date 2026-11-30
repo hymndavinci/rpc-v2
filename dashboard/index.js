@@ -5,6 +5,12 @@ const crypto = require('crypto');
 const multer = require('multer');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
+const helmet = require('helmet');
+const compression = require('compression');
+const config = require('../utils/config');
+const { csrfProtection, issueCsrfToken, clearCsrfToken } = require('./middleware/csrf');
+
+const SPA_SHELL_PATH = path.join(__dirname, '..', 'web', 'dist', 'index.html');
 
 function isSecureRequest(req) {
     return Boolean(
@@ -22,6 +28,19 @@ function accountCookieOptions(req, maxAge = 24 * 60 * 60 * 1000) {
     return { httpOnly: false, sameSite: 'strict', secure: isSecureRequest(req), maxAge, path: '/' };
 }
 
+function sha256Buffer(value) {
+    return crypto.createHash('sha256').update(String(value ?? '')).digest();
+}
+
+function safeTimingSafeEqual(a, b) {
+    return crypto.timingSafeEqual(sha256Buffer(a), sha256Buffer(b));
+}
+
+function wantsJson(req) {
+    const accept = req.headers.accept || '';
+    return req.path.startsWith('/api') || req.path.startsWith('/worker-api/') || req.path === '/worker-api' || accept.includes('application/json');
+}
+
 function getAvailableAccounts(clients) {
     return clients
         .map((client, index) => {
@@ -33,12 +52,16 @@ function getAvailableAccounts(clients) {
                 username,
                 ready: Boolean(client.user),
                 isMain: index === 0,
+                avatarUrl: client.user?.displayAvatarURL?.({ dynamic: true, size: 64 }) || null,
+                status: client.user?.presence?.status || client.presence?.status || (client.user ? 'online' : 'offline'),
             };
         })
         .filter(Boolean);
 }
 
 function getFirstAvailableClientIndex(clients) {
+    const readyIndex = clients.findIndex((c) => Boolean(c && c.user));
+    if (readyIndex >= 0) return readyIndex;
     const index = clients.findIndex(Boolean);
     return index >= 0 ? index : 0;
 }
@@ -80,39 +103,168 @@ function createRpcUploader() {
 }
 
 function mountEmbeddedWorker(app) {
+    // SLIM_MODE: worker lokal tidak dipasang agar Chromium/sharp tidak pernah
+    // di-load; job tetap bisa lewat WORKER_PUBLIC_URL (workerProxy).
+    if (config.SLIM_MODE) {
+        console.log('[embedded-worker] skipped (SLIM_MODE=1). Jobs use external worker if configured.');
+        return null;
+    }
     try {
         const mountEmbeddedWorkerApi = require('../worker/mount');
-        mountEmbeddedWorkerApi(app);
+        return mountEmbeddedWorkerApi(app) || null;
     } catch (e) {
         console.error('[embedded-worker] failed to mount:', e.message);
+        return null;
     }
 }
 
-function mountSecurityHeaders(app) {
-    app.use((req, res, next) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Referrer-Policy', 'same-origin');
-        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-        next();
+// HTTPS asli request (TLS langsung atau di belakang 1 lapis proxy). Dipakai
+// KHUSUS untuk memilih varian header keamanan — sengaja tidak memakai
+// COOKIE_SECURE, supaya salah-set env itu tidak memaksa upgrade aset ke https.
+function isHttpsRequest(req) {
+    if (req.secure) return true;
+    return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+}
+
+// Hash SHA-256 untuk setiap <script> inline di shell SPA (theme bootstrap).
+// Dihitung dari file build itu sendiri, jadi `npm run build` di web/ tidak
+// mematahkan CSP dan script-src tetap tanpa 'unsafe-inline'.
+function inlineScriptHashes(shellPath) {
+    try {
+        // HTML5 menormalisasi CRLF/CR ke LF sebelum menghitung hash CSP inline script.
+        const html = fs.readFileSync(shellPath, 'utf8').replace(/\r\n?/g, '\n');
+        return [...html.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)]
+            .map((match) => match[1])
+            .filter((code) => code.trim().length > 0)
+            .map((code) => `'sha256-${crypto.createHash('sha256').update(code, 'utf8').digest('base64')}'`);
+    } catch {
+        return [];
+    }
+}
+
+function createSecurityHeaders({ https, scriptHashes }) {
+    return helmet({
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'self'"],
+                baseUri: ["'self'"],
+                formAction: ["'self'"],
+                frameAncestors: ["'self'"],
+                imgSrc: ["'self'", 'data:', 'https:'],
+                scriptSrc: ["'self'", ...scriptHashes],
+                styleSrc: ["'self'", "'unsafe-inline'"],
+                fontSrc: ["'self'", 'data:'],
+                connectSrc: ["'self'"],
+                objectSrc: ["'none'"],
+                // Helmet menyuntikkan upgrade-insecure-requests dari default.
+                // Di origin http:// (Pterodactyl allocation, LAN, tunnel tanpa
+                // TLS) direktif itu memaksa browser meminta /assets/* lewat
+                // https://host:port → ERR_SSL_PROTOCOL_ERROR dan dashboard
+                // blank. Jadi hanya dikirim bila request memang HTTPS.
+                upgradeInsecureRequests: https ? [] : null,
+            },
+        },
+        crossOriginEmbedderPolicy: false,
+        crossOriginResourcePolicy: { policy: 'same-site' },
+        // COOP + Origin-Agent-Cluster hanya berlaku di origin tepercaya
+        // (https / localhost). Di http:// browser mengabaikannya dan hanya
+        // mencetak warning, jadi jangan dikirim untuk request non-HTTPS.
+        crossOriginOpenerPolicy: https ? { policy: 'same-origin' } : false,
+        originAgentCluster: https,
+        strictTransportSecurity: https ? { maxAge: 31536000, includeSubDomains: true } : false,
     });
+}
+
+function mountSecurityHeaders(app) {
+    // helmet (#22b): CSP + header keamanan standar. Catatan CSP:
+    // - img-src mengizinkan CDN Discord (avatar user/guild dari
+    //   displayAvatarURL) + data: (gambar inline).
+    // - upgrade-insecure-requests kondisional (lihat createSecurityHeaders).
+    // - COEP dimatikan (avatar CDN tidak menjamin header CORP), CORP
+    //   'same-site' agar /uploads tetap bisa di-fetch lintas subdomain
+    //   tunnel oleh Discord (fetch server-side tidak terpengaruh CORP).
+    const scriptHashes = inlineScriptHashes(SPA_SHELL_PATH);
+    if (scriptHashes.length) {
+        console.log(`[dashboard] CSP inline-script hash: ${scriptHashes.join(', ')}`);
+    }
+    const httpsHeaders = createSecurityHeaders({ https: true, scriptHashes });
+    const httpHeaders = createSecurityHeaders({ https: false, scriptHashes });
+    app.use((req, res, next) => (isHttpsRequest(req) ? httpsHeaders : httpHeaders)(req, res, next));
+}
+
+function buildSessionPayload(req, clients, activeIndex) {
+    const client = clients[activeIndex];
+    const statusManager = require('../commands/statusManager');
+    let statusData = {};
+    try {
+        statusData = statusManager.loadData(activeIndex + 1) || {};
+    } catch { /* status belum tersedia */ }
+
+    return {
+        success: true,
+        authenticated: true,
+        username: client.user?.username || client.user?.tag || null,
+        tag: client.user?.tag || null,
+        discriminator: client.user?.discriminator || null,
+        avatarUrl: client.user?.displayAvatarURL?.({ size: 128 }) || null,
+        accounts: getAvailableAccounts(clients),
+        activeAccount: activeIndex,
+        guildCount: client.guilds?.cache?.size ?? 0,
+        commandCount: client.commands ? client.commands.size : 0,
+        status: statusData.status || client.presence?.status || 'online',
+        customStatus: statusData.custom_status || '',
+        emoji: statusData.emoji || '',
+        latency: typeof client.ws?.ping === 'number' ? client.ws.ping : -1,
+        uptimeSeconds: Math.floor((client.uptime || 0) / 1000),
+    };
 }
 
 function mountAuth(app, clients) {
     const failedLoginAttempts = new Map();
     const activeSessions = new Map();
 
+    // Sesi sliding expiry (#28): sesi bertahan selama dipakai (idle timeout
+    // 24 jam, dihitung dari lastSeenAt), dengan batas absolut 7 hari sejak
+    // dibuat — dicabut paksa walau masih aktif. Diubah via env bila perlu.
+    const envMs = (name, fallback) => {
+        const n = Number(process.env[name]);
+        return Number.isFinite(n) && n > 0 ? n : fallback;
+    };
+    const SESSION_IDLE_TIMEOUT_MS = envMs('SESSION_IDLE_TIMEOUT_MS', 24 * 60 * 60 * 1000);
+    const SESSION_MAX_AGE_MS = envMs('SESSION_MAX_AGE_MS', 7 * 24 * 60 * 60 * 1000);
+
+    // Kembalikan sesi hanya bila masih berlaku; sesi kedaluwarsa langsung
+    // dihapus (fail-closed — jangan biarkan sesi mati bisa dipakai lagi).
+    function getValidSession(token) {
+        const session = token ? activeSessions.get(token) : null;
+        if (!session) return null;
+        const lastSeen = session.lastSeenAt || session.createdAt;
+        if (
+            Date.now() - lastSeen > SESSION_IDLE_TIMEOUT_MS ||
+            Date.now() - session.createdAt > SESSION_MAX_AGE_MS
+        ) {
+            activeSessions.delete(token);
+            return null;
+        }
+        return session;
+    }
+
     const sessionCleaner = setInterval(() => {
         const now = Date.now();
         for (const [token, session] of activeSessions) {
-            if (now - session.createdAt > 24 * 60 * 60 * 1000) activeSessions.delete(token);
+            const lastSeen = session.lastSeenAt || session.createdAt;
+            if (now - lastSeen > SESSION_IDLE_TIMEOUT_MS || now - session.createdAt > SESSION_MAX_AGE_MS) {
+                activeSessions.delete(token);
+            }
+        }
+        // failedLoginAttempts (#27f): entri yang blokirnya sudah lewat (atau
+        // tidak pernah memblokir — hanya 1-2 gagal) dihapus, supaya Map ini
+        // tidak tumbuh tanpa batas. Jendela 3-strikes efektif menjadi ~1 jam.
+        for (const [ip, record] of failedLoginAttempts) {
+            if (!record || record.blockedUntil <= now) failedLoginAttempts.delete(ip);
         }
     }, 3600000);
     if (sessionCleaner.unref) sessionCleaner.unref();
-
-    app.get('/login', (req, res) => {
-        if (req.cookies.auth_token && activeSessions.has(req.cookies.auth_token)) return res.redirect('/');
-        res.render('login');
-    });
 
     const loginLimiter = rateLimit({
         windowMs: Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS || 5 * 60 * 1000),
@@ -129,14 +281,16 @@ function mountAuth(app, clients) {
 
         if (record && record.blockedUntil > Date.now()) {
             const remaining = Math.ceil((record.blockedUntil - Date.now()) / 1000 / 60);
-            return res.json({ success: false, error: `Too many attempts. Blocked for ${remaining} mins.` });
+            return res.status(429).json({ success: false, error: `Too many attempts. Blocked for ${remaining} mins.` });
         }
 
-        const envUser = process.env.APP_USER || process.env.USERNAME;
-        const envPass = process.env.APP_PASS || process.env.PASS;
+        const envUser = process.env.APP_USER;
+        const envPass = process.env.APP_PASS;
         if (!envUser || !envPass) return res.json({ success: false, error: 'Login setup missing in .env (APP_USER/APP_PASS).' });
 
-        if (username !== envUser || password !== envPass) {
+        const userMatch = safeTimingSafeEqual(username, envUser);
+        const passMatch = safeTimingSafeEqual(password, envPass);
+        if (!userMatch || !passMatch) {
             const r = record || { count: 0, blockedUntil: 0 };
             r.count++;
             if (r.count >= 3) {
@@ -150,65 +304,193 @@ function mountAuth(app, clients) {
         console.log(`[dashboard] login success from ${ip}`);
         failedLoginAttempts.delete(ip);
         const sessionToken = crypto.randomBytes(48).toString('hex');
-        activeSessions.set(sessionToken, { createdAt: Date.now() });
-        res.cookie('auth_token', sessionToken, sessionCookieOptions(req));
+        activeSessions.set(sessionToken, { createdAt: Date.now(), lastSeenAt: Date.now() });
+        res.cookie('auth_token', sessionToken, sessionCookieOptions(req, SESSION_IDLE_TIMEOUT_MS));
+        // Rotate token CSRF saat login (session fixation defense-in-depth).
+        issueCsrfToken(req, res);
         res.json({ success: true });
+    });
+
+    // Bootstrap data untuk SPA (pengganti injeksi locals saat era EJS).
+    app.get('/api/session', (req, res) => {
+        const token = req.cookies.auth_token;
+        const session = getValidSession(token);
+        if (!session) return res.status(401).json({ success: false, error: 'Unauthorized' });
+        // Sliding expiry: aktivitas memperpanjang sesi + cookie-nya.
+        session.lastSeenAt = Date.now();
+        res.cookie('auth_token', token, sessionCookieOptions(req, SESSION_IDLE_TIMEOUT_MS));
+
+        const activeIndex = getActiveClientIndex(req, clients);
+        const client = clients[activeIndex];
+        if (!client || !client.user) {
+            return res.json({ success: true, authenticated: true, waiting: true, accounts: getAvailableAccounts(clients), activeAccount: activeIndex });
+        }
+        res.json(buildSessionPayload(req, clients, activeIndex));
     });
 
     app.use((req, res, next) => {
         const activeIndex = getActiveClientIndex(req, clients);
-        const availableAccounts = getAvailableAccounts(clients);
         req.client = clients[activeIndex];
-        res.locals.accountCount = availableAccounts.length;
-        res.locals.availableAccounts = availableAccounts;
-        res.locals.activeAccount = activeIndex;
+        req.accountIndex = activeIndex;
 
-        if (!req.client) return res.send('Waiting for bots to load...');
-        if (req.path === '/login' || req.path === '/api/login' || req.path.startsWith('/css') || req.path.startsWith('/js') || req.path.startsWith('/images')) return next();
+        // /uploads harus publik (GET) supaya server Discord bisa fetch gambar
+        // RPC yang diupload lewat RichPresence.getExternal.
+        // Asset build SPA (/assets/*) juga publik — bundle hashed tidak sensitif,
+        // dan HARUS terlayani sebelum guard agar tidak ketelan shell HTML.
+        if (
+            req.path === '/api/login' ||
+            req.path.startsWith('/uploads') ||
+            req.path.startsWith('/assets/') ||
+            req.path === '/favicon.ico'
+        ) return next();
 
         const token = req.cookies.auth_token;
-        const session = token ? activeSessions.get(token) : null;
-        if (session) {
-            session.lastSeenAt = Date.now();
-            return next();
+        const session = getValidSession(token);
+
+        if (!session) {
+            if (wantsJson(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+            // Era SPA: halaman /login EJS sudah tidak ada — sajikan shell SPA
+            // agar layar login ditangani client-side, bukan redirect ke route mati.
+            if (req.method === 'GET' && fs.existsSync(SPA_SHELL_PATH)) {
+                return res.sendFile(SPA_SHELL_PATH);
+            }
+            // Shell tidak ada: JANGAN redirect ke /login (potensi redirect loop) —
+            // jawab eksplisit supaya klien tahu build SPA belum ada.
+            return res.status(503).type('text').send('Dashboard shell not built. Run `npm run build` inside web/.');
         }
-        res.redirect('/login');
+        session.lastSeenAt = Date.now();
+        // Rolling cookie: perpanjang masa berlaku cookie selama sesi aktif,
+        // supaya sliding expiry tidak dipatahkan cookie yang kedaluwarsa.
+        res.cookie('auth_token', token, sessionCookieOptions(req, SESSION_IDLE_TIMEOUT_MS));
+
+        if (!req.client) {
+            // Bot masih loading — SPA GET tetap dilayani agar bisa menampilkan
+            // waiting state; semua /api dan semua non-GET mengembalikan 503 JSON.
+            if (wantsJson(req) || req.method !== 'GET') {
+                return res.status(503).json({ success: false, waiting: true, error: 'Waiting for accounts to load...' });
+            }
+        }
+
+        next();
     });
 
-    app.get('/logout', (req, res) => {
-        if (req.cookies.auth_token) activeSessions.delete(req.cookies.auth_token);
+    app.post('/api/logout', (req, res) => {
+        const token = req.cookies.auth_token;
+        if (token) activeSessions.delete(token);
         res.clearCookie('auth_token', sessionCookieOptions(req, 0));
-        res.redirect('/login');
+        clearCsrfToken(req, res);
+        res.json({ success: true });
     });
+
+    // Cabut SEMUA sesi (semua browser/perangkat) — untuk dipakai bila sesi
+    // dicurigai bocor. Sesi pemanggil sendiri ikut tercabut.
+    app.post('/api/logout-all', (req, res) => {
+        const count = activeSessions.size;
+        activeSessions.clear();
+        res.clearCookie('auth_token', sessionCookieOptions(req, 0));
+        clearCsrfToken(req, res);
+        console.log(`[dashboard] logout-all: ${count} session(s) revoked from ${req.ip}`);
+        res.json({ success: true, revoked: count });
+    });
+
+    // GET /logout DIHAPUS (#22a): logout adalah aksi state-changing dan
+    // tidak boleh jadi GET (rentan CSRF via <img>/link). Frontend sudah
+    // memakai POST /api/logout (topbar + command palette).
 
     app.post('/switch-account', (req, res) => {
         const idx = normalizeClientIndex(req.body.index, clients);
         res.cookie('active_account', idx, accountCookieOptions(req));
-        res.redirect(req.get('Referrer') || '/');
+        if (wantsJson(req)) return res.json({ success: true, activeAccount: idx });
+        // Redirect hanya boleh same-origin — header Referrer bisa dipalsukan
+        // lewat form lintas situs (open redirect).
+        let target = '/';
+        const ref = req.get('Referrer');
+        if (ref) {
+            try {
+                const u = new URL(ref);
+                const candidate = u.pathname + (u.search || '');
+                if (
+                    (u.protocol === 'http:' || u.protocol === 'https:') &&
+                    u.host === req.headers.host &&
+                    candidate.startsWith('/') &&
+                    !candidate.startsWith('//') &&
+                    !candidate.startsWith('/\\')
+                ) {
+                    target = candidate;
+                }
+            } catch { /* referrer bukan URL valid */ }
+        }
+        res.redirect(target);
     });
 }
 
-module.exports = (clients) => {
+function startDashboard(clients) {
     const app = express();
-    const port = process.env.PORT || 3000;
+    // PORT terpusat via utils/config.js (#27e): default 2105 — BUKAN lagi
+    // 3000. Di produksi PORT umumnya sudah diset di .env, jadi tidak ada
+    // perubahan; tanpa PORT, dashboard kini listen di 2105.
+    const port = config.PORT;
+    const host = config.HOST;
     const uploadCtx = createRpcUploader();
 
-    app.set('view engine', 'ejs');
-    app.set('views', path.join(__dirname, 'views'));
     app.disable('x-powered-by');
-    app.use(express.static(path.join(__dirname, 'public')));
-    app.use(express.urlencoded({ extended: true }));
-    app.use(express.json());
+    // Dipasang di belakang tunnel (localtunnel/cloudflared/ngrok) — percaya
+    // satu lapis proxy agar x-forwarded-proto/host & rate-limit akurat.
+    app.set('trust proxy', 1);
+    // Mitigasi Node2Shell (#1): matikan inflate body-parser supaya payload
+    // Content-Encoding: br tidak pernah mencapai decoder Brotli Node.
+    // Ini hanya menutup jalur body-parser — upgrade runtime Node ke versi
+    // patch (>=22.23.4) tetap WAJIB (lihat docs/security-notes.md).
+    app.use(express.urlencoded({ extended: true, inflate: false }));
+    app.use(express.json({ inflate: false }));
+    app.use((req, res, next) => {
+        if (req.body === undefined) req.body = {};
+        next();
+    });
     app.use(cookieParser());
 
-    mountEmbeddedWorker(app);
+    // Health check ringan (#15) untuk monitor eksternal (UptimeRobot):
+    // TANPA auth, TANPA dirSizeBytes — hanya {status:'ok'}. Didaftarkan
+    // sebelum auth guard supaya monitor tidak butuh sesi.
+    app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+    const embeddedWorker = mountEmbeddedWorker(app);
     mountSecurityHeaders(app);
+    // Kompresi gzip (#27c): CSS/JS SPA diserve mentah sebelumnya.
+    app.use(compression());
+    // Proteksi CSRF double-submit (#22a) — berlaku untuk semua route
+    // dashboard di bawah ini; /worker-api/* sudah ter-mount di atas dan
+    // dikecualikan (auth x-worker-key, bukan cookie).
+    app.use(csrfProtection);
+
+    // Static asset SPA dipasang SEBELUM auth guard: file hashed bersifat publik
+    // dan harus dilayani express.static, bukan oleh shell fallback HTML.
+    const webDist = path.join(__dirname, '..', 'web', 'dist');
+    if (fs.existsSync(webDist)) {
+        app.use(express.static(webDist, {
+            setHeaders(res, filePath) {
+                // Bundle hashed (/assets/*.hash.js) boleh cache permanen;
+                // index.html dan file lain tetap tanpa long-cache.
+                const norm = String(filePath).replace(/\\/g, '/');
+                if (norm.includes('/assets/')) {
+                    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                }
+            },
+        }));
+    }
+
     mountAuth(app, clients);
+    if (embeddedWorker && typeof embeddedWorker.mountPostAuthFiles === 'function') {
+        embeddedWorker.mountPostAuthFiles(app);
+    }
+    // Paritas dgn asli: logging rute opsional (DASHBOARD_ROUTE_LOGS=1) tetap
+    // tersedia, dipasang setelah guard agar hanya request tervalidasi yang dilog.
     app.use(require('./middleware/requestLogger')());
 
     const ctx = { clients, ...uploadCtx };
     require('./home.routes')(app, ctx);
     require('./quest.routes')(app, ctx);
+    require('./stream.routes')(app, ctx);
     require('./afk.routes')(app, ctx);
     require('./commands.routes')(app, ctx);
     require('./music.routes')(app, ctx);
@@ -225,5 +507,51 @@ module.exports = (clients) => {
 
     require('./routes/disabled')(app);
 
-    app.listen(port, () => console.log(`Dashboard is running on http://localhost:${port}`));
+    // Uploads dilayani setelah auth guard (dibypass publik di dalam guard).
+    app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
+
+    // SPA fallback: semua GET non-API menampilkan shell aplikasi.
+    if (fs.existsSync(webDist)) {
+        app.use((req, res, next) => {
+            if (req.method !== 'GET') return next();
+            if (
+                req.path.startsWith('/api') ||
+                req.path.startsWith('/worker-api') ||
+                req.path.startsWith('/uploads') ||
+                req.path.startsWith('/assets/')
+            ) return next();
+            res.sendFile(path.join(webDist, 'index.html'));
+        });
+    } else {
+        console.warn('[dashboard] web/dist not found — run `npm run build` inside web/.');
+    }
+
+    // Error handler terakhir: tanpa ini, sync throw di handler/middleware
+    // (file JSON korup, dsb.) menghasilkan HTML default Express dan async
+    // throw membuat request tergantung. Kontrak API tetap JSON.
+    // Pesan error generik ke klien (#22c): detail (termasuk stack) hanya
+    // ke log server — pesan 5xx mentah bisa membocorkan path absolut atau
+    // detail library. Error 4xx (validasi klien) tetap memakai pesannya.
+    app.use((err, req, res, next) => {
+        const status = err.status || err.statusCode || 500;
+        console.error('[dashboard:error]', err.stack || err.message || err);
+        if (res.headersSent) return next(err);
+        const message = status >= 500 ? 'Internal server error' : (err.message || 'Request failed');
+        if (wantsJson(req)) return res.status(status).json({ success: false, error: message });
+        res.status(status).type('text').send(message);
+    });
+
+    // HOST via env (#22d): default tetap 0.0.0.0 agar setup Pterodactyl
+    // tidak rusak; bila dashboard hanya diakses lewat cloudflared, set
+    // HOST=127.0.0.1 di .env (lihat docs/security-notes.md).
+    app.listen(port, host, () => console.log(`Dashboard is running on http://${host}:${port}`));
+}
+
+startDashboard._security = {
+    isHttpsRequest,
+    inlineScriptHashes,
+    createSecurityHeaders,
+    SPA_SHELL_PATH,
 };
+
+module.exports = startDashboard;

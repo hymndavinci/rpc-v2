@@ -1,3 +1,42 @@
+const path = require('path');
+const { Worker } = require('worker_threads');
+
+// Isolasi regex (item #29, ReDoS): pola user dijalankan di worker thread
+// dengan timeout. Timeout dispatcher TIDAK menolong di sini karena event loop
+// yang terblokir membuat Promise.race tidak bisa jalan — jadi isolasi ini
+// harus berdiri sendiri. Batas panjang pola + teks sebagai pertahanan kedua.
+const REGEX_WORKER_PATH = path.join(__dirname, '..', 'regexWorker.js');
+const MAX_PATTERN_LEN = 1000;
+const REGEX_TIMEOUT_MS = 5000;
+
+function runRegexIsolated(pattern, flags, text, timeoutMs = REGEX_TIMEOUT_MS) {
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const done = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            worker.terminate().catch(() => {});
+            fn(value);
+        };
+        const worker = new Worker(REGEX_WORKER_PATH, {
+            workerData: { pattern, flags, text },
+        });
+        const timer = setTimeout(() => {
+            done(reject, new Error(`Regex timeout (${timeoutMs / 1000} detik) — pola terlalu kompleks untuk teks ini`));
+        }, timeoutMs);
+        if (timer.unref) timer.unref();
+        worker.once('message', (msg) => {
+            if (msg && msg.error) done(reject, new Error(msg.error));
+            else done(resolve, msg);
+        });
+        worker.once('error', (err) => done(reject, err));
+        worker.once('exit', (code) => {
+            if (code !== 0) done(reject, new Error(`Regex worker berhenti dengan kode ${code}`));
+        });
+    });
+}
+
 module.exports = (ctx) => {
     const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYtDlpMissing, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
 async function handleUuid(job) {
@@ -29,16 +68,13 @@ async function handleJsonfmt(job) {
 async function handleRegex(job) {
     const { pattern, flags = 'gi', text = '' } = job.payload;
     if (!pattern) throw new Error('pattern wajib diisi');
+    if (String(pattern).length > MAX_PATTERN_LEN) throw new Error(`pattern terlalu panjang (maks ${MAX_PATTERN_LEN} karakter)`);
     const allowed = String(flags).replace(/[^gimsuyd]/g, '');
-    const re = new RegExp(pattern, allowed.includes('g') ? allowed : allowed + 'g');
+    const finalFlags = allowed.includes('g') ? allowed : allowed + 'g';
     const input = safeText(text, 200000);
-    const matches = [];
-    let m; let guard = 0;
-    while ((m = re.exec(input)) && guard++ < 100) {
-        matches.push({ match: m[0], index: m.index, groups: m.slice(1) });
-        if (m[0] === '') re.lastIndex++;
-    }
-    return { pattern, flags: re.flags, count: matches.length, matches };
+    // Dijalankan di worker thread + timeout (lihat runRegexIsolated di atas).
+    // Bentuk hasil sama seperti sebelumnya: { pattern, flags, count, matches }.
+    return runRegexIsolated(String(pattern), finalFlags, input);
 }
 
 async function handleColor(job) {
@@ -74,8 +110,16 @@ async function handlePassword(job) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*_-+=';
     const passwords = [];
     for (let i=0;i<n;i++) {
-        let p = ''; const bytes = crypto.randomBytes(len);
-        for (const b of bytes) p += chars[b % chars.length];
+        let p = '';
+        // Rejection sampling: hindari bias modulo (256 % chars.length !== 0).
+        const limit = Math.floor(256 / chars.length) * chars.length;
+        while (p.length < len) {
+            const bytes = crypto.randomBytes(len - p.length);
+            for (const b of bytes) {
+                if (b < limit) p += chars[b % chars.length];
+                if (p.length >= len) break;
+            }
+        }
         passwords.push(p);
     }
     return { length: len, count: n, passwords };
@@ -84,7 +128,14 @@ async function handlePassword(job) {
 async function handleHeaders(job) {
     const { url } = job.payload;
     const safeUrl = await assertPublicHttpUrl(url, 'url');
-    const res = await axios.get(safeUrl, { timeout: 20000, maxRedirects: 0, validateStatus: () => true, headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/headers' } });
+    const res = await axios.get(safeUrl, {
+        timeout: 20000,
+        maxRedirects: 0,
+        maxContentLength: 5 * 1024 * 1024,
+        maxBodyLength: 5 * 1024 * 1024,
+        validateStatus: () => true,
+        headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/headers' },
+    });
     return { url, finalUrl: safeUrl, status: res.status, headers: res.headers };
 }
 
@@ -93,7 +144,14 @@ async function handleRedirects(job) {
     let current = await assertPublicHttpUrl(url, 'url');
     const chain = [];
     for (let i=0;i<10;i++) {
-        const res = await axios.get(current, { timeout: 15000, maxRedirects: 0, validateStatus: () => true, headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/redirects' } });
+        const res = await axios.get(current, {
+            timeout: 15000,
+            maxRedirects: 0,
+            maxContentLength: 5 * 1024 * 1024,
+            maxBodyLength: 5 * 1024 * 1024,
+            validateStatus: () => true,
+            headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/redirects' },
+        });
         const loc = res.headers.location;
         chain.push({ url: current, status: res.status, location: loc || null });
         if (!loc || res.status < 300 || res.status >= 400) break;
@@ -140,7 +198,11 @@ async function handleFavicon(job) {
         const rel = String($(el).attr('rel') || '').toLowerCase();
         if (rel.includes('icon') || rel.includes('apple-touch-icon')) {
             const href = $(el).attr('href');
-            if (href) icons.push({ rel, sizes: $(el).attr('sizes') || null, href: new URL(href, finalUrl).toString() });
+            if (href) {
+                try {
+                    icons.push({ rel, sizes: $(el).attr('sizes') || null, href: new URL(href, finalUrl).toString() });
+                } catch {}
+            }
         }
     });
     icons.push({ rel: 'default', sizes: null, href: new URL('/favicon.ico', finalUrl).toString() });

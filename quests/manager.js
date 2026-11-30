@@ -1,4 +1,8 @@
 const { ClientQuest } = require('./client');
+const { QuestManager } = require('./questManager');
+
+// Shared per-token lock so catalogWatcher and dashboard never run concurrently on the same token
+const runningTokens = new Set();
 
 class QuestManagerBridge {
     constructor(token, options = {}) {
@@ -6,14 +10,17 @@ class QuestManagerBridge {
         this.accountIndex = this.options.accountIndex || null;
         this.consoleLog = Boolean(this.options.consoleLog);
         this.source = this.options.source || 'manual';
-        this.token = token.replace('Bot ', '');
-        this.client = new ClientQuest(this.token);
+        this.token = String(token || '').replace('Bot ', '');
+        this.client = new ClientQuest(this.token, { QuestManager });
+        this._clientDestroyed = false;
         // Gateway connect dilakukan lazy — hanya saat startAll() dipanggil
         // supaya tidak buka WS connection waktu QuestManager diinisialisasi
 
         this.globalLogs = [];
         this.activeManager = null;
+        this.lastQuests = [];
         this.isRunning = false;
+        this._stopRequested = false;
     }
 
     get activeQuests() { return new Map(); }
@@ -47,22 +54,40 @@ class QuestManagerBridge {
     }
 
     async startAll() {
-        if (this.isRunning) {
+        if (this.isRunning || (this.token && runningTokens.has(this.token))) {
             this.log('system', 'Already running.');
-            return;
+            return { ok: false, error: 'Already running' };
         }
 
         this.isRunning = true;
+        this._stopRequested = false;
+        if (this.token) runningTokens.add(this.token);
         this.log('system', 'Starting Quest Protocol...');
 
         try {
+            if (!this.client || this._clientDestroyed) {
+                this.client = new ClientQuest(this.token, { QuestManager });
+                this._clientDestroyed = false;
+            }
+
             // Connect ke Discord gateway sekarang (lazy)
             await this.client.connect().catch(err => {
                 throw new Error('Gateway Error: ' + err.message);
             });
 
+            if (this._stopRequested) {
+                this.log('system', 'Stopped before fetching quests.');
+                return { ok: false, error: 'Stopped' };
+            }
+
             const manager = await this.client.fetchQuests();
             this.activeManager = manager;
+            this.lastQuests = typeof manager?.list === 'function' ? manager.list() : [];
+
+            if (this._stopRequested) {
+                this.log('system', 'Stopped before quest execution.');
+                return { ok: false, error: 'Stopped' };
+            }
 
             manager.setLogger((msg) => this.log(msg));
 
@@ -71,16 +96,18 @@ class QuestManagerBridge {
 
             if (validQuests.length === 0) {
                 this.log('system', 'No quests to do.');
-                this.isRunning = false;
-                return;
+                return { ok: true, error: null };
             }
 
+            let questError = null;
             const promises = validQuests.map(async (q) => {
                 await new Promise(r => setTimeout(r, Math.random() * 5000));
+                if (this._stopRequested) return;
                 try {
                     await manager.doingQuest(q);
                 } catch (e) {
                     if (e.message !== 'Stopped') {
+                        questError = e;
                         this.log(q.id, `Error: ${e.message}`);
                     }
                 }
@@ -88,19 +115,39 @@ class QuestManagerBridge {
 
             await Promise.all(promises);
             this.log('system', 'All quests finished processing.');
+            if (questError) {
+                return { ok: false, error: questError.message || String(questError) };
+            }
+            return { ok: true, error: null };
 
         } catch (error) {
             this.log('system', `Critical Error: ${error.message}`);
+            return { ok: false, error: error.message || String(error) };
         } finally {
+            if (this.activeManager && typeof this.activeManager.list === 'function') {
+                try {
+                    this.lastQuests = this.activeManager.list();
+                } catch (_) {}
+            }
             this.isRunning = false;
             this.activeManager = null;
+            if (this.token) runningTokens.delete(this.token);
+            try {
+                if (this.client?.websocketManager?.destroy) {
+                    await this.client.websocketManager.destroy().catch(() => {});
+                    this._clientDestroyed = true;
+                }
+            } catch (_) {}
         }
     }
 
     stopAll() {
+        this._stopRequested = true;
         if (this.activeManager) {
             this.activeManager.stopAll();
             this.log('system', 'Stopping all tasks immediately...');
+        } else if (this.isRunning) {
+            this.log('system', 'Stop requested; aborting startup...');
         } else {
             this.log('system', 'Nothing to stop.');
         }

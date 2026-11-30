@@ -16,8 +16,9 @@ function bytes(n) {
   return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
 }
 
-function duration(sec) {
-  sec = Math.floor(Number(sec) || 0);
+function duration(msOrSec, unit = 'sec') {
+  // unit 'ms' dipakai stats.js; default 'sec' mempertahankan perilaku report.
+  const sec = Math.floor(unit === 'ms' ? Number(msOrSec || 0) / 1000 : Number(msOrSec || 0));
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
@@ -30,7 +31,7 @@ function duration(sec) {
 
 function percent(used, total) {
   if (!total) return '0%';
-  return `${((used / total) * 100).toFixed(1)}%`;
+  return `${((Number(used || 0) / Number(total || 1)) * 100).toFixed(1)}%`;
 }
 
 function statusLabel(status) {
@@ -92,7 +93,7 @@ function getSystemSnapshot() {
 
 async function getWorkerSummary() {
   if (!worker.isConfigured()) {
-    return { status: 'not configured', latency: '-', queue: '-' };
+    return { configured: false, status: 'not configured', latency: '-', queue: '-', health: null };
   }
 
   const started = Date.now();
@@ -110,18 +111,22 @@ async function getWorkerSummary() {
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
-      queue = `${counts.running || 0} running / ${counts.pending || 0} pending / ${counts.done || 0} done / ${counts.failed || 0} failed`;
+      const running = (counts.processing || 0) + (counts.running || 0);
+      const pending = (counts.queued || 0) + (counts.pending || 0);
+      queue = `${running} running / ${pending} pending / ${counts.done || 0} done / ${counts.failed || 0} failed`;
     } catch {
       queue = 'unavailable';
     }
 
     return {
+      configured: true,
       status: health?.status || (health?.success ? 'online' : 'online'),
       latency: `${latency}ms`,
-      queue
+      queue,
+      health
     };
   } catch (err) {
-    return { status: `offline (${err.message})`, latency: '-', queue: '-' };
+    return { configured: true, status: `offline (${err.message})`, latency: '-', queue: '-', health: null };
   }
 }
 
@@ -153,6 +158,17 @@ module.exports = {
   name: 'report',
   aliases: ['status'],
   description: 'Dashboard-matched bot/server/worker health report',
+  // Helper bersama (#32b) — report.js adalah satu-satunya sumber kebenaran
+  // untuk format + ringkasan worker; stats.js memakai yang ini (dulu
+  // menduplikasi ~70% logika yang sama). status.js/health.js hanya memakai
+  // .execute, jadi properti tambahan ini tidak memengaruhi mereka.
+  codeBlock,
+  bytes,
+  duration,
+  percent,
+  getWorkerSummary,
+  getSystemSnapshot,
+  getClientSnapshot,
   async execute(message, args, client) {
     const statusMsg = await message.reply(codeBlock('Generating dashboard-matched report...'));
 

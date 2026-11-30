@@ -21,9 +21,7 @@ module.exports = {
                 await client.queueManager.fillAutoplayQueue(client, message.guild.id);
             }
 
-            const nextSong = client.queueManager.getNext(message.guild.id);
-
-            if (!nextSong) {
+            if (queue.songs.length === 0) {
                 await client.lavalink.destroyPlayer(message.guild.id);
                 client.queueManager.delete(message.guild.id);
 
@@ -37,15 +35,28 @@ module.exports = {
                 return;
             }
 
-            queue.nowPlaying = nextSong;
-            const voiceState = client.lavalinkVoiceStates[message.guild.id];
+            const voiceState = client.lavalinkVoiceStates?.[message.guild.id];
+            if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
+                await message.channel.send('```❌ Voice connection lost or unavailable```');
+                return;
+            }
+
+            const nextSong = client.queueManager.getNext(message.guild.id);
+            if (typeof client.queueManager.addToHistory === 'function') {
+                client.queueManager.addToHistory(message.guild.id, skippedSong);
+            }
 
             await client.lavalink.updatePlayer(
                 message.guild.id,
                 nextSong,
                 voiceState,
-                { volume: queue.volume, filters: queue.filters }
+                { volume: queue.volume, filters: queue.filters, paused: false }
             );
+
+            queue.nowPlaying = nextSong;
+            queue.paused = false;
+            queue.position = 0;
+            queue.lastUpdate = Date.now();
 
             let response = '```\n';
             response += '╭─[ SKIPPED ]─╮\n\n';

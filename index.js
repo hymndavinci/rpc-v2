@@ -9,7 +9,6 @@ require('./logger').initLogger();
 const { Client, Options } = require('discord.js-selfbot-v13');
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('./utils/atomicJson');
 
 const tokenEntries = [];
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS || 10);
@@ -37,22 +36,20 @@ console.log(`🚀 Menjalankan ${tokenEntries.length} akun aktif: ${tokenEntries.
 
 const Lavalink = require('./music/lavalink');
 const Queue = require('./music/queue');
+const { attachLavalinkHandlers } = require('./music/lavalinkEvents');
 
-const afkCooldowns = new Map();
 const clients = [];
 let dashboardStarted = false;
 
-setInterval(() => {
-    const now = Date.now();
-    for (const [id, time] of afkCooldowns) {
-        if (now - time > 3600000) afkCooldowns.delete(id);
-    }
-}, 3600000);
-
 const allowedManager = require('./commands/allowedManager');
-function isAllowedUser(userId) {
-    return allowedManager.isAllowed(userId);
-}
+
+// Jebakan bootstrap (#24): fresh install → allowed.json kosong → tidak ada
+// satu pun command yang merespons siapa pun. Beri pesan startup yang jelas.
+try {
+    if (allowedManager.loadData().allowedUsers.length === 0) {
+        console.warn('[Setup] Allowed list kosong — tidak ada user yang bisa memakai command. Tambahkan user ID via dashboard → Allowed.');
+    }
+} catch (_) {}
 
 const commandsPath = path.join(__dirname, 'commands');
 let loadedCommands = [];
@@ -78,18 +75,24 @@ const autoMsg = require('./commands/autoMsg');
 const timedMsg = require('./commands/timedMsg');
 const waifuManager = require('./commands/waifuManager');
 const welcomerManager = require('./commands/welcomerManager');
-const mimicManager = require('./commands/mimicManager');
-const igManager = require('./commands/igManager');
-const ytManager = require('./commands/ytManager');
-const calculator = require('./commands/calculator');
-const currency = require('./commands/currency');
-const qrManager = require('./commands/qrManager');
-const ipCommand = require('./commands/ip');
-const clipboardManager = require('./commands/clipboardManager');
+const { handleMessageCreate } = require('./events/messageCreate');
 const { startQuestCatalogWatcher } = require('./quests/catalogWatcher');
+const { manager: streamBadgeManager } = require('./streaming/manager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
-const LOW_MEMORY_MODE = process.env.LOW_MEMORY_MODE !== '0';
+
+// Mode resource ditentukan entry point:
+//   node boot.js  -> boot.js memaksa SLIM_MODE=0 (FULL RESOURCE)
+//   node index.js -> default SLIM MODE (hemat RAM/storage untuk host kecil)
+// Override manual: set SLIM_MODE=0 di .env untuk full walau start via index.js.
+// SLIM_MODE aktif berarti:
+//   - LOW_MEMORY_MODE dipaksa aktif (cache limits + sweeper agresif)
+//   - boot.js tidak mengunduh browser Chromium (~280MB storage)
+//   - dashboard tidak memasang embedded worker lokal (job SS via worker eksternal)
+const SLIM_MODE = !['0', 'false', 'no', 'off'].includes(
+    String(process.env.SLIM_MODE == null ? '1' : process.env.SLIM_MODE).toLowerCase()
+);
+const LOW_MEMORY_MODE = SLIM_MODE || process.env.LOW_MEMORY_MODE !== '0';
 
 function envList(name) {
     return String(process.env[name] || '')
@@ -101,11 +104,6 @@ function envList(name) {
 function disabledFor(name, index) {
     return envList(name).includes(String(index));
 }
-
-const MUSIC_COMMANDS = new Set([
-    'play', 'skip', 'stop', 'join', 'left', 'leave', 'queue', 'volume',
-    'seek', 'loop', 'autoplay', 'fav', 'pause', 'resume', 'nowplaying', 'np'
-]);
 
 function createLeanClientOptions() {
     const base = { checkUpdate: false };
@@ -133,64 +131,25 @@ function createLeanClientOptions() {
     return base;
 }
 
-const commandCooldowns = new Map();
-
-function checkCooldown(userId, commandName, seconds = 3) {
-    const key = `${userId}-${commandName}`;
-    const now = Date.now();
-
-    if (commandCooldowns.has(key) && now - commandCooldowns.get(key) < seconds * 1000) return false;
-
-    commandCooldowns.set(key, now);
-    return true;
-}
-
-setInterval(() => {
-    const now = Date.now();
-    for (const [key, time] of commandCooldowns) {
-        if (now - time > 60000) commandCooldowns.delete(key);
-    }
-}, 300000);
-
-const WEBHOOK_URL = process.env.WEBHOOK;
 let _lastMemWarn = 0;
 
-setInterval(() => {
+const memMonitorTimer = setInterval(() => {
     const mem = process.memoryUsage();
     const heapMB = Math.round(mem.heapUsed / 1024 / 1024);
     const rssMB = Math.round(mem.rss / 1024 / 1024);
 
     if (rssMB > 900) {
-        console.error(`[MemMonitor] CRITICAL: RSS ${rssMB}MB / Heap ${heapMB}MB — approaching OOM`);
+        // #6: throttle console.error kritis dengan _lastMemWarn yang sama.
+        // console.error sudah diteruskan ke WEBHOOK via logger.js.
+        // Sweep cache tetap jalan tiap cek — hanya notifikasinya yang di-throttle.
+        const memWarnDue = Date.now() - _lastMemWarn > 5 * 60 * 1000;
+        if (memWarnDue) {
+            _lastMemWarn = Date.now();
+            console.error(`[MemMonitor] CRITICAL: RSS ${rssMB}MB / Heap ${heapMB}MB — approaching OOM`);
+        }
 
         for (const c of clients) {
             if (c?.user) sweepClient(c, clients.indexOf(c) + 1, { aggressive: true, log: true });
-        }
-
-        if (WEBHOOK_URL && Date.now() - _lastMemWarn > 5 * 60 * 1000) {
-            _lastMemWarn = Date.now();
-
-            try {
-                const body = JSON.stringify({
-                    content: `⚠️ **MEMORY CRITICAL**: RSS ${rssMB}MB / Heap ${heapMB}MB — bot mungkin segera OOM.`
-                });
-
-                const url = new URL(WEBHOOK_URL);
-                const options = {
-                    hostname: url.hostname,
-                    path: url.pathname + url.search,
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Content-Length': Buffer.byteLength(body)
-                    }
-                };
-
-                const req = require('https').request(options, () => {});
-                req.on('error', () => {});
-                req.write(body);
-                req.end();
-            } catch (_) {}
         }
     } else if (rssMB > 700 && Date.now() - _lastMemWarn > 10 * 60 * 1000) {
         _lastMemWarn = Date.now();
@@ -200,13 +159,10 @@ setInterval(() => {
             if (c?.user) sweepClient(c, clients.indexOf(c) + 1, { aggressive: true, log: true });
         }
     }
-
-    if (heapMB > 300 && typeof global.gc === 'function') {
-        global.gc();
-    }
 }, 2 * 60 * 1000);
+if (typeof memMonitorTimer.unref === 'function') memMonitorTimer.unref();
 
-setInterval(() => {
+const lowMemSweepTimer = setInterval(() => {
     if (!LOW_MEMORY_MODE) return;
 
     for (const client of clients) {
@@ -219,51 +175,7 @@ setInterval(() => {
         });
     }
 }, 30 * 60 * 1000);
-
-const actLogPath = path.join(__dirname, 'data', 'activity_log.json');
-let _actLogCache = null;
-let _actLogFlushTimer = null;
-
-function _loadActLog() {
-    if (_actLogCache) return _actLogCache;
-
-    try {
-        if (fs.existsSync(actLogPath)) {
-            _actLogCache = JSON.parse(fs.readFileSync(actLogPath, 'utf8'));
-        } else {
-            _actLogCache = [];
-        }
-    } catch (_) {
-        _actLogCache = [];
-    }
-
-    return _actLogCache;
-}
-
-function writeActivityLog(logData) {
-    try {
-        const actLogs = _loadActLog();
-
-        actLogs.unshift(logData);
-        if (actLogs.length > 200) actLogs.splice(200);
-
-        _actLogCache = actLogs;
-
-        if (_actLogFlushTimer) return;
-
-        _actLogFlushTimer = setTimeout(() => {
-            try {
-                atomicWriteJson(actLogPath, _actLogCache, 2);
-            } catch (e) {
-                console.error('[Activity Log] Flush error:', e.message);
-            }
-
-            _actLogFlushTimer = null;
-        }, 5000);
-    } catch (e) {
-        console.error('[Activity Log] Write error:', e.message);
-    }
-}
+if (typeof lowMemSweepTimer.unref === 'function') lowMemSweepTimer.unref();
 
 function startClient(token, index) {
     const client = new Client(createLeanClientOptions());
@@ -276,15 +188,25 @@ function startClient(token, index) {
 
     let afkCache = null;
     let afkCacheTime = 0;
+    let afkCacheAccount = 0;
 
-    function getAfkData() {
+    // AFK kini PER-AKUN: tiap client membaca data/afk_<n>.json miliknya sendiri
+    // (n = nomor akun 1-based, pola sama seperti rpc_N.json) — bukan afk.json
+    // bersama yang membuat toggle AFK ikut menyalakan semua akun.
+    function getAfkData(accountNumber) {
+        const accNum = Number(accountNumber) || index;
         const now = Date.now();
 
-        if (!afkCache || now - afkCacheTime > 5000) {
-            const afkPath = path.join(__dirname, 'data', 'afk.json');
+        if (!afkCache || afkCacheAccount !== accNum || now - afkCacheTime > 5000) {
+            const afkPath = path.join(__dirname, 'data', `afk_${accNum}.json`);
 
             if (fs.existsSync(afkPath)) {
-                afkCache = JSON.parse(fs.readFileSync(afkPath, 'utf8'));
+                try {
+                    afkCache = JSON.parse(fs.readFileSync(afkPath, 'utf8'));
+                } catch (e) {
+                    console.error(`[getAfkData] afk_${accNum}.json corrupt, pakai default:`, e.message);
+                    afkCache = { isOn: false, reason: '', logsEnabled: false };
+                }
             } else {
                 afkCache = {
                     isOn: false,
@@ -293,6 +215,7 @@ function startClient(token, index) {
                 };
             }
 
+            afkCacheAccount = accNum;
             afkCacheTime = now;
         }
 
@@ -363,6 +286,7 @@ function startClient(token, index) {
                     console.error(`[Akun ${index}] RPC heartbeat error:`, e.message);
                 }
             }, rpcHeartbeatMs);
+            if (typeof client._rpcHeartbeat.unref === 'function') client._rpcHeartbeat.unref();
         } else {
             console.log(`[Akun ${index}] RPC disabled.`);
         }
@@ -412,6 +336,12 @@ function startClient(token, index) {
             console.log(`[Akun ${index}] QuestWatcher disabled.`);
         }
 
+        if (!disabledFor('DISABLE_STREAM_ACCOUNTS', index)) {
+            streamBadgeManager.maybeAutoStart(client, index);
+        } else {
+            console.log(`[Akun ${index}] StreamBadge disabled.`);
+        }
+
         if (!dashboardStarted) {
             dashboard(clients);
             dashboardStarted = true;
@@ -420,160 +350,15 @@ function startClient(token, index) {
     });
 
     if (client.lavalink) {
-        client.ws.on('VOICE_STATE_UPDATE', (packet) => {
-            if (packet.user_id !== client.user.id) return;
-
-            const guildId = packet.guild_id;
-
-            if (!voiceStates[guildId]) voiceStates[guildId] = {};
-
-            voiceStates[guildId].sessionId = packet.session_id;
-            voiceStates[guildId].updatedAt = Date.now();
-
-            if (packet.channel_id) {
-                voiceStates[guildId].channelId = packet.channel_id;
-            }
-
-            console.log(`[Akun ${index}] [Voice] State update for guild ${guildId}`);
-        });
-
-        client.ws.on('VOICE_SERVER_UPDATE', (packet) => {
-            const guildId = packet.guild_id;
-
-            if (!voiceStates[guildId]) voiceStates[guildId] = {};
-
-            voiceStates[guildId].token = packet.token;
-            voiceStates[guildId].updatedAt = Date.now();
-            voiceStates[guildId].endpoint = packet.endpoint;
-
-            console.log(`[Akun ${index}] [Voice] Server update for guild ${guildId}`);
-        });
-
-        client.lavalink.on('ready', async () => {
-            console.log(`[Akun ${index}] [Lavalink] Session established`);
-
-            const allQueues = clientQueue.getAll();
-
-            for (const [guildId, queue] of allQueues) {
-                if (!queue.nowPlaying) continue;
-
-                const voiceState = voiceStates[guildId];
-
-                if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
-                    console.warn(`[Akun ${index}] [Resume] voiceState not ready for guild ${guildId}, skip`);
-                    continue;
-                }
-
-                try {
-                    console.log(`[Akun ${index}] [Resume] Restoring player for guild ${guildId}: ${queue.nowPlaying.info.title}`);
-
-                    await client.lavalink.updatePlayer(guildId, queue.nowPlaying, voiceState, {
-                        volume: queue.volume,
-                        filters: queue.filters
-                    });
-
-                    if (queue.textChannel) {
-                        queue.textChannel.send('```⚡ Lavalink reconnected — resuming playback```');
-                    }
-                } catch (err) {
-                    console.error(`[Akun ${index}] [Resume] Failed to restore player for guild ${guildId}:`, err);
-
-                    if (queue.textChannel) {
-                        queue.textChannel.send('```❌ Lavalink reconnected but failed to resume playback. Please play again.```');
-                    }
-                }
-            }
-        });
-
-        client.lavalink.on('event', async (evt) => {
-            console.log(`[Akun ${index}] [Lavalink Event] Type: ${evt.type}, Guild: ${evt.guildId}`);
-
-            if (evt.type === 'TrackEndEvent') {
-                if (evt.reason === 'finished' || evt.reason === 'loadFailed') {
-                    const queue = clientQueue.get(evt.guildId);
-                    if (!queue) return;
-
-                    if (queue.nowPlaying) {
-                        if (queue.loop === 'track') {
-                            queue.songs.unshift(queue.nowPlaying);
-                        } else if (queue.loop === 'queue') {
-                            clientQueue.addToHistory(evt.guildId, queue.nowPlaying);
-                            clientQueue.addSong(evt.guildId, queue.nowPlaying);
-                        } else {
-                            clientQueue.addToHistory(evt.guildId, queue.nowPlaying);
-                        }
-                    }
-
-                    let nextSong = clientQueue.getNext(evt.guildId);
-
-                    if (queue.autoplay && queue.songs.length < 5) {
-                        await clientQueue.fillAutoplayQueue(client, evt.guildId);
-                        if (!nextSong) {
-                            nextSong = clientQueue.getNext(evt.guildId);
-                        }
-                    }
-
-                    if (!nextSong) {
-                        await client.lavalink.destroyPlayer(evt.guildId);
-                        clientQueue.delete(evt.guildId);
-
-                        if (queue.textChannel) {
-                            queue.textChannel.send('```Queue finished' + (queue.autoplay ? ' (Autoplay failed to find songs)' : '') + '```');
-                        }
-
-                        return;
-                    }
-
-                    queue.nowPlaying = nextSong;
-                    const voiceState = voiceStates[evt.guildId];
-
-                    if (voiceState && voiceState.token && voiceState.sessionId && voiceState.endpoint) {
-                        try {
-                            await client.lavalink.updatePlayer(evt.guildId, nextSong, voiceState, {
-                                volume: queue.volume,
-                                filters: queue.filters
-                            });
-
-                            if (queue.textChannel) {
-                                let nowPlayingMsg = '```\n';
-                                nowPlayingMsg += '╭─[ NOW PLAYING ]─╮\n\n';
-                                nowPlayingMsg += `  🎵 ${nextSong.info.title}\n`;
-                                nowPlayingMsg += `  👤 ${nextSong.info.author}\n`;
-                                nowPlayingMsg += '\n╰──────────────────────────────────╯\n```';
-
-                                queue.textChannel.send(nowPlayingMsg);
-                            }
-                        } catch (err) {
-                            console.error(`[Akun ${index}] [Auto-play Error]:`, err);
-
-                            queue.songs.unshift(nextSong);
-                            queue.nowPlaying = null;
-
-                            if (queue.textChannel) {
-                                queue.textChannel.send('```⚠️ Error playing next song, will retry on reconnect```');
-                            }
-                        }
-                    } else {
-                        console.warn(`[Akun ${index}] [TrackEnd] voiceState not ready for guild ${evt.guildId}, re-queuing song`);
-                        queue.songs.unshift(nextSong);
-                        queue.nowPlaying = null;
-                    }
-                }
-            }
-        });
-
-        client.lavalink.on('playerUpdate', (packet) => {
-            const queue = clientQueue.get(packet.guildId);
-
-            if (queue && packet.state) {
-                queue.position = packet.state.position;
-                queue.lastUpdate = Date.now();
-            }
-        });
+        attachLavalinkHandlers(client, { index, clientQueue, voiceStates });
     }
 
     client.on('guildMemberAdd', async member => {
         try {
+            if (!client.user) return;
+            const ownerClient = clients.find(c => c && c.user && c.guilds?.cache?.has(member.guild.id));
+            if (ownerClient && ownerClient !== client) return;
+
             const setup = welcomerManager.getSetup(member.guild.id);
 
             if (setup && setup.channelId) {
@@ -589,91 +374,7 @@ function startClient(token, index) {
 
                         await channel.send(txt);
                     } else {
-                        const { createCanvas, loadImage } = require('canvas');
-
-                        const dataDir = path.join(__dirname, 'data');
-                        const extList = ['.png', '.jpg', '.jpeg', '.webp'];
-                        let bgPath = path.join(__dirname, 'dashboard', 'public', 'welcome.jpg');
-
-                        for (const ext of extList) {
-                            const checkPath = path.join(dataDir, `welcome${ext}`);
-
-                            if (fs.existsSync(checkPath)) {
-                                bgPath = checkPath;
-                                break;
-                            }
-                        }
-
-                        const canvas = createCanvas(1024, 450);
-                        const ctx = canvas.getContext('2d');
-
-                        const background = await loadImage(bgPath);
-                        ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
-
-                        ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-                        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-                        const cleanGuild = member.guild.name.replace(/[^\x00-\x7F]/g, '').trim() || 'Server';
-                        let cleanUser = member.user.username.replace(/[^\x00-\x7F]/g, '').trim() || 'User';
-
-                        if (member.user.discriminator && member.user.discriminator !== '0') {
-                            cleanUser += `#${member.user.discriminator}`;
-                        }
-
-                        let userColor = setup.textcolor || '#ffffff';
-                        if (/^[0-9A-Fa-f]{6}$/.test(userColor)) userColor = '#' + userColor;
-
-                        ctx.textAlign = 'center';
-
-                        const lines = (setup.cardMessage || 'WELCOME TO {server}\n{user}\nMember #{count}').split('\n');
-                        let startY = 290;
-
-                        lines.forEach((line) => {
-                            let parsedLine = line
-                                .replace(/{server}/gi, cleanGuild)
-                                .replace(/{user}/gi, cleanUser)
-                                .replace(/{count}/gi, member.guild.memberCount.toString());
-
-                            if (line.toLowerCase().includes('{user}')) {
-                                ctx.font = 'bold 50px Arial';
-                                ctx.fillStyle = userColor;
-                                startY += 10;
-                            } else {
-                                ctx.font = 'bold 36px Arial';
-                                ctx.fillStyle = '#ffffff';
-                            }
-
-                            ctx.fillText(parsedLine, canvas.width / 2, startY);
-                            startY += 45;
-                        });
-
-                        const userAvatar = member.user.displayAvatarURL({
-                            format: 'png',
-                            size: 256
-                        }) || 'https://cdn.discordapp.com/embed/avatars/0.png';
-
-                        const avatar = await loadImage(userAvatar);
-
-                        const arcX = canvas.width / 2;
-                        const arcY = 140;
-                        const arcRadius = 90;
-
-                        ctx.save();
-                        ctx.beginPath();
-                        ctx.arc(arcX, arcY, arcRadius, 0, Math.PI * 2, true);
-                        ctx.closePath();
-                        ctx.clip();
-                        ctx.drawImage(avatar, arcX - arcRadius, arcY - arcRadius, arcRadius * 2, arcRadius * 2);
-                        ctx.restore();
-
-                        ctx.beginPath();
-                        ctx.arc(arcX, arcY, arcRadius, 0, Math.PI * 2, true);
-                        ctx.closePath();
-                        ctx.lineWidth = 8;
-                        ctx.strokeStyle = userColor;
-                        ctx.stroke();
-
-                        const buffer = canvas.toBuffer('image/png');
+                        const buffer = await welcomerManager.renderWelcomeCard(member, setup);
 
                         await channel.send({
                             files: [{
@@ -689,219 +390,21 @@ function startClient(token, index) {
         }
     });
 
-    client.on('messageCreate', async (message) => {
-        try {
-            if (!message.author) return;
-
-            mimicManager.handle(message, client);
-
-            const mentionsMe = message.mentions.users.has(client.user.id);
-            const isDm = message.channel.type === 'DM';
-
-            if ((mentionsMe || isDm) && message.author.id !== client.user.id) {
-                const logPath = path.join(__dirname, 'data', 'afklog.json');
-                let afkData = getAfkData();
-
-                if (afkData.logsEnabled) {
-                    let logs = [];
-
-                    if (fs.existsSync(logPath)) {
-                        logs = JSON.parse(fs.readFileSync(logPath, 'utf8'));
-                    }
-
-                    let cleanContent = message.content;
-
-                    cleanContent = cleanContent.replace(/<@!?(\d+)>/g, (match, id) => {
-                        const user = client.users.cache.get(id);
-                        return user ? `@${user.username}` : match;
-                    });
-
-                    cleanContent = cleanContent.replace(/<@&(\d+)>/g, (match, id) => {
-                        const role = message.guild ? message.guild.roles.cache.get(id) : null;
-                        return role ? `@${role.name}` : match;
-                    });
-
-                    cleanContent = cleanContent.replace(/<#(\d+)>/g, (match, id) => {
-                        const channel = client.channels.cache.get(id);
-                        return channel ? `#${channel.name}` : match;
-                    });
-
-                    cleanContent = cleanContent.replace(/<a?:(\w+):(\d+)>/g, ':$1:');
-
-                    const logEntry = {
-                        id: Date.now().toString(),
-                        user: message.author.tag,
-                        userId: message.author.id,
-                        channel: isDm ? 'DM' : message.channel.name || 'Unknown',
-                        guild: message.guild ? message.guild.name : 'Direct Message',
-                        content: cleanContent,
-                        time: new Date().toLocaleString(),
-                        link: message.url
-                    };
-
-                    logs.unshift(logEntry);
-                    if (logs.length > 50) logs = logs.slice(0, 50);
-
-                    atomicWriteJson(logPath, logs, 2);
-                }
-
-                if (afkData.isOn) {
-                    const now = Date.now();
-                    const lastReply = afkCooldowns.get(message.author.id) || 0;
-                    const startTime = afkData.startTime || 0;
-                    const cooldown = 5 * 60 * 1000;
-
-                    if (now - lastReply >= cooldown || lastReply < startTime) {
-                        const reason = afkData.reason || "I'm currently AFK.";
-
-                        try {
-                            await message.reply(`${reason}`);
-                            afkCooldowns.set(message.author.id, now);
-                        } catch (err) {
-                            console.error(`[Akun ${index}] Failed to reply to AFK ping:`, err);
-                        }
-                    }
-                }
-            }
-
-            const makeLog = (type) => ({
-                time: new Date().toLocaleString('id-ID', {
-                    timeZone: 'Asia/Jakarta'
-                }),
-                account: `Akun ${index}`,
-                type,
-                channel: message.guild ? `#${message.channel.name}` : 'DM',
-                server: message.guild ? message.guild.name : `DM with ${message.author.tag}`,
-                command: message.content
-            });
-
-            if (isAllowedUser(message.author.id) && index === 1) {
-                const igHandled = await igManager.handle(message);
-                if (igHandled) {
-                    writeActivityLog(makeLog('ig-fixer'));
-                    return;
-                }
-
-                const ytHandled = await ytManager.handle(message);
-                if (ytHandled) {
-                    writeActivityLog(makeLog('yt-fixer'));
-                    return;
-                }
-
-                const handled = await calculator.handle(message);
-                if (handled) {
-                    writeActivityLog(makeLog('calculator'));
-                    return;
-                }
-
-                const currencyHandled = await currency.handle(message);
-                if (currencyHandled) {
-                    writeActivityLog(makeLog('currency'));
-                    return;
-                }
-
-                const qrHandled = await qrManager.handle(message, client, true, index);
-                if (qrHandled) {
-                    writeActivityLog(makeLog('qr'));
-                    return;
-                }
-
-                const ipHandled = await ipCommand.handle(message);
-                if (ipHandled) {
-                    writeActivityLog(makeLog('ip'));
-                    return;
-                }
-            }
-
-            if (isAllowedUser(message.author.id)) {
-                if (message.guild && client.ttsMap && client.ttsMap.has(message.guild.id)) {
-                    if (message.channel.id === client.ttsMap.get(message.guild.id) && !message.content.startsWith(client.prefix)) {
-                        const ttsCommand = client.commands.get('tts');
-
-                        if (ttsCommand && ttsCommand.speak) {
-                            try {
-                                await ttsCommand.speak(message, client);
-                            } catch (err) {
-                                console.error(`[Akun ${index}] TTS Speak Error:`, err);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!message.content.startsWith(client.prefix)) return;
-
-            const args = message.content.slice(client.prefix.length).trim().split(/ +/);
-            const commandName = args.shift().toLowerCase();
-
-            if (!isAllowedUser(message.author.id)) return;
-
-            const command = client.commands.get(commandName);
-
-            if (!command) {
-                const responseText = clipboardManager.getResponse(commandName);
-
-                if (responseText) {
-                    const referenceId = message.reference ? message.reference.messageId : null;
-
-                    if (message.author.id === client.user.id) {
-                        try {
-                            await message.delete();
-                        } catch (e) {}
-                    } else if (message.guild && message.guild.me.permissionsIn(message.channel).has('MANAGE_MESSAGES')) {
-                        try {
-                            await message.delete();
-                        } catch (e) {}
-                    }
-
-                    if (referenceId) {
-                        try {
-                            const repliedMsg = await message.channel.messages.fetch(referenceId);
-
-                            if (repliedMsg) {
-                                await repliedMsg.reply({
-                                    content: responseText,
-                                    allowedMentions: {
-                                        repliedUser: true
-                                    }
-                                });
-                            } else {
-                                await message.channel.send(responseText);
-                            }
-                        } catch (e) {
-                            await message.channel.send(responseText);
-                        }
-                    } else {
-                        await message.channel.send(responseText);
-                    }
-
-                    writeActivityLog(makeLog('clipboard'));
-                    return;
-                }
-            }
-
-            if (!command) return;
-
-            if (disabledFor('DISABLE_MUSIC_ACCOUNTS', index) && MUSIC_COMMANDS.has(command.name || commandName)) {
-                try {
-                    await message.reply('```Music disabled for this account. Use another account for music.```');
-                } catch (_) {}
-
-                return;
-            }
-
-            if (!checkCooldown(message.author.id, commandName)) return;
-
-            writeActivityLog(makeLog('command'));
-
-            await command.execute(message, args, client);
-        } catch (error) {
-            console.error(`[Akun ${index}] Error in messageCreate:`, error);
-        }
+    client.on('messageCreate', (message) => {
+        const firstActiveClient = clients.find(c => c && c.user);
+        const firstActiveIndex = firstActiveClient ? firstActiveClient.accountIndex : (tokenEntries[0]?.index || 1);
+        return handleMessageCreate(message, {
+            client,
+            index,
+            getAfkData,
+            disabledFor,
+            firstActiveIndex
+        });
     });
 
     client.login(token).catch(error => {
         console.error(`[Akun ${index}] Failed to login:`, error.message);
+        clients[index - 1] = null;
     });
 
     return client;
@@ -912,14 +415,134 @@ tokenEntries.forEach(({ token, index }) => {
     clients[index - 1] = client;
 });
 
+// ─── Crash handling (#15) ────────────────────────────────────────────────────
+// Sebelumnya uncaughtException/unhandledRejection hanya di-log dan proses
+// setengah-rusak dibiarkan hidup ("zombie": sebagian handler bisa mati
+// diam-diam sementara dashboard tetap merespons seolah sehat).
+//
+// Perilaku exit bersifat OPT-IN via EXIT_ON_FATAL=1 (default MATI) — keputusan
+// sadar, bukan kelalaian: kami tidak bisa memverifikasi dari sini apakah
+// restart-on-crash Pterodactyl user sudah andal. Bila default menyala dan
+// restart tidak andal, bot bisa mati total saat exception pertama.
+// Urutan yang benar: (1) aktifkan restart-on-crash di panel Pterodactyl,
+// (2) baru set EXIT_ON_FATAL=1 di .env, (3) restart bot.
+// Bila gate menyala: log, tutup client Discord (graceful), lalu exit(1).
+// Fallback: paksa exit setelah 5 dtk bila shutdown menggantung.
+const EXIT_ON_FATAL = ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.EXIT_ON_FATAL || '').toLowerCase()
+);
+let _fatalExiting = false;
+
+function handleFatal(kind, error) {
+    if (_fatalExiting) return;
+    if (!EXIT_ON_FATAL) {
+        console.error(`[Anti-Crash] ${kind} — proses dibiarkan hidup (EXIT_ON_FATAL tidak aktif). Aktifkan restart Pterodactyl lalu set EXIT_ON_FATAL=1 agar bot exit & restart saat fatal.`);
+        return;
+    }
+    _fatalExiting = true;
+    console.error(`[Anti-Crash] ${kind} — EXIT_ON_FATAL=1, menutup client & exit(1)...`);
+
+    const forceTimer = setTimeout(() => {
+        console.error('[Anti-Crash] Graceful shutdown menggantung, paksa exit(1).');
+        process.exit(1);
+    }, 2500);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+
+    cleanupBeforeExit()
+        .catch(() => {})
+        .finally(() => {
+            clearTimeout(forceTimer);
+            process.exit(1);
+        });
+}
+
+function withTimeout(promise, ms) {
+    let timer;
+    return Promise.race([
+        Promise.resolve(promise),
+        new Promise((resolve) => {
+            timer = setTimeout(resolve, ms);
+            if (typeof timer.unref === 'function') timer.unref();
+        }),
+    ]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
+async function cleanupBeforeExit() {
+    try { streamBadgeManager.stopAll({ forceImmediate: true }); } catch (_) {}
+    for (const c of clients) {
+        if (c?._rpcHeartbeat) {
+            clearInterval(c._rpcHeartbeat);
+            c._rpcHeartbeat = null;
+        }
+    }
+    // Hanya tutup shared browser bila modul worker benar-benar sudah pernah di-load;
+    // jangan require('./worker/src/runner/base') saat shutdown karena memicu load
+    // playwright/sharp/tesseract secara sinkron dan bikin Ctrl+C macet berdetik-detik.
+    try {
+        const basePath = require.resolve('./worker/src/runner/base');
+        const cachedBase = require.cache[basePath];
+        if (cachedBase && cachedBase.exports && typeof cachedBase.exports.closeSharedBrowser === 'function') {
+            await withTimeout(cachedBase.exports.closeSharedBrowser(), 800);
+        }
+    } catch (_) {}
+    try {
+        const jobStorePath = require.resolve('./worker/src/jobStore');
+        require.cache[jobStorePath]?.exports?.flushSnapshot?.();
+    } catch (_) {}
+    try {
+        const msgCreatePath = require.resolve('./events/messageCreate');
+        require.cache[msgCreatePath]?.exports?.flushActivityLog?.();
+    } catch (_) {}
+    try { require('./utils/jsonStore').flushAll(); } catch (_) {}
+    try {
+        const logger = require('./logger');
+        if (typeof logger.flushLogQueue === 'function') {
+            await withTimeout(logger.flushLogQueue(), 800);
+        }
+    } catch (_) {}
+    await Promise.allSettled(
+        clients.map((c) =>
+            withTimeout(
+                (async () => {
+                    if (c?.lavalink && typeof c.lavalink.destroy === 'function') c.lavalink.destroy();
+                    if (c && typeof c.destroy === 'function') await c.destroy();
+                })(),
+                800
+            )
+        )
+    );
+}
+
+let _signalShuttingDown = false;
+function handleSignalShutdown(signal) {
+    if (_signalShuttingDown) {
+        process.exit(0);
+        return;
+    }
+    _signalShuttingDown = true;
+    console.log(`[Shutdown] Menerima ${signal} — menghentikan stream, flush data, dan menutup client...`);
+    const forceTimer = setTimeout(() => process.exit(0), 1500);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+
+    cleanupBeforeExit()
+        .catch(() => {})
+        .finally(() => {
+            clearTimeout(forceTimer);
+            process.exit(0);
+        });
+}
+
+process.on('SIGINT', () => handleSignalShutdown('SIGINT'));
+process.on('SIGTERM', () => handleSignalShutdown('SIGTERM'));
+
 process.on('unhandledRejection', (reason, promise) => {
     console.error('[Anti-Crash] Unhandled Promise Rejection:\n', reason);
+    handleFatal('Unhandled Promise Rejection', reason);
 });
 
 process.on('uncaughtException', (error, origin) => {
     console.error('[Anti-Crash] Uncaught Exception/Catch:\n', error, '\nOrigin:', origin);
-});
-
-process.on('uncaughtExceptionMonitor', (error, origin) => {
-    console.error('[Anti-Crash] Uncaught Exception Monitor:\n', error, '\nOrigin:', origin);
+    handleFatal('Uncaught Exception', error);
 });

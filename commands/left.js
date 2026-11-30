@@ -1,9 +1,18 @@
+const { manager: streamBadgeManager } = require('../streaming/manager');
+
 module.exports = {
     name: 'left',
     category: 'Music',
     description: 'Leave the voice channel and stop music',
     async execute(message, args, client) {
+        if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
+
         const guildId = message.guild.id;
+
+        const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
+        if (streamStatus && streamStatus.isRunning) {
+            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+        }
 
         // Stop music and clear queue
         const queue = client.queueManager.get(guildId);

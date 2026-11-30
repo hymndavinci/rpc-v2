@@ -17,6 +17,33 @@ function saveSnapshot() {
         atomicWriteJson(SNAPSHOT_FILE, Array.from(jobs.values()), 2);
     } catch {}
 }
+
+// ── Debounce snapshot (#7) ────────────────────────────────────────────────────
+// Sebelumnya saveSnapshot() menulis ulang SELURUH array jobs (sync) di tiap
+// mutasi — addLog() dipanggil per chunk stdout/stderr yt-dlp/ffmpeg, jadi satu
+// job download = puluhan–ratusan penulisan ulang file sinkron di event loop.
+// Sekarang mutasi hanya menjadwalkan flush 1,5 dtk (tulis terakhir menang).
+// Crash di jendela debounce kehilangan log terakhir — dapat diterima, log job
+// bukan data kritis. flushSnapshot() dipanggil di 'beforeExit' sebagai jaring
+// pengaman saat proses keluar natural.
+const SNAPSHOT_DEBOUNCE_MS = Number(process.env.JOB_SNAPSHOT_DEBOUNCE_MS || 1500);
+let snapshotTimer = null;
+function scheduleSnapshot() {
+    if (snapshotTimer) return;
+    snapshotTimer = setTimeout(() => {
+        snapshotTimer = null;
+        saveSnapshot();
+    }, SNAPSHOT_DEBOUNCE_MS);
+    if (typeof snapshotTimer.unref === 'function') snapshotTimer.unref();
+}
+function flushSnapshot() {
+    if (snapshotTimer) {
+        clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+    }
+    saveSnapshot();
+}
+process.once('beforeExit', () => { try { flushSnapshot(); } catch {} });
 function loadSnapshot() {
     try {
         if (!fs.existsSync(SNAPSHOT_FILE)) return;
@@ -88,7 +115,7 @@ function create(type, payload, callbackUrl = null) {
     };
     jobs.set(id, job);
     queue.push(id);
-    saveSnapshot();
+    scheduleSnapshot();
     return job;
 }
 
@@ -105,7 +132,7 @@ function patch(id, changes) {
     if (!job) return null;
     const updated = { ...job, ...changes };
     jobs.set(id, updated);
-    saveSnapshot();
+    scheduleSnapshot();
     return updated;
 }
 
@@ -117,12 +144,12 @@ function addLog(id, line) {
     const logs = [...job.logs, clean.slice(0, 1_000)];
     if (logs.length > 100) logs.shift();
     jobs.set(id, { ...job, logs });
-    saveSnapshot();
+    scheduleSnapshot();
 }
 
 function remove(id) {
     jobs.delete(id);
-    saveSnapshot();
+    scheduleSnapshot();
 }
 
 // ── Process registry ──────────────────────────────────────────────────────────
@@ -131,9 +158,41 @@ function registerProcess(jobId, child) { processes.set(jobId, child); }
 function unregisterProcess(jobId)      { processes.delete(jobId); }
 function getProcess(jobId)             { return processes.get(jobId) || null; }
 
+// ── Browser registry (#9) ─────────────────────────────────────────────────────
+// Playwright context per job (bukan browser — browser dipakai bersama/pool,
+// lihat worker/src/runner/base.js getSharedBrowser). Cancel/timeout menutup
+// context ini, sehingga await yang menggantung di handler (goto, waitFor,
+// screenshot) langsung reject dan slot worker terbebas.
+const browsers = new Map(); // Map<jobId, { close: () => Promise }>
+
+function registerBrowser(jobId, closable) { if (closable) browsers.set(jobId, closable); }
+function unregisterBrowser(jobId)         { browsers.delete(jobId); }
+function getBrowser(jobId)                { return browsers.get(jobId) || null; }
+async function closeBrowser(jobId) {
+    const target = browsers.get(jobId);
+    browsers.delete(jobId);
+    if (!target) return false;
+    try {
+        if (typeof target.close === 'function') await target.close();
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
 // ── Queue helpers ─────────────────────────────────────────────────────────────
 
 function dequeue()          { return queue.shift() || null; }
+function removeFromQueue(jobId) {
+    let removed = false;
+    for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i] === jobId) {
+            queue.splice(i, 1);
+            removed = true;
+        }
+    }
+    return removed;
+}
 function queueLength()      { return queue.length; }
 function incActive()        { activeCount++; }
 function decActive()        { if (activeCount > 0) activeCount--; }
@@ -150,7 +209,7 @@ function cleanup(maxAgeMs) {
             count++;
         }
     }
-    if (count > 0) saveSnapshot();
+    if (count > 0) scheduleSnapshot();
     return count;
 }
 
@@ -173,6 +232,8 @@ function stats() {
 module.exports = {
     create, get, getAll, patch, addLog, remove,
     registerProcess, unregisterProcess, getProcess,
-    dequeue, queueLength, incActive, decActive, getActive,
+    registerBrowser, unregisterBrowser, getBrowser, closeBrowser,
+    flushSnapshot, scheduleSnapshot,
+    dequeue, removeFromQueue, queueLength, incActive, decActive, getActive,
     cleanup, stats,
 };

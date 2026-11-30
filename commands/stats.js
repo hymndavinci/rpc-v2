@@ -1,16 +1,21 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const si = require('systeminformation');
-const worker = require('../utils/workerClient');
 const statusManager = require('./statusManager');
+// #32b: helper format + ringkasan worker diambil dari report.js (satu sumber
+// kebenaran) — dulu stats.js menduplikasi codeBlock/bytes/duration/percent/
+// getWorkerInfo. dirSizeSync/fileCountSync/jsonHealth tetap lokal karena
+// semantiknya berbeda dari versi report (perlindungan symlink, maxDepth).
+const { codeBlock, bytes, duration, percent, getWorkerSummary } = require('./report');
+
+let _si = null;
+function getSi() {
+  if (!_si) _si = require('systeminformation');
+  return _si;
+}
 
 const ROOT = process.cwd();
 const SECRET_KEY_RE = /(TOKEN|PASS|PASSWORD|SECRET|WEBHOOK|API|KEY|HF_TOKEN|NVIDIA|LAVALINK_PASSWORD)/i;
-
-function codeBlock(text) {
-  return '```txt\n' + String(text || '').slice(0, 1900) + '\n```';
-}
 
 function chunkLines(lines, limit = 1850) {
   const chunks = [];
@@ -30,39 +35,6 @@ function chunkLines(lines, limit = 1850) {
 
   if (current.length) chunks.push(current.join('\n'));
   return chunks;
-}
-
-function bytes(n) {
-  n = Number(n || 0);
-  if (n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
-  return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
-}
-
-function duration(msOrSec, unit = 'sec') {
-  const sec = Math.floor(unit === 'ms' ? Number(msOrSec || 0) / 1000 : Number(msOrSec || 0));
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  if (d) return `${d}d ${h}h ${m}m`;
-  if (h) return `${h}h ${m}m`;
-  if (m) return `${m}m ${s}s`;
-  return `${s}s`;
-}
-
-function percent(used, total) {
-  if (!total) return '0%';
-  return `${((Number(used || 0) / Number(total || 1)) * 100).toFixed(1)}%`;
-}
-
-function safeReadJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 function dirSizeSync(target, opts = {}) {
@@ -138,33 +110,6 @@ function fileCountSync(target, opts = {}) {
   return count;
 }
 
-function latestFile(dirName, exts = null) {
-  const dir = path.join(ROOT, dirName);
-  if (!fs.existsSync(dir)) return null;
-
-  let files = [];
-  try {
-    files = fs.readdirSync(dir)
-      .map((name) => {
-        const full = path.join(dir, name);
-        try {
-          const st = fs.statSync(full);
-          if (!st.isFile()) return null;
-          if (exts && !exts.some((ext) => name.endsWith(ext))) return null;
-          return { name, size: st.size, mtime: st.mtimeMs };
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.mtime - a.mtime);
-  } catch {
-    files = [];
-  }
-
-  return files[0] || null;
-}
-
 function listBackups() {
   const dir = path.join(ROOT, 'backups');
   if (!fs.existsSync(dir)) return [];
@@ -233,7 +178,7 @@ function commandCategories(client) {
 
 async function getDiskInfo() {
   try {
-    const list = await si.fsSize();
+    const list = await getSi().fsSize();
     const cwd = ROOT;
     let selected = null;
 
@@ -255,40 +200,6 @@ async function getDiskInfo() {
     };
   } catch {
     return null;
-  }
-}
-
-async function getWorkerInfo() {
-  if (!worker.isConfigured()) {
-    return { configured: false, status: 'not configured', latency: '-', queue: '-', health: null };
-  }
-
-  const started = Date.now();
-  try {
-    const health = await worker.getHealth();
-    const latency = `${Date.now() - started}ms`;
-    let queue = 'unavailable';
-
-    try {
-      const jobs = await worker.listJobs({ limit: 100 });
-      const list = Array.isArray(jobs.jobs) ? jobs.jobs : [];
-      const counts = list.reduce((acc, job) => {
-        const key = job.status || 'unknown';
-        acc[key] = (acc[key] || 0) + 1;
-        return acc;
-      }, {});
-      queue = `${counts.running || 0} running / ${counts.pending || 0} pending / ${counts.done || 0} done / ${counts.failed || 0} failed`;
-    } catch {}
-
-    return {
-      configured: true,
-      status: health?.status || (health?.success ? 'online' : 'online'),
-      latency,
-      queue,
-      health
-    };
-  } catch (err) {
-    return { configured: true, status: `offline (${err.message})`, latency: '-', queue: '-', health: null };
   }
 }
 
@@ -353,11 +264,12 @@ function getStatusSummary(index) {
 async function buildCompact(message, client) {
   const index = getAccountIndex(message, client);
   const proc = process.memoryUsage();
+  const si = getSi();
   const [mem, load, disk, workerInfo] = await Promise.all([
     si.mem().catch(() => null),
     si.currentLoad().catch(() => null),
     getDiskInfo(),
-    getWorkerInfo()
+    getWorkerSummary()
   ]);
 
   const backups = listBackups();
@@ -438,7 +350,7 @@ async function buildStorage() {
 }
 
 async function buildWorker() {
-  const info = await getWorkerInfo();
+  const info = await getWorkerSummary();
   return [
     '╭─ WORKER STATS',
     `│ Configured  : ${info.configured ? 'yes' : 'no'}`,

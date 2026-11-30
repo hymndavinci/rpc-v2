@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      ;(function () {
+        try {
+          /* Dark is the default (Linear-style); respect explicit 'light' and
+             resolve 'system' via prefers-color-scheme to prevent theme FOUC. */
+          var theme = localStorage.getItem('hymn_theme')
+          var isDark =
+            theme === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+              : theme !== 'light'
+          if (isDark) document.documentElement.classList.add('dark')
+          var bg = localStorage.getItem('hymn_bg')
+          if (bg && bg !== 'plain') document.documentElement.dataset.bg = bg
+        } catch (e) {}
+      })()
+    </script>
+    <title>Hymn+ Dashboard</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

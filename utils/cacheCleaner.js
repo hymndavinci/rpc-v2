@@ -3,7 +3,11 @@ const path = require('path');
 const { atomicWriteJson } = require('./atomicJson');
 
 const CACHE_DIR = path.join(__dirname, '..', 'data', 'runtime-cache');
-if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
+if (!fs.existsSync(CACHE_DIR)) {
+    try {
+        fs.mkdirSync(CACHE_DIR, { recursive: true });
+    } catch (_) {}
+}
 
 function safeSize(cache) {
     return cache && typeof cache.size === 'number' ? cache.size : 0;
@@ -171,10 +175,6 @@ function sweepClient(client, index, opts = {}) {
 
     if (removed > 0 || opts.log) {
         console.log(`[LowMemSweep] Akun ${index}: removed=${removed} users ${before.users}→${after.users}, channels ${before.channels}→${after.channels}, msg=${before.messages}, members=${before.members}, presences=${before.presences}, voice=${before.voiceStates}`);
-    }
-
-    if (typeof global.gc === 'function') {
-        try { global.gc(); } catch (_) {}
     }
 
     return { removed, before, after };

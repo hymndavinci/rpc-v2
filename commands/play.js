@@ -1,3 +1,5 @@
+const { manager: streamBadgeManager } = require('../streaming/manager');
+
 function createIdentifier(query) {
     return /^(https?:\/\/|www\.)/i.test(query) ? query : `ytsearch:${query}`;
 }
@@ -14,6 +16,7 @@ function formatDuration(ms) {
 }
 
 async function playLogic(client, guildId, query) {
+    if (!client.lavalink) return { success: false, reason: 'Lavalink tidak aktif.' };
     const identifier = createIdentifier(query);
     let result;
     try {
@@ -47,8 +50,8 @@ async function playLogic(client, guildId, query) {
 
         return { success: true, type: 'queue', track };
     } else {
-        const voiceState = client.lavalinkVoiceStates[guildId];
-        if (!voiceState || !voiceState.token) {
+        const voiceState = client.lavalinkVoiceStates?.[guildId];
+        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
             return { success: false, reason: 'Bot not connected to voice. Use !join first.' };
         }
 
@@ -75,16 +78,22 @@ module.exports = {
     playLogic,
     async execute(message, args, client) {
         if (!message.guild) return message.channel.send('```This command only works in servers```');
+        if (!client.lavalink) return message.reply('Lavalink tidak aktif.');
 
         if (client.ttsMap) client.ttsMap.delete(message.guild.id);
 
         if (!args.length) return message.channel.send('```Please provide a song name or URL```');
 
+        const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
+        if (streamStatus && streamStatus.isRunning) {
+            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+        }
+
         // Cek apakah bot sudah di VC (via !join), kalau belum coba join dari VC user
         const guildId = message.guild.id;
-        const voiceState = client.lavalinkVoiceStates[guildId];
+        const voiceState = client.lavalinkVoiceStates?.[guildId];
 
-        if (!voiceState || !voiceState.token) {
+        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
             // Bot belum join — coba join dari VC user
             const vc = message.member?.voice?.channel;
             if (!vc) return message.channel.send('```Bot not in voice channel. Use !join first or join a VC```');
@@ -109,8 +118,8 @@ module.exports = {
                 if (vs && vs.token && vs.sessionId && vs.endpoint) break;
             }
 
-            const vsCheck = client.lavalinkVoiceStates[guildId];
-            if (!vsCheck || !vsCheck.token) {
+            const vsCheck = client.lavalinkVoiceStates?.[guildId];
+            if (!vsCheck || !vsCheck.token || !vsCheck.sessionId || !vsCheck.endpoint) {
                 return message.channel.send('```Voice connection timed out. Try !join first then !play```');
             }
         }
@@ -123,11 +132,12 @@ module.exports = {
             }
 
             if (result.type === 'queue') {
+                const q = client.queueManager.get(guildId);
                 let response = '```\n';
                 response += '╭─[ ADDED TO QUEUE ]─╮\n\n';
                 response += `  Title: ${result.track.info.title}\n`;
                 response += `  Artist: ${result.track.info.author}\n`;
-                response += `  Position: ${client.queueManager.get(guildId).songs.length}\n`;
+                response += `  Position: ${q ? q.songs.length : '?'}\n`;
                 response += '\n╰──────────────────────────────────╯\n```';
                 message.channel.send(response);
             } else {

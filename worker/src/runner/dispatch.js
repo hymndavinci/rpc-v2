@@ -65,6 +65,30 @@ async function sendCallback(job) {
     catch (e) { console.error(`[webhook] callback failed for job ${job.id}: ${e.message}`); }
 }
 
+// Batas waktu keseluruhan per job (#9). Memakai cfg.JOB_TIMEOUT_MS yang sama
+// dengan timeout runCommand yt-dlp/ffmpeg (default 15 menit, bisa di-override
+// lewat env JOB_TIMEOUT_MS). Job legit terlama yang ada di kode adalah
+// download/convert yt-dlp-ffmpeg (dibatasi 15 mnt oleh runCommand sendiri)
+// dan screenshot Playwright (maks ~3 mnt dari seluruh wait-nya); 15 menit
+// memberi margin besar di atas keduanya. Job yang melewati batas ini
+// dianggap hang dan digagalkan agar tidak mengunci slot selamanya.
+const JOB_TIMEOUT_MS = Number(cfg.JOB_TIMEOUT_MS) || 900_000;
+
+function releaseJobResources(jobId) {
+    // Matikan child process (yt-dlp/ffmpeg) bila ada ...
+    const child = store.getProcess(jobId);
+    if (child) {
+        try { child.kill('SIGKILL'); } catch (_) {}
+        store.unregisterProcess(jobId);
+    }
+    // ... dan tutup context Playwright job ini (browser pool tetap hidup).
+    // Await yang menggantung di handler (goto/waitFor/screenshot) akan reject
+    // begitu context ditutup.
+    if (typeof store.closeBrowser === 'function') {
+        Promise.resolve(store.closeBrowser(jobId)).catch(() => {});
+    }
+}
+
 function processQueue() {
     while (store.getActive() < cfg.MAX_CONCURRENT && store.queueLength() > 0) {
         const jobId = store.dequeue();
@@ -73,18 +97,64 @@ function processQueue() {
         if (!job || job.status === 'cancelled') continue;
         store.incActive();
         store.patch(jobId, { status: 'processing', startedAt: Date.now() });
+
+        // Slot HARUS terbebas tepat sekali, bahkan bila runJob tidak pernah
+        // settle (hang murni tanpa handle aktif). Timeout melepaskannya;
+        // .finally() menjadi no-op bila timeout sudah lebih dulu jalan.
+        let slotReleased = false;
+        const releaseSlot = () => {
+            if (slotReleased) return;
+            slotReleased = true;
+            store.decActive();
+            processQueue();
+        };
+
+        const timeoutTimer = setTimeout(() => {
+            releaseJobResources(jobId);
+            const current = store.get(jobId);
+            if (current && (current.status === 'processing' || current.status === 'queued')) {
+                const timeoutLabel = JOB_TIMEOUT_MS >= 60_000
+                    ? `${Math.round(JOB_TIMEOUT_MS / 60_000)} menit`
+                    : `${Math.round(JOB_TIMEOUT_MS / 100) / 10} detik`;
+                store.patch(jobId, {
+                    status: 'failed',
+                    error: `Job timeout setelah ${timeoutLabel}`,
+                    finishedAt: Date.now(),
+                });
+                sendCallback(store.get(jobId));
+            }
+            releaseSlot();
+        }, JOB_TIMEOUT_MS);
+        // Sengaja TIDAK di-unref: timer ini adalah jaring pengaman terakhir.
+
         runJob(job)
-            .then(result => { store.patch(jobId, { status: 'done', result, finishedAt: Date.now() }); sendCallback(store.get(jobId)); })
-            .catch(err => {
+            .then(result => {
+                clearTimeout(timeoutTimer);
                 const current = store.get(jobId);
-                if (current && current.status === 'cancelled') {
+                if (!current) return;
+                // Jangan timpa status terminal: job yang di-cancel/timeout
+                // tidak boleh berubah menjadi 'done' bila handler-nya akhirnya
+                // selesai (bug lama: hanya .catch yang mengecek 'cancelled').
+                if (current.status === 'cancelled' || current.status === 'failed' || current.status === 'done') return;
+                store.patch(jobId, { status: 'done', result, finishedAt: Date.now() });
+                sendCallback(store.get(jobId));
+            })
+            .catch(err => {
+                clearTimeout(timeoutTimer);
+                const current = store.get(jobId);
+                if (!current) return;
+                if (current.status === 'cancelled') {
                     sendCallback(current);
                     return;
                 }
+                // Sudah terminal (mis. timeout lebih dulu patch 'failed'):
+                // jangan timpa error timeout dengan error turunan (mis.
+                // "Target page, context or browser has been closed").
+                if (current.status === 'failed' || current.status === 'done') return;
                 store.patch(jobId, { status: 'failed', error: err.message || String(err), finishedAt: Date.now() });
                 sendCallback(store.get(jobId));
             })
-            .finally(() => { store.decActive(); processQueue(); });
+            .finally(releaseSlot);
     }
 }
 

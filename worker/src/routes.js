@@ -12,9 +12,30 @@ const path    = require('path');
 const cfg      = require('./config');
 const store    = require('./jobStore');
 const runner   = require('./runner');
+const { signFileUrl } = require('./fileAuth');
 const { requireAuth, requireUrl, requireOptionalUrl } = require('./middleware');
 
 const router = express.Router();
+
+// Batas antrean worker (#9): tolak submit baru bila antrean menunggu sudah
+// > 50 job. Tanpa batas, banjir submit menumpuk job di memori tanpa henti.
+const MAX_QUEUE_LENGTH = Number(process.env.WORKER_MAX_QUEUE || 50);
+
+// Tolak submit job baru (POST /jobs/<type>) bila antrean penuh. Route lain
+// (GET, cancel POST /jobs/:id/cancel, DELETE) tidak dibatasi.
+router.use('/jobs', (req, res, next) => {
+    if (req.method !== 'POST') return next();
+    const segments = req.path.split('/').filter(Boolean);
+    if (segments.length !== 1) return next(); // bukan route submit (/jobs/<type>)
+    if (store.queueLength() > MAX_QUEUE_LENGTH) {
+        return res.status(429).json({
+            success: false,
+            error: `Antrean worker penuh (${store.queueLength()} menunggu, maks ${MAX_QUEUE_LENGTH}). Coba lagi nanti.`,
+            queued: store.queueLength(),
+        });
+    }
+    next();
+});
 
 function submitJob(type, payload, callbackUrl) {
     const job = store.create(type, payload, callbackUrl || null);
@@ -42,7 +63,9 @@ function recoverScreenshotJobFromOutput(id) {
             payload: {},
             result: {
                 fileName: hit.fileName,
-                fileUrl: `${cfg.PUBLIC_URL}/files/${encodeURIComponent(hit.fileName)}`,
+                // #11: URL file harus bertanda tangan (seperti fileUrl()
+                // di runner/base.js) agar bisa diunduh bot tanpa 401.
+                fileUrl: signFileUrl(`${cfg.PUBLIC_URL}/files/${encodeURIComponent(hit.fileName)}`),
                 sizeMb: Number((hit.size / 1024 / 1024).toFixed(2)),
                 recovered: true,
             },
@@ -71,15 +94,26 @@ router.get('/', (req, res) => {
     });
 });
 
+// Cache hasil walk direktori output (#23b): /health dipoll tiap 4 dtk dan
+// sebelumnya me-walk seluruh worker/outputs (readdir + stat per file, sync)
+// di tiap panggilan. Walk di-cache 30 dtk; memori/uptime/antrean tetap live.
+const HEALTH_DISK_CACHE_TTL_MS = 30_000;
+let healthDiskCache = { at: 0, usedMb: 0 };
+
 router.get('/health', (req, res) => {
     const mem = process.memoryUsage();
-    let diskUsedMb = 0;
-    try {
-        const files = fs.readdirSync(cfg.OUTPUT_DIR);
-        for (const f of files) {
-            try { diskUsedMb += fs.statSync(path.join(cfg.OUTPUT_DIR, f)).size / 1024 / 1024; } catch {}
-        }
-    } catch {}
+    const now = Date.now();
+    let diskUsedMb = healthDiskCache.usedMb;
+    if (now - healthDiskCache.at > HEALTH_DISK_CACHE_TTL_MS) {
+        diskUsedMb = 0;
+        try {
+            const files = fs.readdirSync(cfg.OUTPUT_DIR);
+            for (const f of files) {
+                try { diskUsedMb += fs.statSync(path.join(cfg.OUTPUT_DIR, f)).size / 1024 / 1024; } catch {}
+            }
+        } catch {}
+        healthDiskCache = { at: now, usedMb: diskUsedMb };
+    }
     res.json({
         success: true, status: 'online',
         uptime: Math.floor(process.uptime()),
@@ -181,8 +215,8 @@ router.post('/jobs/qr', requireAuth, (req, res) => {
 
 // pdf — convert halaman web ke PDF
 router.post('/jobs/pdf', requireAuth, requireUrl, (req, res) => {
-    const { url, width, height, callbackUrl } = req.body;
-    const job = submitJob('pdf', { url, width, height }, callbackUrl);
+    const { url, width, height, format, landscape, callbackUrl } = req.body;
+    const job = submitJob('pdf', { url, width, height, format, landscape }, callbackUrl);
     res.json({ success: true, jobId: job.id, statusUrl: `/jobs/${job.id}` });
 });
 
@@ -218,9 +252,12 @@ router.post('/jobs/whois', requireAuth, (req, res) => {
 
 // dns — DNS lookup
 router.post('/jobs/dns', requireAuth, (req, res) => {
-    const { domain, types, callbackUrl } = req.body;
+    const { domain, types, type, callbackUrl } = req.body;
     if (!domain) return res.status(400).json({ success: false, error: 'domain wajib diisi' });
-    const job = submitJob('dns', { domain, types }, callbackUrl);
+    const resolvedTypes = (types !== undefined && types !== null && types !== '')
+        ? types
+        : ((type !== undefined && type !== null && type !== '') ? type : undefined);
+    const job = submitJob('dns', { domain, types: resolvedTypes }, callbackUrl);
     res.json({ success: true, jobId: job.id, statusUrl: `/jobs/${job.id}` });
 });
 
@@ -428,7 +465,11 @@ router.get('/jobs', requireAuth, (req, res) => {
     let list = store.getAll();
     if (status) list = list.filter(j => j.status === status);
     if (type)   list = list.filter(j => j.type   === type);
-    list = list.slice(0, Number(limit));
+    // #16: clamp limit maks 100 (?limit=100000 sebelumnya mengembalikan semua
+    // job beserta log-nya — payload MB-an tiap poll 4 dtk). Log tidak
+    // disertakan di list; klien yang butuh log memakai GET /jobs/:id.
+    const clampedLimit = Math.max(1, Math.min(100, Number(limit) || 100));
+    list = list.slice(0, clampedLimit).map(({ logs, ...job }) => job);
     res.json({ success: true, count: list.length, jobs: list });
 });
 
@@ -443,8 +484,19 @@ router.post('/jobs/:id/cancel', requireAuth, (req, res) => {
     if (!job) return res.status(404).json({ success: false, error: 'Job tidak ditemukan' });
     if (job.status === 'done' || job.status === 'failed')
         return res.status(400).json({ success: false, error: `Job sudah ${job.status}, tidak bisa dicancel` });
+    if (job.status === 'queued' && typeof store.removeFromQueue === 'function') {
+        store.removeFromQueue(job.id);
+    }
     const child = store.getProcess(job.id);
-    if (child) { child.kill('SIGKILL'); store.unregisterProcess(job.id); }
+    if (child) {
+        try { child.kill('SIGKILL'); } catch {}
+        store.unregisterProcess(job.id);
+    }
+    // #9: tutup juga context Playwright job ini — sebelumnya cancel hanya
+    // mengubah label untuk job screenshot/scrape (browser tidak terdaftar).
+    if (typeof store.closeBrowser === 'function') {
+        Promise.resolve(store.closeBrowser(job.id)).catch(() => {});
+    }
     store.patch(job.id, { status: 'cancelled', finishedAt: Date.now() });
     res.json({ success: true, message: 'Job dibatalkan' });
 });

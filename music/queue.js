@@ -1,5 +1,9 @@
-const DEFAULT_MAX_QUEUE_SIZE = parseInt(process.env.MUSIC_MAX_QUEUE_SIZE || '50', 10);
-const DEFAULT_HISTORY_LIMIT = parseInt(process.env.MUSIC_HISTORY_LIMIT || '5', 10);
+function parsePositiveIntEnv(raw, fallback) {
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+const DEFAULT_MAX_QUEUE_SIZE = parsePositiveIntEnv(process.env.MUSIC_MAX_QUEUE_SIZE, 50);
+const DEFAULT_HISTORY_LIMIT = parsePositiveIntEnv(process.env.MUSIC_HISTORY_LIMIT, 5);
 
 function compactTrack(track) {
     if (!track) return null;
@@ -25,6 +29,7 @@ class Queue {
         this.client = options.client || null;
         this.maxQueueSize = options.maxQueueSize || DEFAULT_MAX_QUEUE_SIZE;
         this.historyLimit = options.historyLimit || DEFAULT_HISTORY_LIMIT;
+        this._autoplayInFlight = new Set();
     }
 
     get(guildId) {
@@ -71,6 +76,7 @@ class Queue {
 
     delete(guildId) {
         this.queues.delete(guildId);
+        this._autoplayInFlight.delete(guildId);
     }
 
     addSong(guildId, song) {
@@ -143,10 +149,12 @@ class Queue {
     }
 
     async fillAutoplayQueue(client, guildId) {
+        if (!client?.lavalink) return;
         const queue = this.get(guildId);
         if (!queue || !queue.autoplay) return;
 
         if (queue.songs.length >= 5) return;
+        if (this._autoplayInFlight.has(guildId)) return;
 
         const lastTrack = queue.songs.length > 0
             ? queue.songs[queue.songs.length - 1]
@@ -154,23 +162,27 @@ class Queue {
 
         if (!lastTrack) return;
 
+        this._autoplayInFlight.add(guildId);
         try {
             const author = lastTrack.info?.author || '';
             const searchIdentifier = `ytsearch:${author} mix`;
             const res = await client.lavalink.loadTracks(searchIdentifier);
 
+            const currentQueue = this.get(guildId);
+            if (!currentQueue || !currentQueue.autoplay) return;
+
             if (res.loadType === 'search' || res.loadType === 'track') {
                 const tracks = res.loadType === 'search' ? res.data : [res.data];
                 if (tracks && tracks.length > 0) {
                     const existingUris = new Set([
-                        ...queue.history.map(t => t.info.uri),
-                        ...queue.songs.map(t => t.info.uri),
-                        queue.nowPlaying ? queue.nowPlaying.info.uri : null
+                        ...currentQueue.history.map(t => t.info.uri),
+                        ...currentQueue.songs.map(t => t.info.uri),
+                        currentQueue.nowPlaying ? currentQueue.nowPlaying.info.uri : null
                     ].filter(Boolean));
                     const existingTitles = new Set([
-                        ...queue.history.map(t => String(t.info.title || '').toLowerCase()),
-                        ...queue.songs.map(t => String(t.info.title || '').toLowerCase()),
-                        queue.nowPlaying ? String(queue.nowPlaying.info.title || '').toLowerCase() : null
+                        ...currentQueue.history.map(t => String(t.info.title || '').toLowerCase()),
+                        ...currentQueue.songs.map(t => String(t.info.title || '').toLowerCase()),
+                        currentQueue.nowPlaying ? String(currentQueue.nowPlaying.info.title || '').toLowerCase() : null
                     ].filter(Boolean));
 
                     const newTracks = tracks.filter(t =>
@@ -181,13 +193,15 @@ class Queue {
                     newTracks.sort(() => Math.random() - 0.5);
 
                     for (const t of newTracks) {
-                        if (queue.songs.length >= 5) break;
+                        if (currentQueue.songs.length >= 5) break;
                         this.addSong(guildId, t);
                     }
                 }
             }
         } catch (e) {
             console.error('[Autoplay Fetching Error]:', e.message || e);
+        } finally {
+            this._autoplayInFlight.delete(guildId);
         }
     }
 }

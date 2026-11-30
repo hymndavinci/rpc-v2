@@ -9,7 +9,7 @@ const CLEAN_DIRS = [
   'temp',
   'downloads',
   'worker/tmp',
-  'worker/output',
+  'worker/outputs',
   'worker/downloads',
   'worker/cache'
 ];
@@ -75,10 +75,6 @@ module.exports = {
           const full = path.join(process.cwd(), dir);
           cleaned.push({ dir, count: fs.existsSync(full) ? fs.readdirSync(full).length : 0, bytes: fs.existsSync(full) ? dirSize(full) : 0, skipped: !fs.existsSync(full) });
         }
-      }
-
-      if (!dry && typeof global.gc === 'function') {
-        try { global.gc(); } catch (_) {}
       }
 
       const memAfter = process.memoryUsage();

@@ -86,10 +86,14 @@ function saveCache(accountIndex, cache) {
     writeJson(getCachePath(accountIndex), cache);
 }
 
+function safeCodePoint(cp, fallback) {
+    return Number.isInteger(cp) && cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : fallback;
+}
+
 function decodeHtmlEntities(value = '') {
     return String(value)
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/&#(\d+);/g, (m, n) => safeCodePoint(Number(n), m))
+        .replace(/&#x([0-9a-f]+);/gi, (m, n) => safeCodePoint(parseInt(n, 16), m))
         .replace(/&amp;/g, '&')
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
@@ -327,7 +331,7 @@ class QuestCatalogWatcher {
     }
 
     async tryRunEligibleQuests(newCatalogQuests) {
-        if (this.processing) return;
+        if (this.processing) return false;
         this.processing = true;
 
         try {
@@ -353,8 +357,8 @@ class QuestCatalogWatcher {
             });
 
             try {
-                await bridge.startAll();
-                return true;
+                const result = await bridge.startAll();
+                return Boolean(result && result.ok === true);
             } finally {
                 try {
                     if (bridge.client?.websocketManager?.destroy) await bridge.client.websocketManager.destroy().catch(() => {});

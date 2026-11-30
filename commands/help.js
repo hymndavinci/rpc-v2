@@ -48,6 +48,9 @@ const PAGES = {
       [cmd(p, 'queue'), 'show current queue'],
       [cmd(p, 'skip'), 'skip current track'],
       [cmd(p, 'stop'), 'stop and clear queue'],
+      [cmd(p, 'pause'), 'pause (queue kept)'],
+      [cmd(p, 'resume'), 'resume paused track'],
+      [cmd(p, 'nowplaying'), 'show current track + position'],
       [cmd(p, 'volume <0-500>'), 'set volume'],
       [cmd(p, 'loop [track|queue|none]'), 'loop mode'],
       [cmd(p, 'autoplay'), 'toggle autoplay'],
@@ -55,8 +58,13 @@ const PAGES = {
       [cmd(p, 'fav add|list|remove|load'), 'music favorites'],
       [cmd(p, 'tts on|off'), 'speak channel text in VC'],
       [cmd(p, 'rec [stop]'), 'voice recorder'],
+      [cmd(p, 'stream [channel_id|status|stop]'), 'Go Live stream badge farmer in VC'],
+      [cmd(p, 'unstream'), 'stop stream and leave VC'],
     ],
-    footer: ['Aliases: volume = vol/v, loop = l/repeat, fav = favorite/favourite.']
+    footer: [
+      'Aliases: volume = vol/v, loop = l/repeat, fav = favorite/favourite, nowplaying = np, leave = alias of left.',
+      'Stream aliases: stream = golive/streambadge, unstream = stopstream/streamstop.'
+    ]
   },
 
   media: {
@@ -71,8 +79,29 @@ const PAGES = {
       [cmd(p, 'compress <url> [crf] [h]'), 'compress video'],
       [cmd(p, 'gif <url> [start] [duration]'), 'make GIF'],
       [cmd(p, 'convert <file_url> [format]'), 'convert media/file'],
+      [cmd(p, 'tt <tiktok_url>'), 'TikTok video/slide downloader'],
+      [cmd(p, 'ttmp3 <tiktok_url>'), 'TikTok audio downloader'],
+      [cmd(p, 'ytmp3 <youtube_url>'), 'YouTube audio downloader'],
+      [cmd(p, 'ytmp4 <youtube_url> [360/480/720/1080]'), 'YouTube video downloader'],
+      [cmd(p, 'spdl <spotify_track_url>'), 'Spotify track downloader'],
+      [cmd(p, 'ig <instagram_url>'), 'Instagram post/reel downloader'],
+      [cmd(p, 'fb <facebook_url>'), 'Facebook video downloader'],
+      [cmd(p, 'threads <threads_url>'), 'Threads media downloader'],
+      [cmd(p, 'capcut <capcut_url>'), 'CapCut downloader'],
+      [cmd(p, 'pindl <pinterest_url>'), 'Pinterest media downloader'],
+      [cmd(p, 'mf <mediafire_url>'), 'MediaFire direct downloader'],
+      [cmd(p, 'tourl'), 'upload replied/attached file to URL'],
+      [cmd(p, 'mirror <url>'), 'mirror URL to GoFile/Pixeldrain/Catbox/TmpFiles'],
+      [cmd(p, 'reupload'), 'reply attachment and create mirrors'],
+      [cmd(p, 'gofile'), 'upload replied/URL file to GoFile'],
+      [cmd(p, 'pixeldrain'), 'upload replied/URL file to Pixeldrain'],
+      [cmd(p, 'catbox'), 'upload replied/URL file to Catbox'],
+      [cmd(p, 'imghost'), 'image mirror to Telegraph/Catbox/TmpFiles'],
+      [cmd(p, 'hd'), 'enhance replied/attached image'],
+      [cmd(p, 'removebg'), 'remove image background'],
+      [cmd(p, 'txt2img <prompt>'), 'AI image generator; needs NEOXR_APIKEY'],
     ],
-    footer: ['Heavy jobs use embedded worker on /worker-api.']
+    footer: ['Heavy jobs use embedded worker on /worker-api.', 'OURIN donor commands use external APIs; large files fall back to URL. Mirror limit via MIRROR_MAX_SIZE_MB.']
   },
 
   web: {
@@ -110,9 +139,16 @@ const PAGES = {
       [cmd(p, 'passgen [len] [count]'), 'password generator'],
       [cmd(p, 'minify js|css|html <text|url>'), 'minify'],
       [cmd(p, 'diff <A> || <B>'), 'text diff'],
-      [cmd(p, 'calculator <expr>'), 'math calculator'],
-      [cmd(p, 'currency <amount> <from> <to>'), 'currency convert'],
+      [cmd(p, 'repo <owner/name>'), 'GitHub repo info'],
+      [cmd(p, 'ghuser <username>'), 'GitHub user info'],
+      [cmd(p, 'npms <query>'), 'npm package search'],
+      [cmd(p, 'short <url>'), 'shorten URL'],
+      [cmd(p, 'httpcat <code>'), 'HTTP status cat image'],
+      [cmd(p, 'carbon <code>'), 'carbon-style code image'],
     ],
+    // calculator & currency are auto-handlers, not !commands (they trigger
+    // on bare messages and fail if prefixed) — documented here, not as rows.
+    footer: ['No-prefix auto-handlers: send "2+2" for calculator, "100 usd to idr" for currency.'],
   },
 
   text: {
@@ -124,6 +160,9 @@ const PAGES = {
       [cmd(p, 'qr <text|url>'), 'generate QR'],
       [cmd(p, 'imginfo <image_url>'), 'image info'],
       [cmd(p, 'ocr <image_url>'), 'OCR image'],
+      [cmd(p, 'wiki <query>'), 'Wikipedia summary'],
+      [cmd(p, 'tr [lang] <text>'), 'translate text'],
+      [cmd(p, 'lyrics <song>'), 'lyrics search'],
       [cmd(p, 'say <text>'), 'send text'],
       [cmd(p, 'dm <user_id> <text>'), 'DM user'],
     ],
@@ -132,12 +171,13 @@ const PAGES = {
   net: {
     title: 'NETWORK / DOMAIN',
     rows: (p) => [
-      [cmd(p, 'ip <ip/domain>'), 'IP lookup'],
       [cmd(p, 'geo <ip/domain>'), 'geo lookup'],
       [cmd(p, 'dns <domain>'), 'DNS records'],
       [cmd(p, 'whois <domain>'), 'WHOIS lookup'],
       [cmd(p, 'ping'), 'client latency'],
     ],
+    // ip lookup is an auto-handler (bare "ip <target>"), not a !command.
+    footer: ['No-prefix auto-handler: send "ip 8.8.8.8" for IP lookup.'],
   },
 
   system: {
@@ -165,29 +205,23 @@ const PAGES = {
       [cmd(p, 'ask <message>'), 'alias for ai'],
       [cmd(p, 'chat <message>'), 'alias for ai'],
       [cmd(p, 'img <prompt>'), 'AI image'],
-      [cmd(p, 'waifu'), 'anime image'],
-      [cmd(p, 'neko'), 'anime image'],
-      [cmd(p, 'hug / pat / slap'), 'reaction image'],
+      [cmd(p, 'waifu'), 'anime image (NSFW in NSFW channels)'],
+      [cmd(p, 'neko'), 'anime image (NSFW in NSFW channels)'],
+      [cmd(p, 'hug / pat / slap / kiss / kill'), 'reaction image'],
+      [cmd(p, 'blowjob / hentai / anal / boobs'), 'NSFW (NSFW channels/DM only)'],
     ],
-    footer: ['Some AI commands need API/provider config.']
+    footer: ['Waifu commands are dynamic (waifuManager) — no separate files.', 'Some AI commands need API/provider config.']
   },
 
   auto: {
-    title: 'AUTOMATION / DASHBOARD FEATURES',
+    title: 'AUTOMATION',
     rows: (p) => [
-      [cmd(p, 'afk'), 'AFK system via dashboard'],
-      [cmd(p, 'rpc'), 'RPC via dashboard'],
-      [cmd(p, 'reaction'), 'auto reaction via dashboard'],
-      [cmd(p, 'mirror'), 'mirror via dashboard'],
       [cmd(p, 'mimic <user_id>'), 'mimic a user'],
-      [cmd(p, 'auto-msg'), 'auto message via dashboard'],
-      [cmd(p, 'timed-msg'), 'scheduled message via dashboard'],
-      [cmd(p, 'clipboard'), 'clipboard bridge via dashboard'],
-      [cmd(p, 'welcomer'), 'welcomer via dashboard'],
       [cmd(p, 'rec'), 'voice recorder via dashboard/command'],
-      [cmd(p, 'qr setup'), 'QR manager flow if enabled'],
     ],
-    footer: ['Bio updater stays disabled/no-op.']
+    // afk/rpc/reaction/auto-msg/timed-msg/clipboard/welcomer are dashboard-only
+    // (no !command) — documented here so users don't try !afk etc.
+    footer: ['AFK, RPC, Reaction, Auto-msg, Timed-msg, Clipboard, Welcomer: dashboard only (no !command).', 'QR login flow: send "qr" in DM (account 1).', 'Bio updater stays disabled/no-op.']
   },
 
   worker: {
@@ -212,6 +246,7 @@ const PAGES = {
       [cmd(p, 'autopilot site <url>'), 'website scan + headers + robots + sitemap + screenshot'],
       [cmd(p, 'autopilot <url>'), 'alias for autopilot site'],
       [cmd(p, 'autopilot user <id|mention|username>'), 'Discord user lookup + avatar/banner'],
+      [cmd(p, 'dcuser <id|mention|username|tag>'), 'Discord user info + avatar/banner'],
       [cmd(p, 'profilecard <id|mention|username>'), 'generate Discord profile card image'],
       [cmd(p, 'panic'), 'clean cache/tmp/worker output + health report'],
       [cmd(p, 'panic --dry'), 'preview cleanup without deleting files'],
@@ -231,7 +266,7 @@ const PAGES = {
       [cmd(p, 'backup clean 5'), 'keep latest 5 backups'],
       [cmd(p, 'backup help'), 'backup help'],
     ],
-    footer: ['Backup includes worker/, bin/, dashboard/, commands/, utils/, docs/.']
+    footer: ['Backup includes commands/, dashboard/, utils/, music/, quests/, cloner/, worker/, bin/, data/, web/, streaming/, events/.']
   },
 
   rpc: {
@@ -251,6 +286,7 @@ const ALIASES = {
   cmd: 'index',
   all: 'all',
   downloader: 'media',
+  downloads: 'media',
   download: 'media',
   website: 'web',
   seo: 'web',
@@ -258,6 +294,7 @@ const ALIASES = {
   utility: 'dev',
   util: 'dev',
   image: 'text',
+  search: 'text',
   img: 'text',
   network: 'net',
   domain: 'net',
@@ -396,3 +433,8 @@ module.exports = {
     ], [`Unknown page: ${rawPage}`]));
   }
 };
+
+// Diekspor untuk smoke test (tests/help-entries.test.js) — loader mengabaikan
+// properti tambahan di luar name/aliases/execute.
+module.exports.PAGES = PAGES;
+module.exports.ALIASES = ALIASES;

@@ -17,7 +17,7 @@ class QuestManager {
         let prefix = '';
         if (typeof questId === 'string') {
             const q = this.get(questId);
-            const name = q ? (q.config.messages.quest_name || q.config.application.name) : questId;
+            const name = q ? (q.config?.messages?.quest_name || q.config?.application?.name || questId) : questId;
             prefix = `[${name}] `;
         } else {
             msg = questId;
@@ -26,9 +26,10 @@ class QuestManager {
     }
 
     static fromResponse(client, response) {
-        const quests = response.quests
+        const raw = Array.isArray(response) ? response : (response?.quests ?? []);
+        const quests = raw
             .map((quest) => Quest.create(quest))
-            .filter((quest) => true);
+            .filter((quest) => Boolean(quest));
         return new QuestManager(client, quests);
     }
 
@@ -86,7 +87,11 @@ class QuestManager {
             await this.enroll(quest);
         }
 
-        const config = quest.config.task_config || quest.config.task_config_v2;
+        const config = quest.config?.task_config || quest.config?.task_config_v2;
+        if (!config || !config.tasks) {
+            this.log(quest.id, 'Unsupported or missing Task Config.');
+            return;
+        }
         const tasks = config.tasks;
 
         const playTask = Object.keys(tasks).find(k => k === 'PLAY_ON_DESKTOP');
@@ -120,10 +125,16 @@ class QuestManager {
         return code === 400 || message.includes('400') || message.includes('bad request');
     }
 
+    isFatalHttpError(error) {
+        const status = Number(error?.status || error?.statusCode || error?.rawError?.code);
+        return status === 401 || status === 403 || status === 404;
+    }
+
     async refreshQuest(quest) {
         try {
             const res = await this.client.rest.get('/quests/@me');
-            const remoteQuest = res.quests.find(q => q.id === quest.id);
+            const list = Array.isArray(res) ? res : (res?.quests ?? []);
+            const remoteQuest = list.find(q => q.id === quest.id);
             if (remoteQuest?.user_status) {
                 quest.updateUserStatus(remoteQuest.user_status);
                 return remoteQuest;
@@ -202,42 +213,67 @@ class QuestManager {
     async verifyProgress(questId) {
         try {
             const res = await this.client.rest.get('/quests/@me');
-            const remoteQuest = res.quests.find(q => q.id === questId);
-            return remoteQuest?.user_status?.progress;
+            const list = Array.isArray(res) ? res : (res?.quests ?? []);
+            const remoteQuest = list.find(q => q.id === questId);
+            return remoteQuest?.user_status?.progress ?? null;
         } catch (e) {
             return null;
         }
     }
 
     async runPlay(quest, taskConfig, taskName) {
-        const appId = quest.config.application.id;
-        const appName = quest.config.application.name;
+        const appId = quest.config?.application?.id;
+        const appName = quest.config?.application?.name || 'Application';
         this.log(quest.id, `Task: PLAY_ON_DESKTOP (${appName})`);
 
-        const target = taskConfig.target;
-        let current = quest.userStatus?.progress?.[taskName]?.value || 0;
+        const target = Number(taskConfig.target || 0);
+        let current = this.getProgressValue(quest, taskName);
+        let failures = 0;
+        const maxFailures = Number(process.env.QUEST_MAX_TASK_FAILURES || 8);
 
         while (current < target && !this.stopped) {
             try {
-                this.log(quest.id, `Heartbeat... Progress: ${current}/${target}s`);
+                this.log(quest.id, `Heartbeat... Progress: ${Math.floor(current)}/${target}s`);
                 const res = await this.heartbeat(quest.id, appId, false);
-                const newProgress = res.user_status?.progress?.[taskName]?.value;
-                if (newProgress) current = newProgress;
+                this.updateQuestFromResponse(quest, res);
+                failures = 0;
+
+                const newProgress = Number(res?.user_status?.progress?.[taskName]?.value ?? this.getProgressValue(quest, taskName));
+                if (!isNaN(newProgress) && newProgress > 0) current = newProgress;
                 else current += 30;
+
+                if (quest.isCompleted() || res?.completed_at || res?.user_status?.completed_at) {
+                    this.log(quest.id, 'COMPLETED!');
+                    break;
+                }
 
                 if (current >= target) {
                     this.log(quest.id, 'Target reached locally. Verifying...');
                     const realProgressObj = await this.verifyProgress(quest.id);
-                    const realValue = realProgressObj?.[taskName]?.value;
 
-                    if (realValue !== undefined && realValue < target) {
-                        this.log(quest.id, `Correction: Real progress is ${realValue}/${target}s. Continuing...`);
-                        current = realValue;
+                    if (realProgressObj === null) {
+                        failures += 1;
+                        this.log(quest.id, `Progress unverifiable (${failures}/${maxFailures}). Retrying...`);
+                        if (failures >= maxFailures) {
+                            this.log(quest.id, `Unable to verify progress after ${failures} attempts. Stopping this quest.`);
+                            break;
+                        }
                         await this.sleep(30000);
                         continue;
                     }
 
-                    await this.heartbeat(quest.id, appId, true);
+                    const realValue = Number(realProgressObj?.[taskName]?.value);
+
+                    if (isNaN(realValue) || realValue < target) {
+                        const corrected = isNaN(realValue) ? Math.max(0, current - 30) : realValue;
+                        this.log(quest.id, `Correction: Real progress is ${corrected}/${target}s. Continuing...`);
+                        current = corrected;
+                        await this.sleep(30000);
+                        continue;
+                    }
+
+                    const termRes = await this.heartbeat(quest.id, appId, true);
+                    this.updateQuestFromResponse(quest, termRes);
                     this.log(quest.id, 'COMPLETED!');
                     break;
                 }
@@ -245,8 +281,21 @@ class QuestManager {
             } catch (e) {
                 if (e.message === 'Stopped') break;
                 this.log(quest.id, `Heartbeat Error: ${e.message}`);
-                try { await this.sleep(5000); } catch (e) { if (e.message === 'Stopped') break; }
+                if (this.isFatalHttpError(e)) {
+                    this.log(quest.id, `Fatal HTTP error (${e.status || e.statusCode}). Stopping this quest immediately.`);
+                    break;
+                }
+                failures += 1;
+                if (failures >= maxFailures) {
+                    this.log(quest.id, `Too many heartbeat errors (${failures}). Stopping this quest.`);
+                    break;
+                }
+                try { await this.sleep(5000); } catch (sleepErr) { if (sleepErr.message === 'Stopped') break; }
             }
+        }
+
+        if (!quest.isCompleted() && !this.stopped) {
+            await this.refreshQuest(quest);
         }
     }
 

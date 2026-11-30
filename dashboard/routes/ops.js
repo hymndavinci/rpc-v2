@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const { dirSizeBytes, diskUsageForContainer } = require('../utils/storageStats');
+// createBackup terenkripsi (#2) — dipakai endpoint POST /api/ops/backup.
+const backupCommands = require('../../commands/backup');
 
 function formatBytes(bytes) {
     const n = Number(bytes || 0);
@@ -28,12 +30,12 @@ function isBackupName(name) {
         name &&
         path.basename(name) === name &&
         !name.includes('..') &&
-        (/\.tar\.gz$/i.test(name) || /\.zip$/i.test(name))
+        (/\.tar\.gz(\.enc)?$/i.test(name) || /\.zip(\.enc)?$/i.test(name))
     );
 }
 
 function getBackupDir(projectRoot) {
-    return path.join(projectRoot, process.env.BACKUP_DIR || 'backups');
+    return path.resolve(projectRoot, process.env.BACKUP_DIR || 'backups');
 }
 
 function listBackups(projectRoot, limit = 20) {
@@ -50,6 +52,7 @@ function listBackups(projectRoot, limit = 20) {
                 sizeHuman: formatBytes(st.size),
                 mtimeMs: st.mtimeMs,
                 modifiedAt: new Date(st.mtimeMs).toISOString(),
+                encrypted: /\.enc$/i.test(entry.name),
             };
         })
         .filter(Boolean)
@@ -135,17 +138,22 @@ function dataHealth(projectRoot) {
 }
 
 function accountSummary(clients = []) {
-    return clients.map((client, index) => ({
-        index: index + 1,
-        ready: Boolean(client?.user),
-        username: client?.user?.username || null,
-        id: client?.user?.id || null,
-        guilds: client?.guilds?.cache?.size || 0,
-        ping: client?.ws?.ping ?? null,
-        status: client?.presence?.status || null,
-        uptimeSeconds: client?.uptime ? Math.floor(client.uptime / 1000) : 0,
-        commandCount: client?.commands?.size || 0,
-    }));
+    return clients
+        .map((client, index) => {
+            if (!client) return null;
+            return {
+                index: index + 1,
+                ready: Boolean(client.user),
+                username: client.user?.username || null,
+                id: client.user?.id || null,
+                guilds: client.guilds?.cache?.size || 0,
+                ping: client.ws?.ping ?? null,
+                status: client.presence?.status || null,
+                uptimeSeconds: client.uptime ? Math.floor(client.uptime / 1000) : 0,
+                commandCount: client.commands?.size || 0,
+            };
+        })
+        .filter(Boolean);
 }
 
 function cleanupOldFiles(dir, minAgeMs) {
@@ -183,11 +191,19 @@ module.exports = function registerOpsRoutes(app, options = {}) {
     const dashboardDir = options.dashboardDir || path.resolve(__dirname, '..');
     const clients = options.clients || [];
 
-    app.get('/ops', (req, res) => {
-        res.render('ops', { user: req.client.user, page: 'ops' });
-    });
+    // Cache /api/ops/status (#8): handler ini membaca ~130 file command,
+    // mem-parse semua JSON data/, dan me-walk node_modules depth 2 per
+    // panggilan, padahal frontend mem-poll tiap 30 dtk. Cache 20 dtk;
+    // generatedAt di respons menunjukkan kapan data dihitung.
+    const OPS_STATUS_CACHE_TTL_MS = 20_000;
+    let opsStatusCache = null;
+    let opsStatusCacheAt = 0;
 
     app.get('/api/ops/status', (req, res) => {
+        if (opsStatusCache && Date.now() - opsStatusCacheAt < OPS_STATUS_CACHE_TTL_MS) {
+            return res.json(opsStatusCache);
+        }
+
         const mem = process.memoryUsage();
         const backupDir = getBackupDir(projectRoot);
         const secretKeys = [
@@ -215,7 +231,7 @@ module.exports = function registerOpsRoutes(app, options = {}) {
             nodeModules: dirSizeBytes(path.join(projectRoot, 'node_modules'), 2),
         };
 
-        res.json({
+        opsStatusCache = {
             success: true,
             generatedAt: new Date().toISOString(),
             process: {
@@ -250,31 +266,87 @@ module.exports = function registerOpsRoutes(app, options = {}) {
                 items: listBackups(projectRoot, 20),
             },
             dataHealth: dataHealth(projectRoot),
-        });
+        };
+        opsStatusCacheAt = Date.now();
+        res.json(opsStatusCache);
     });
 
     app.post('/api/ops/cleanup-worker-outputs', (req, res) => {
         const workerOutputs = path.join(projectRoot, 'worker', 'outputs');
         const minAgeMs = Math.max(0, safeNumber(req.body?.minAgeMs, safeNumber(process.env.CLEANUP_AFTER_MS, 86400000)));
         const result = cleanupOldFiles(workerOutputs, minAgeMs);
+        opsStatusCache = null;
+        opsStatusCacheAt = 0;
         res.json({ success: true, minAgeMs, ...result });
+    });
+
+    // Buat backup unencrypted dari dashboard. Body JSON:
+    //   { mode?: 'full' | 'core', format?: 'tar.gz' | 'zip' }
+    // Dilindungi CSRF (middleware global) + sesi dashboard (auth guard).
+    app.post('/api/ops/backup', async (req, res) => {
+        try {
+            const mode = req.body?.mode === 'core' ? 'core' : 'full';
+            const format = req.body?.format === 'zip' ? 'zip' : 'tar.gz';
+            const backup = await backupCommands.createBackup(mode, format, () => {});
+            opsStatusCache = null;
+            opsStatusCacheAt = 0;
+            res.json({
+                success: true,
+                encrypted: Boolean(backup.encrypted),
+                backup: {
+                    name: backup.name,
+                    size: backup.size,
+                    sizeHuman: formatBytes(backup.size),
+                    mode: backup.mode,
+                    format: backup.format,
+                    fileCount: backup.fileCount,
+                    durationMs: backup.durationMs,
+                },
+            });
+        } catch (err) {
+            console.error('[ops/backup] create failed:', err.message || err);
+            const status = err?.statusCode === 409 ? 409 : 500;
+            const message = status === 409 ? err.message : 'Backup failed';
+            return res.status(status).json({ success: false, error: message });
+        }
     });
 
     app.get('/api/ops/backups/:name/download', (req, res) => {
         const name = req.params.name;
         if (!isBackupName(name)) return res.status(400).json({ success: false, error: 'Invalid backup name' });
         const filePath = path.join(getBackupDir(projectRoot), name);
-        if (!fs.existsSync(filePath)) return res.status(404).json({ success: false, error: 'Backup not found' });
-        res.download(filePath);
+        let st;
+        try {
+            st = fs.lstatSync(filePath);
+        } catch {
+            return res.status(404).json({ success: false, error: 'Backup not found' });
+        }
+        if (!st.isFile()) return res.status(400).json({ success: false, error: 'Invalid backup file' });
+        res.download(filePath, name, (err) => {
+            if (err && !res.headersSent) {
+                res.status(500).json({ success: false, error: 'Failed to download backup' });
+            }
+        });
     });
 
     app.delete('/api/ops/backups/:name', (req, res) => {
         const name = req.params.name;
         if (!isBackupName(name)) return res.status(400).json({ success: false, error: 'Invalid backup name' });
         const filePath = path.join(getBackupDir(projectRoot), name);
-        if (!fs.existsSync(filePath)) return res.status(404).json({ success: false, error: 'Backup not found' });
-        const st = fs.statSync(filePath);
-        fs.unlinkSync(filePath);
+        let st;
+        try {
+            st = fs.lstatSync(filePath);
+        } catch {
+            return res.status(404).json({ success: false, error: 'Backup not found' });
+        }
+        if (!st.isFile()) return res.status(400).json({ success: false, error: 'Invalid backup file' });
+        try {
+            fs.unlinkSync(filePath);
+        } catch (err) {
+            return res.status(500).json({ success: false, error: 'Failed to delete backup' });
+        }
+        opsStatusCache = null;
+        opsStatusCacheAt = 0;
         res.json({ success: true, removed: name, bytes: st.size, bytesHuman: formatBytes(st.size) });
     });
 };

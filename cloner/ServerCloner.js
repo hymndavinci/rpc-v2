@@ -1,10 +1,36 @@
+const http = require('http');
 const https = require('https');
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function downloadImage(url) {
+async function downloadImage(url, redirects = 0) {
+    if (redirects > 5) {
+        throw new Error('Failed to download image: too many redirects');
+    }
     return new Promise((resolve, reject) => {
-        https.get(url, (res) => {
+        let parsed;
+        try {
+            parsed = new URL(url);
+        } catch (err) {
+            return reject(new Error(`Invalid image URL: ${url}`));
+        }
+        const lib = parsed.protocol === 'http:' ? http : https;
+        const req = lib.get(url, { timeout: 15000 }, (res) => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                let nextUrl;
+                try {
+                    nextUrl = new URL(res.headers.location, url).toString();
+                } catch {
+                    res.resume();
+                    return reject(new Error(`Invalid redirect URL: ${res.headers.location}`));
+                }
+                res.resume();
+                return downloadImage(nextUrl, redirects + 1).then(resolve, reject);
+            }
+            if (res.statusCode !== 200) {
+                res.resume();
+                return reject(new Error(`Failed to download image, status code: ${res.statusCode}`));
+            }
             const chunks = [];
             res.on('data', chunk => chunks.push(chunk));
             res.on('end', () => {
@@ -14,7 +40,11 @@ async function downloadImage(url) {
                 resolve(`data:${mimeType};base64,${base64}`);
             });
             res.on('error', reject);
-        }).on('error', reject);
+        });
+        req.on('timeout', () => {
+            req.destroy(new Error('Failed to download image: request timed out (15s)'));
+        });
+        req.on('error', reject);
     });
 }
 
@@ -40,6 +70,10 @@ class ServerCloner {
 
     async cloneServer(sourceGuildId, targetGuildId, options = {}) {
         try {
+            if (String(sourceGuildId) === String(targetGuildId)) {
+                throw new Error('Source server and target server cannot be the same.');
+            }
+
             const sourceGuild = this.client.guilds.cache.get(sourceGuildId);
             const targetGuild = this.client.guilds.cache.get(targetGuildId);
 
@@ -73,7 +107,7 @@ class ServerCloner {
 
             if (this.stopped) {
                 this.log(`⚠️ Cloning stopped by user.`);
-                return this.stats;
+                return { ...this.stats, stopped: true };
             }
 
             this.log(`🎉 Cloning completed! Success Rate: ${this.getSuccessRate()}%`);
@@ -180,18 +214,18 @@ class ServerCloner {
         this.log('📁 Cloning categories...');
         const categories = sourceGuild.channels.cache.filter(ch => ch.type === 'GUILD_CATEGORY').sort((a, b) => a.position - b.position);
 
-
-
         for (const [, category] of categories) {
             if (this.stopped) return;
             try {
-                const overwrites = this.mapPermissionOverwrites(category.permissionOverwrites, targetGuild);
-                await targetGuild.channels.create(category.name, {
+                const overwrites = this.mapPermissionOverwrites(category.permissionOverwrites, targetGuild, sourceGuild);
+                const newCategory = await targetGuild.channels.create(category.name, {
                     type: 'GUILD_CATEGORY',
                     permissionOverwrites: overwrites || [],
                     position: category.position,
                     reason: 'Server Cloner'
                 });
+                if (!this.categoryMapping) this.categoryMapping = new Map();
+                this.categoryMapping.set(category.id, newCategory.id);
                 this.log(`Created category: ${category.name}`);
                 this.stats.categoriesCreated++;
                 await delay(5000);
@@ -206,17 +240,21 @@ class ServerCloner {
         this.log('💬 Cloning channels...');
         const channels = sourceGuild.channels.cache.filter(ch => ch.type === 'GUILD_TEXT' || ch.type === 'GUILD_VOICE').sort((a, b) => a.position - b.position);
 
-
-
         for (const [, channel] of channels) {
             if (this.stopped) return;
             try {
-                const overwrites = this.mapPermissionOverwrites(channel.permissionOverwrites, targetGuild);
-                const parent = channel.parent ? targetGuild.channels.cache.find(c => c.name === channel.parent.name && c.type === 'GUILD_CATEGORY') : null;
+                const overwrites = this.mapPermissionOverwrites(channel.permissionOverwrites, targetGuild, sourceGuild);
+                let parentId = null;
+                if (channel.parentId && this.categoryMapping && this.categoryMapping.has(channel.parentId)) {
+                    parentId = this.categoryMapping.get(channel.parentId);
+                } else if (channel.parent) {
+                    const parent = targetGuild.channels.cache.find(c => c.name === channel.parent.name && c.type === 'GUILD_CATEGORY');
+                    if (parent) parentId = parent.id;
+                }
 
                 const opts = {
                     type: channel.type,
-                    parent: parent?.id,
+                    parent: parentId,
                     permissionOverwrites: overwrites || [],
                     position: channel.position,
                     reason: 'Server Cloner'
@@ -227,13 +265,7 @@ class ServerCloner {
                     opts.nsfw = channel.nsfw;
                     opts.rateLimitPerUser = channel.rateLimitPerUser;
                 } else if (channel.type === 'GUILD_VOICE') {
-                    let bitrate = channel.bitrate;
-                    if (targetGuild.maximumBitrate) {
-                        bitrate = Math.min(bitrate, targetGuild.maximumBitrate);
-                    } else {
-                        bitrate = Math.min(bitrate, 96000);
-                    }
-                    opts.bitrate = bitrate;
+                    opts.bitrate = Math.max(8000, Math.min(Number(channel.bitrate) || 64000, targetGuild.maximumBitrate || 96000));
                     opts.userLimit = channel.userLimit;
                 }
 
@@ -281,7 +313,7 @@ class ServerCloner {
         }
     }
 
-    mapPermissionOverwrites(overwrites, targetGuild) {
+    mapPermissionOverwrites(overwrites, targetGuild, sourceGuild) {
         if (!overwrites || !overwrites.cache) return [];
         const mapped = [];
         overwrites.cache.forEach(ow => {
@@ -291,10 +323,13 @@ class ServerCloner {
                     const mappedId = this.roleMapping.get(ow.id);
                     if (mappedId) targetId = mappedId;
                     else {
-                        const targetRole = targetGuild.roles.cache.find(r => r.name === (ow.channel.guild.roles.cache.get(ow.id)?.name));
+                        const roleName = sourceGuild ? sourceGuild.roles.cache.get(ow.id)?.name : null;
+                        const targetRole = roleName ? targetGuild.roles.cache.find(r => r.name === roleName) : null;
                         if (targetRole) targetId = targetRole.id;
                         else return; // Skip if role not found
                     }
+                } else if (ow.type === 'member') {
+                    if (!targetGuild.members.cache.has(ow.id)) return; // Skip if member not in target guild
                 }
                 mapped.push({ id: targetId, type: ow.type, allow: ow.allow, deny: ow.deny });
             } catch (e) { }

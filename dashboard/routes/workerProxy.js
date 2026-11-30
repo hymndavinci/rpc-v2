@@ -1,6 +1,12 @@
 const worker = require('../../utils/workerClient');
 const { asyncRoute, sendError } = require('../utils/asyncRoute');
 
+const JOB_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+function isValidJobId(id) {
+    return typeof id === 'string' && JOB_ID_RE.test(id);
+}
+
 function required(body, fields) {
     const missing = fields.filter((field) => body[field] === undefined || body[field] === null || body[field] === '');
     if (missing.length) {
@@ -30,18 +36,25 @@ function bindPost(app, route, handler) {
 }
 
 module.exports = function registerWorkerProxyRoutes(app) {
-    app.get('/worker', (req, res) => {
-        if (!req.client.user) return res.send('Bot loading...');
-        res.render('worker', { user: req.client.user, page: 'worker' });
-    });
+    // Jalan pintas cache health (#23c): endpoint ini dipoll tiap 4 dtk dan
+    // tiap poll adalah HTTP round-trip ke worker. Cache respons sukses 3 dtk
+    // di sini (di atas cache 30 dtk sisi worker sendiri). Error tidak di-cache.
+    const WORKER_HEALTH_CACHE_TTL_MS = 3000;
+    let workerHealthCache = null;
+    let workerHealthCacheAt = 0;
 
     app.get('/api/worker/health', asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) {
             return res.json({ success: false, error: 'WORKER_URL / WORKER_SECRET belum dikonfigurasi di .env' });
         }
+        if (workerHealthCache && Date.now() - workerHealthCacheAt < WORKER_HEALTH_CACHE_TTL_MS) {
+            return res.json(workerHealthCache);
+        }
         try {
             const data = await worker.getHealth();
-            res.json({ success: true, ...data });
+            workerHealthCache = { success: true, ...data };
+            workerHealthCacheAt = Date.now();
+            res.json(workerHealthCache);
         } catch (error) {
             sendError(res, error, 502);
         }
@@ -57,18 +70,21 @@ module.exports = function registerWorkerProxyRoutes(app) {
     }));
 
     app.get('/api/worker/jobs/:id', asyncRoute(async (req, res) => {
-        try { res.json(await worker.getJob(req.params.id)); }
-        catch (error) { sendError(res, error, 502); }
+        if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
+        try { res.json(await worker.getJob(encodeURIComponent(req.params.id))); }
+        catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.post('/api/worker/jobs/:id/cancel', asyncRoute(async (req, res) => {
-        try { res.json(await worker.cancelJob(req.params.id)); }
-        catch (error) { sendError(res, error, 502); }
+        if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
+        try { res.json(await worker.cancelJob(encodeURIComponent(req.params.id))); }
+        catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.delete('/api/worker/jobs/:id', asyncRoute(async (req, res) => {
-        try { res.json(await worker.deleteJob(req.params.id)); }
-        catch (error) { sendError(res, error, 502); }
+        if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
+        try { res.json(await worker.deleteJob(encodeURIComponent(req.params.id))); }
+        catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.delete('/api/worker/jobs', asyncRoute(async (req, res) => {
@@ -123,7 +139,7 @@ module.exports = function registerWorkerProxyRoutes(app) {
 
     bindPost(app, '/api/worker/pdf', (body) => {
         required(body, ['url']);
-        return worker.submitPdf(body.url, pick(body, ['format', 'landscape']));
+        return worker.submitPdf(body.url, pick(body, ['format', 'landscape', 'width', 'height']));
     });
 
     bindPost(app, '/api/worker/imginfo', (body) => {
@@ -148,12 +164,16 @@ module.exports = function registerWorkerProxyRoutes(app) {
 
     bindPost(app, '/api/worker/dns', (body) => {
         required(body, ['domain']);
-        return worker.submitDns(body.domain, pick(body, ['type']));
+        const opts = pick(body, ['type', 'types']);
+        if (opts.types === undefined && opts.type !== undefined) {
+            opts.types = Array.isArray(opts.type) ? opts.type : [opts.type];
+        }
+        return worker.submitDns(body.domain, opts);
     });
 
     bindPost(app, '/api/worker/ytplaylist', (body) => {
         required(body, ['url']);
-        return worker.submitYtplaylist(body.url, pick(body, ['limit']));
+        return worker.submitYtplaylist(body.url, pick(body, ['limit', 'audioOnly', 'audioFormat', 'format']));
     });
 
     bindPost(app, '/api/worker/gifmaker', (body) => {

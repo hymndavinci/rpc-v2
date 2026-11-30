@@ -1,20 +1,20 @@
 const { fetch } = require('undici');
 
 let rates = {};
-let lastFetch = 0;
+let ratesFetchTimes = {};
 
 async function getRates(base) {
     const now = Date.now();
-    if (rates[base] && (now - lastFetch < 3600000)) { // 1 hour cache
+    if (rates[base] && ratesFetchTimes[base] && (now - ratesFetchTimes[base] < 3600000)) { // 1 hour cache
         return rates[base];
     }
 
     try {
-        const res = await fetch(`https://open.er-api.com/v6/latest/${base}`);
+        const res = await fetch(`https://open.er-api.com/v6/latest/${base}`, { signal: AbortSignal.timeout(15_000) });
         const data = await res.json();
         if (data.result === 'success') {
             rates[base] = data.rates;
-            if (base === 'USD') lastFetch = now; 
+            ratesFetchTimes[base] = now;
             return data.rates;
         }
     } catch (e) { console.error('Currency API Error:', e); }
@@ -23,7 +23,7 @@ async function getRates(base) {
 
 async function getBinancePrice(symbol) {
     try {
-        const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`);
+        const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`, { signal: AbortSignal.timeout(15_000) });
         const data = await res.json();
         if (data.price) return parseFloat(data.price);
     } catch (e) { }

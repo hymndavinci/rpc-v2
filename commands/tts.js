@@ -1,32 +1,45 @@
-const { createAudioPlayer, createAudioResource, AudioPlayerStatus, getVoiceConnection, joinVoiceChannel, NoSubscriberBehavior } = require('@discordjs/voice');
 const gTTS = require('gtts');
 const fs = require('fs');
 const path = require('path');
+const { manager: streamBadgeManager } = require('../streaming/manager');
+const recService = require('./recService');
 
-try {
-    const ffmpegPath = require('ffmpeg-static');
-    process.env.FFMPEG_PATH = ffmpegPath;
-} catch (e) {
-    console.warn('ffmpeg-static not found');
+let _voiceModule = null;
+function getVoice() {
+    if (!_voiceModule) {
+        _voiceModule = require('@discordjs/voice');
+    }
+    return _voiceModule;
+}
+
+if (!process.env.FFMPEG_PATH) {
+    try {
+        const ffmpegPath = require('ffmpeg-static');
+        if (ffmpegPath) process.env.FFMPEG_PATH = ffmpegPath;
+    } catch (e) {
+        console.warn('ffmpeg-static not found');
+    }
 }
 
 
 const audioPlayers = new Map();
 
-function getAudioPlayer(guildId) {
-    if (!audioPlayers.has(guildId)) {
+function getAudioPlayer(client, guildId) {
+    const key = `${client?.user?.id || 'default'}:${guildId}`;
+    if (!audioPlayers.has(key)) {
+        const { createAudioPlayer, NoSubscriberBehavior } = getVoice();
         const player = createAudioPlayer({
             behaviors: {
                 noSubscriber: NoSubscriberBehavior.Play
             }
         });
-        audioPlayers.set(guildId, player);
+        audioPlayers.set(key, player);
 
         player.on('error', error => {
             console.error('[TTS Player] Error:', error.message);
         });
     }
-    return audioPlayers.get(guildId);
+    return audioPlayers.get(key);
 }
 
 async function speak(message, client) {
@@ -47,17 +60,20 @@ async function speak(message, client) {
         gtts.save(tempPath, async (err, result) => {
             if (err) {
                 console.error('[TTS] Save Error:', err);
+                try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
                 return;
             }
 
             try {
-                const connection = getVoiceConnection(message.guild.id);
+                const { getVoiceConnection, createAudioResource, AudioPlayerStatus } = getVoice();
+                const connection = getVoiceConnection(message.guild.id, client.user.id);
                 if (!connection) {
+                    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
                     if (client.ttsMap) client.ttsMap.delete(message.guild.id);
                     return;
                 }
 
-                const player = getAudioPlayer(message.guild.id);
+                const player = getAudioPlayer(client, message.guild.id);
                 connection.subscribe(player);
 
                 const resource = createAudioResource(tempPath, {
@@ -110,7 +126,17 @@ module.exports = {
                     .then(m => setTimeout(() => m.delete().catch(() => { }), 5000));
             }
 
-            const oldConnection = getVoiceConnection(message.guild.id);
+            const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
+            if (streamStatus && streamStatus.isRunning) {
+                await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+            }
+
+            if (recService.getSession(client, message.guild.id)) {
+                await recService.stopRecordingDirect(client, message.guild.id).catch(() => {});
+            }
+
+            const { getVoiceConnection, joinVoiceChannel } = getVoice();
+            const oldConnection = getVoiceConnection(message.guild.id, client.user.id);
             if (oldConnection) {
                 oldConnection.destroy();
                 if (client.lavalink) {
@@ -125,6 +151,7 @@ module.exports = {
                 joinVoiceChannel({
                     channelId: targetVC.id,
                     guildId: targetVC.guild.id,
+                    group: client.user.id,
                     adapterCreator: targetVC.guild.voiceAdapterCreator,
                     selfDeaf: false,
                 });

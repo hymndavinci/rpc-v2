@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 const dataPath = path.join(__dirname, '..', 'data', 'clipboard.json');
 
@@ -10,19 +10,23 @@ if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
 }
 
+// Cache in-memory + debounce flush via jsonStore (#21).
+const store = getStore(dataPath, {
+    defaultValue: () => ({ triggers: {} }),
+    indent: 2,
+    normalize: (data) => {
+        if (!data || typeof data !== 'object') return { triggers: {} };
+        if (!data.triggers || typeof data.triggers !== 'object') data.triggers = {};
+        return data;
+    },
+});
+
 function loadData() {
-    if (!fs.existsSync(dataPath)) {
-        return { triggers: {} };
-    }
-    try {
-        return JSON.parse(fs.readFileSync(dataPath, 'utf8'));
-    } catch (e) {
-        return { triggers: {} };
-    }
+    return store.get();
 }
 
 function saveData(data) {
-    atomicWriteJson(dataPath, data, 2);
+    store.set(data);
 }
 
 function addTrigger(trigger, response) {
@@ -33,7 +37,7 @@ function addTrigger(trigger, response) {
 
 function removeTrigger(trigger) {
     const data = loadData();
-    if (data.triggers[trigger]) {
+    if (Object.hasOwn(data.triggers, trigger)) {
         delete data.triggers[trigger];
         saveData(data);
     }
@@ -41,7 +45,7 @@ function removeTrigger(trigger) {
 
 function getResponse(trigger) {
     const data = loadData();
-    return data.triggers[trigger] || null;
+    return Object.hasOwn(data.triggers, trigger) ? data.triggers[trigger] : null;
 }
 
 module.exports = {

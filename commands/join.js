@@ -1,8 +1,12 @@
+const { manager: streamBadgeManager } = require('../streaming/manager');
+
 module.exports = {
     name: 'join',
     category: 'Music',
     description: 'Join a voice channel',
     async execute(message, args, client) {
+        if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
+
         const guildId = message.guild.id;
         let channelId = args[0];
 
@@ -19,6 +23,11 @@ module.exports = {
         }
 
         try {
+            const streamStatus = streamBadgeManager.getStatus(client.accountIndex || 1, client);
+            if (streamStatus && streamStatus.isRunning) {
+                await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
+            }
+
             const shard = (client.ws.shards && client.ws.shards.size > 0)
                 ? client.ws.shards.get(message.guild.shardId || 0)
                 : client.ws;

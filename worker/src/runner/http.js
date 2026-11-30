@@ -1,6 +1,13 @@
 module.exports = (ctx) => {
     const { fs, axios, assertPublicHttpUrl, validHttpUrl, store } = ctx;
 
+// Batas byte download ke disk (item #12): 25 MB, konsisten dengan batas
+// attachment Discord dan cap di utils/ourinHttp.js. Sebelumnya streaming ke
+// disk tanpa batas — URL jahat bisa mengisi disk tanpa henti. File parsial
+// dihapus bila batas terlampaui. PERUBAHAN PERILAKU: input CONVERT (dan
+// thumbnail) > 25 MB kini ditolak; sebelumnya tanpa batas.
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+
 async function requestWithSafeRedirects({
     url,
     method = 'GET',
@@ -70,12 +77,39 @@ async function downloadToFile(url, outputPath, timeoutMs = 120_000) {
         throw new Error(`Download HTTP ${resp ? resp.status : 'unknown'} dari ${host}`);
     }
 
+    const declared = Number(resp.headers?.['content-length'] || 0);
+    if (declared > MAX_DOWNLOAD_BYTES) {
+        if (resp.data && typeof resp.data.destroy === 'function') resp.data.destroy();
+        throw new Error(`Download terlalu besar: content-length ${declared} > ${MAX_DOWNLOAD_BYTES} bytes`);
+    }
+
     await new Promise((resolve, reject) => {
         const ws = fs.createWriteStream(outputPath);
+        let received = 0;
+        let failed = false;
+        const unlinkPartial = () => {
+            try { fs.rmSync(outputPath, { force: true, maxRetries: 3, retryDelay: 100 }); } catch {}
+        };
+        const fail = (err) => {
+            if (failed) return;
+            failed = true;
+            try { resp.data.destroy(); } catch {}
+            if (ws.closed) {
+                unlinkPartial();
+            } else {
+                ws.once('close', unlinkPartial);
+                try { ws.destroy(); } catch { unlinkPartial(); }
+            }
+            reject(err);
+        };
+        resp.data.on('data', (chunk) => {
+            received += chunk.length;
+            if (received > MAX_DOWNLOAD_BYTES) fail(new Error(`Download terlalu besar: > ${MAX_DOWNLOAD_BYTES} bytes`));
+        });
         resp.data.pipe(ws);
-        ws.on('finish', resolve);
-        ws.on('error', reject);
-        resp.data.on('error', reject);
+        ws.on('finish', () => { if (!failed) resolve(); });
+        ws.on('error', fail);
+        resp.data.on('error', fail);
     });
 }
 
@@ -109,7 +143,7 @@ async function guardPlaywrightRoute(route, jobId, onSafeRoute) {
     const req = route.request();
     const reqUrl = req.url();
 
-    if (/^(about|data|blob|file|chrome|devtools):/i.test(reqUrl)) {
+    if (/^(about|data|blob):/i.test(reqUrl)) {
         if (onSafeRoute) return onSafeRoute(route);
         return route.continue().catch(() => {});
     }
@@ -119,6 +153,30 @@ async function guardPlaywrightRoute(route, jobId, onSafeRoute) {
     } catch (err) {
         if (store && jobId) store.addLog(jobId, `Blocked private/local browser request: ${reqUrl} (${err.message})`);
         return route.abort('blockedbyclient').catch(() => {});
+    }
+
+    const isNav = (typeof req.isNavigationRequest === 'function' && req.isNavigationRequest())
+        || (typeof req.resourceType === 'function' && req.resourceType() === 'document');
+    if (isNav && typeof route.fetch === 'function') {
+        try {
+            const response = await route.fetch({ maxRedirects: 0, timeout: 60_000 });
+            const status = response.status();
+            const headers = typeof response.headers === 'function' ? response.headers() : {};
+            const loc = headers.location || headers.Location;
+            if (status >= 300 && status < 400 && loc) {
+                try {
+                    const nextUrl = new URL(loc, reqUrl).toString();
+                    await assertPublicHttpUrl(nextUrl, 'browser redirect');
+                } catch (err) {
+                    if (store && jobId) store.addLog(jobId, `Blocked private/local browser redirect: ${loc} (${err.message})`);
+                    return route.abort('blockedbyclient').catch(() => {});
+                }
+            }
+            return route.fulfill({ response }).catch(() => {});
+        } catch (err) {
+            if (store && jobId) store.addLog(jobId, `Navigation guard fetch failed: ${err.message}`);
+            return route.abort('failed').catch(() => {});
+        }
     }
 
     if (onSafeRoute) return onSafeRoute(route);

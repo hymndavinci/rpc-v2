@@ -13,7 +13,7 @@ module.exports = {
 
         try {
 
-            const res = await fetch(`http://ip-api.com/json/${query}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`);
+            const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(query)}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`, { signal: AbortSignal.timeout(15_000) });
             const data = await res.json();
 
             if (data.status === 'fail') {

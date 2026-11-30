@@ -1,10 +1,8 @@
+const fs = require('fs');
+const path = require('path');
+
 module.exports = (app, ctx = {}) => {
     // --- MUSIC Routes ---
-
-    app.get('/music', (req, res) => {
-        if (!req.client.user) return res.send('Bot loading...');
-        res.render('music', { user: req.client.user, page: 'music' });
-    });
 
     // Guard: semua /api/music/* butuh Lavalink aktif
     app.use('/api/music', (req, res, next) => {
@@ -18,9 +16,10 @@ module.exports = (app, ctx = {}) => {
         const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
 
         const getCover = (info) => {
-            if (info.sourceName === 'youtube' || info.uri.includes('youtube')) {
+            const uri = String(info?.uri || '');
+            if (info?.sourceName === 'youtube' || uri.includes('youtube')) {
                 return `https://img.youtube.com/vi/${info.identifier}/maxresdefault.jpg`;
-            } else if (info.artworkUrl) {
+            } else if (info?.artworkUrl) {
                 return info.artworkUrl;
             }
             return 'https://i.imgur.com/2ce2t5e.png';
@@ -28,7 +27,9 @@ module.exports = (app, ctx = {}) => {
 
         let musicData = {
             connected: !!req.client.lavalink,
+            isConnectedToVoice: false,
             isPlaying: false,
+            paused: false,
             guildName: 'No Guild',
             guildIcon: null,
             channelName: '',
@@ -50,14 +51,16 @@ module.exports = (app, ctx = {}) => {
                 // OR check req.client.guilds.cache.get(guildId).me.voice.channel
 
                 musicData.activeGuildId = guildId;
-                musicData.isPlaying = true;
+                musicData.isConnectedToVoice = true;
+                musicData.paused = Boolean(queue.paused);
+                musicData.isPlaying = !queue.paused;
                 musicData.guildName = guild ? guild.name : `Guild ${guildId}`;
                 musicData.guildIcon = guild ? guild.iconURL({ dynamic: true, size: 128 }) : null;
                 musicData.volume = queue.volume !== undefined ? queue.volume : 100;
                 musicData.loop = queue.loop || 'none';
                 musicData.autoplay = queue.autoplay || false;
-        musicData.isMuted = req.client._muteState && req.client._muteState[guildId] ? true : false;
-        musicData.isDeafened = req.client._deafState && req.client._deafState[guildId] ? true : false;
+                musicData.isMuted = req.client._muteState?.[guildId] ?? Boolean(guild?.me?.voice?.selfMute);
+                musicData.isDeafened = req.client._deafState?.[guildId] ?? Boolean(guild?.me?.voice?.selfDeaf);
 
                 // Try to find channel name
                 // queue doesn't store channelId? Lavalink might. 
@@ -66,23 +69,17 @@ module.exports = (app, ctx = {}) => {
                     musicData.channelName = guild.me.voice.channel.name;
                 }
 
-                const info = queue.nowPlaying.info;
-                let cover = 'https://i.imgur.com/2ce2t5e.png'; // Fallback
-
-                if (info.sourceName === 'youtube' || info.uri.includes('youtube')) {
-                    cover = `https://img.youtube.com/vi/${info.identifier}/maxresdefault.jpg`;
-                } else if (info.artworkUrl) {
-                    cover = info.artworkUrl;
-                }
+                const info = queue.nowPlaying.info || {};
+                const cover = getCover(info);
 
                 musicData.nowPlaying = {
                     title: info.title,
                     author: info.author,
                     cover: cover,
-                    url: info.uri
+                    url: info.uri || ''
                 };
 
-                musicData.duration = info.length;
+                musicData.duration = info.length || 0;
                 musicData.position = queue.position || 0;
 
                 // Adjust position estimate
@@ -92,18 +89,19 @@ module.exports = (app, ctx = {}) => {
                     if (musicData.position > musicData.duration) musicData.position = musicData.duration;
                 }
 
-                musicData.queue = queue.songs.map(song => ({
-                    title: song.info.title,
-                    author: song.info.author,
-                    uri: song.info.uri,
-                    cover: getCover(song.info)
+                const songs = Array.isArray(queue.songs) ? queue.songs : [];
+                musicData.queue = songs.map(song => ({
+                    title: song?.info?.title || '',
+                    author: song?.info?.author || '',
+                    uri: song?.info?.uri || '',
+                    cover: getCover(song?.info)
                 }));
-                musicData.queueCount = queue.songs.length;
+                musicData.queueCount = songs.length;
                 break;
             }
         }
 
-        if (!musicData.isPlaying) {
+        if (!musicData.nowPlaying) {
             for (const [id, guild] of req.client.guilds.cache) {
                 if (guild.me && guild.me.voice && guild.me.voice.channelId) {
                     musicData.activeGuildId = id;
@@ -111,6 +109,8 @@ module.exports = (app, ctx = {}) => {
                     musicData.guildName = guild.name;
                     musicData.guildIcon = guild.iconURL ? guild.iconURL({ dynamic: true, size: 128 }) : null;
                     if (guild.me.voice.channel) musicData.channelName = guild.me.voice.channel.name;
+                    musicData.isMuted = req.client._muteState?.[id] ?? Boolean(guild.me?.voice?.selfMute);
+                    musicData.isDeafened = req.client._deafState?.[id] ?? Boolean(guild.me?.voice?.selfDeaf);
                     break;
                 }
             }
@@ -121,21 +121,39 @@ module.exports = (app, ctx = {}) => {
 
     app.post('/api/music/stop', async (req, res) => {
         try {
+            const { guildId } = req.body;
             const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
             let stopped = false;
 
-            for (const [guildId, queue] of queues) {
-                if (queue.nowPlaying) {
-                    if (req.client.lavalink) {
-                        await req.client.lavalink.destroyPlayer(guildId);
-                    }
-                    req.client.queueManager.delete(guildId);
+            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
 
-                    // Try to disconnect from voice
-                    const { getVoiceConnection } = require('@discordjs/voice');
-                    const connection = getVoiceConnection(guildId);
-                    if (connection) {
-                        connection.destroy();
+            for (const gId of targetGuildIds) {
+                const queue = queues.get(gId);
+                if (queue && queue.nowPlaying) {
+                    if (req.client.lavalink) {
+                        try { await req.client.lavalink.destroyPlayer(gId); } catch {}
+                    }
+                    if (req.client.queueManager) {
+                        req.client.queueManager.delete(gId);
+                    }
+                    if (req.client._muteState) delete req.client._muteState[gId];
+                    if (req.client._deafState) delete req.client._deafState[gId];
+
+                    // Disconnect from voice channel via raw gateway OP 4
+                    const payload = {
+                        op: 4,
+                        d: { guild_id: gId, channel_id: null, self_mute: false, self_deaf: false },
+                    };
+                    const guild = req.client.guilds?.cache?.get(gId);
+                    if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
+                        const sid = guild && guild.shardId != null ? guild.shardId : 0;
+                        let shard = req.client.ws.shards.get(sid);
+                        if (!shard && req.client.ws.shards.size > 0) shard = req.client.ws.shards.first();
+                        if (shard) shard.send(payload);
+                    } else if (typeof req.client.ws?.broadcast === 'function') {
+                        req.client.ws.broadcast(payload);
+                    } else if (typeof req.client.ws?.send === 'function') {
+                        req.client.ws.send(payload);
                     }
 
                     stopped = true;
@@ -153,28 +171,110 @@ module.exports = (app, ctx = {}) => {
         }
     });
 
+    // Pause/resume (#18): menjeda TANPA menghapus antrean (Stop memutus voice
+    // + menghapus antrean). Lavalink sudah mendukung payload `paused`
+    // (music/lavalink.js updatePlayerProperties) dan queue punya field
+    // `paused` (music/queue.js) — endpoint ini hanya menyambungkannya.
+    // Saat pause, posisi dibekukan (status endpoint menghitung posisi dari
+    // lastUpdate hanya bila tidak paused); saat resume, lastUpdate di-reset.
+    app.post('/api/music/pause', async (req, res) => {
+        try {
+            const { guildId } = req.body;
+            const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
+            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
+
+            for (const gId of targetGuildIds) {
+                const queue = queues.get(gId);
+                if (queue && queue.nowPlaying) {
+                    if (queue.paused) {
+                        return res.json({ success: true, paused: true, message: 'Already paused' });
+                    }
+                    if (req.client.lavalink) {
+                        await req.client.lavalink.updatePlayerProperties(gId, { paused: true });
+                    }
+                    if (queue.lastUpdate) {
+                        queue.position = Math.min(
+                            (queue.position || 0) + (Date.now() - queue.lastUpdate),
+                            queue.nowPlaying.info.length
+                        );
+                    }
+                    queue.lastUpdate = Date.now();
+                    queue.paused = true;
+                    return res.json({ success: true, paused: true });
+                }
+            }
+            res.json({ success: false, message: 'No music is playing' });
+        } catch (e) {
+            console.error(e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    app.post('/api/music/resume', async (req, res) => {
+        try {
+            const { guildId } = req.body;
+            const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
+            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
+
+            for (const gId of targetGuildIds) {
+                const queue = queues.get(gId);
+                if (queue && queue.nowPlaying) {
+                    if (!queue.paused) {
+                        return res.json({ success: true, paused: false, message: 'Already playing' });
+                    }
+                    if (req.client.lavalink) {
+                        await req.client.lavalink.updatePlayerProperties(gId, { paused: false });
+                    }
+                    queue.lastUpdate = Date.now();
+                    queue.paused = false;
+                    return res.json({ success: true, paused: false });
+                }
+            }
+            res.json({ success: false, message: 'No music is playing' });
+        } catch (e) {
+            console.error(e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     app.post('/api/music/skip', async (req, res) => {
         try {
-            const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
-            for (const [guildId, queue] of queues) {
-                if (queue.nowPlaying) {
-                    if (queue.autoplay && queue.songs.length < 5) await req.client.queueManager.fillAutoplayQueue(req.client, guildId);
-                    const nextSong = req.client.queueManager.getNext(guildId);
+            const { guildId } = req.body;
+            if (!req.client.queueManager) return res.json({ success: false, message: 'No music playing' });
+            const queues = req.client.queueManager.getAll();
+            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
 
+            for (const gId of targetGuildIds) {
+                const queue = queues.get(gId);
+                if (queue && queue.nowPlaying) {
+                    if (queue.autoplay && queue.songs.length < 5) await req.client.queueManager.fillAutoplayQueue(req.client, gId);
+
+                    if (!queue.songs || queue.songs.length === 0) {
+                        if (req.client.lavalink) await req.client.lavalink.destroyPlayer(gId);
+                        req.client.queueManager.delete(gId);
+                        return res.json({ success: true });
+                    }
+
+                    const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[gId] : null;
+                    if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
+                        return res.json({ success: false, message: 'Voice state not ready, try again' });
+                    }
+
+                    const nextSong = req.client.queueManager.getNext(gId);
                     if (!nextSong) {
-                        if (req.client.lavalink) await req.client.lavalink.destroyPlayer(guildId);
-                        req.client.queueManager.delete(guildId);
+                        if (req.client.lavalink) await req.client.lavalink.destroyPlayer(gId);
+                        req.client.queueManager.delete(gId);
                     } else {
-                        // Pakai addToHistory supaya HISTORY_LIMIT tetap terjaga
-                        req.client.queueManager.addToHistory(guildId, queue.nowPlaying);
+                        req.client.queueManager.addToHistory(gId, queue.nowPlaying);
                         queue.nowPlaying = nextSong;
                         queue.position = 0;
+                        queue.paused = false;
                         queue.lastUpdate = Date.now();
-                        const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[guildId] : null;
-                        if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
-                            return res.json({ success: false, message: 'Voice state not ready, try again' });
-                        }
-                        await req.client.lavalink.updatePlayer(guildId, nextSong, voiceState);
+                        await req.client.lavalink.updatePlayer(gId, nextSong, voiceState, {
+                            volume: queue.volume,
+                            filters: queue.filters,
+                            paused: false,
+                        });
                     }
                     return res.json({ success: true });
                 }
@@ -185,19 +285,29 @@ module.exports = (app, ctx = {}) => {
 
     app.post('/api/music/previous', async (req, res) => {
         try {
-            const queues = req.client.queueManager ? req.client.queueManager.getAll() : new Map();
-            for (const [guildId, queue] of queues) {
-                if (queue.nowPlaying && queue.history.length > 0) {
+            const { guildId } = req.body;
+            if (!req.client.queueManager) return res.json({ success: false, message: 'No previous song' });
+            const queues = req.client.queueManager.getAll();
+            const targetGuildIds = guildId ? [guildId] : Array.from(queues.keys());
+
+            for (const gId of targetGuildIds) {
+                const queue = queues.get(gId);
+                if (queue && queue.nowPlaying && queue.history.length > 0) {
+                    const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[gId] : null;
+                    if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
+                        return res.json({ success: false, message: 'Voice state not ready, try again' });
+                    }
                     const prev = queue.history.pop();
                     queue.songs.unshift(queue.nowPlaying);
                     queue.nowPlaying = prev;
                     queue.position = 0;
+                    queue.paused = false;
                     queue.lastUpdate = Date.now();
-                    const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[guildId] : null;
-                    if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
-                        return res.json({ success: false, message: 'Voice state not ready, try again' });
-                    }
-                    await req.client.lavalink.updatePlayer(guildId, prev, voiceState);
+                    await req.client.lavalink.updatePlayer(gId, prev, voiceState, {
+                        volume: queue.volume,
+                        filters: queue.filters,
+                        paused: false,
+                    });
                     return res.json({ success: true });
                 }
             }
@@ -225,13 +335,19 @@ module.exports = (app, ctx = {}) => {
     });
 
     app.post('/api/music/loop', async (req, res) => {
-        const { guildId } = req.body;
+        const { guildId, mode } = req.body;
         try {
             const queue = req.client.queueManager ? req.client.queueManager.get(guildId) : null;
             if (queue && req.client.lavalink) {
-                if (queue.loop === 'none') queue.loop = 'track';
-                else if (queue.loop === 'track') queue.loop = 'queue';
-                else if (queue.loop === 'queue') queue.loop = 'none';
+                const validModes = ['off', 'track', 'queue'];
+                if (typeof mode === 'string' && validModes.includes(mode)) {
+                    queue.loop = mode;
+                } else {
+                    const currentLoop = queue.loop || 'off';
+                    if (currentLoop === 'off' || currentLoop === 'none') queue.loop = 'track';
+                    else if (currentLoop === 'track') queue.loop = 'queue';
+                    else queue.loop = 'off';
+                }
                 return res.json({ success: true, loop: queue.loop });
             }
             res.json({ success: false, message: 'No active player' });
@@ -261,6 +377,10 @@ module.exports = (app, ctx = {}) => {
 
     app.post('/api/music/seek', async (req, res) => {
         const { guildId, amount } = req.body;
+        const numericAmount = Number(amount);
+        if (!Number.isFinite(numericAmount)) {
+            return res.status(400).json({ success: false, message: 'Invalid seek amount' });
+        }
         try {
             const queue = req.client.queueManager ? req.client.queueManager.get(guildId) : null;
             if (queue && req.client.lavalink && queue.nowPlaying) {
@@ -270,7 +390,7 @@ module.exports = (app, ctx = {}) => {
                     (queue.position || 0) + (queue.paused ? 0 : elapsed),
                     queue.nowPlaying.info.length
                 );
-                let newPosition = currentPosition + amount;
+                let newPosition = currentPosition + numericAmount;
 
                 if (newPosition < 0) newPosition = 0;
                 if (newPosition > queue.nowPlaying.info.length) {
@@ -309,19 +429,25 @@ module.exports = (app, ctx = {}) => {
     app.post('/api/music/playlist/load', async (req, res) => {
         const { guildId, name } = req.body;
         try {
+            if (!req.client.queueManager) {
+                return res.status(503).json({ success: false, message: 'Queue manager unavailable' });
+            }
+            if (typeof name !== 'string' || !name) {
+                return res.status(400).json({ success: false, message: 'Invalid playlist name' });
+            }
             const pltPath = path.join(__dirname, '../data/playlists.json');
             if (!fs.existsSync(pltPath)) return res.json({ success: false, message: 'No playlists found' });
 
             const data = JSON.parse(fs.readFileSync(pltPath, 'utf8'));
-            const playlist = data[name];
-            if (!playlist || playlist.length === 0) return res.json({ success: false, message: 'Playlist not found or empty' });
+            const playlist = data && typeof data === 'object' && Object.hasOwn(data, name) ? data[name] : null;
+            if (!Array.isArray(playlist) || playlist.length === 0) return res.json({ success: false, message: 'Playlist not found or empty' });
 
             const voiceState = req.client.lavalinkVoiceStates ? req.client.lavalinkVoiceStates[guildId] : null;
-            if (!voiceState || !voiceState.token) {
+            if (!voiceState || !voiceState.token || !voiceState.sessionId || !voiceState.endpoint) {
                 return res.json({ success: false, message: 'Bot not connected to voice in this server' });
             }
 
-            let queue = req.client.queueManager ? req.client.queueManager.get(guildId) : null;
+            let queue = req.client.queueManager.get(guildId);
             if (!queue) {
                 queue = req.client.queueManager.create(guildId);
             }
@@ -349,6 +475,9 @@ module.exports = (app, ctx = {}) => {
                 const nextSong = req.client.queueManager.getNext(guildId);
                 if (nextSong) {
                     queue.nowPlaying = nextSong;
+                    queue.position = 0;
+                    queue.paused = false;
+                    queue.lastUpdate = Date.now();
                     await req.client.lavalink.updatePlayer(guildId, nextSong, voiceState, {
                         volume: queue.volume,
                         filters: queue.filters
@@ -401,6 +530,9 @@ module.exports = (app, ctx = {}) => {
                 return res.status(404).json({ success: false, message: 'Bot tidak ada di server itu' });
             }
 
+            if (req.client._muteState) delete req.client._muteState[gid];
+            if (req.client._deafState) delete req.client._deafState[gid];
+
             const payload = {
                 op: 4,
                 d: {
@@ -437,8 +569,12 @@ module.exports = (app, ctx = {}) => {
         try {
             const gid = guildId != null ? String(guildId) : '';
             if (gid) {
-                req.client.queueManager.delete(gid);
-                if (req.client.lavalink) await req.client.lavalink.destroyPlayer(gid);
+                if (req.client.queueManager) req.client.queueManager.delete(gid);
+                if (req.client.lavalink) {
+                    try { await req.client.lavalink.destroyPlayer(gid); } catch {}
+                }
+                if (req.client._muteState) delete req.client._muteState[gid];
+                if (req.client._deafState) delete req.client._deafState[gid];
             }
 
             const payload = {
@@ -477,14 +613,23 @@ module.exports = (app, ctx = {}) => {
             const guild = req.client.guilds.cache.get(gid);
             if (!guild) return res.status(404).json({ success: false, message: 'Guild not found' });
 
-            // Toggle self_mute state
-            if (!req.client._muteState) req.client._muteState = {};
-            req.client._muteState[gid] = !req.client._muteState[gid];
-            const isMuted = req.client._muteState[gid];
-
-            // Get current voice channel from voiceStates
+            // Get current voice channel from voiceStates or guild.me.voice
             const vs = req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid];
-            const channelId = vs && vs.channelId ? vs.channelId : null;
+            const channelId = (vs && vs.channelId) || guild?.me?.voice?.channelId || null;
+            if (!channelId) {
+                return res.status(400).json({ success: false, error: 'Bot is not in a voice channel' });
+            }
+
+            // Toggle self_mute state (seed from Discord voice state if cache is empty)
+            if (!req.client._muteState) req.client._muteState = {};
+            const prevMuted = req.client._muteState[gid] !== undefined
+                ? Boolean(req.client._muteState[gid])
+                : Boolean(guild?.me?.voice?.selfMute);
+            req.client._muteState[gid] = !prevMuted;
+            const isMuted = req.client._muteState[gid];
+            const currentDeaf = req.client._deafState?.[gid] !== undefined
+                ? Boolean(req.client._deafState[gid])
+                : Boolean(guild?.me?.voice?.selfDeaf);
 
             const payload = {
                 op: 4,
@@ -492,7 +637,7 @@ module.exports = (app, ctx = {}) => {
                     guild_id: gid,
                     channel_id: channelId,
                     self_mute: isMuted,
-                    self_deaf: false,
+                    self_deaf: currentDeaf,
                 },
             };
 
@@ -524,19 +669,28 @@ module.exports = (app, ctx = {}) => {
             const guild = req.client.guilds.cache.get(gid);
             if (!guild) return res.status(404).json({ success: false, message: 'Guild not found' });
 
-            if (!req.client._deafState) req.client._deafState = {};
-            req.client._deafState[gid] = !req.client._deafState[gid];
-            const isDeafened = req.client._deafState[gid];
-
             const vs = req.client.lavalinkVoiceStates && req.client.lavalinkVoiceStates[gid];
-            const channelId = vs && vs.channelId ? vs.channelId : null;
+            const channelId = (vs && vs.channelId) || guild?.me?.voice?.channelId || null;
+            if (!channelId) {
+                return res.status(400).json({ success: false, error: 'Bot is not in a voice channel' });
+            }
+
+            if (!req.client._deafState) req.client._deafState = {};
+            const prevDeaf = req.client._deafState[gid] !== undefined
+                ? Boolean(req.client._deafState[gid])
+                : Boolean(guild?.me?.voice?.selfDeaf);
+            req.client._deafState[gid] = !prevDeaf;
+            const isDeafened = req.client._deafState[gid];
+            const currentMute = req.client._muteState?.[gid] !== undefined
+                ? Boolean(req.client._muteState[gid])
+                : Boolean(guild?.me?.voice?.selfMute);
 
             const payload = {
                 op: 4,
                 d: {
                     guild_id: gid,
                     channel_id: channelId,
-                    self_mute: req.client._muteState && req.client._muteState[gid] ? true : false,
+                    self_mute: currentMute,
                     self_deaf: isDeafened,
                 },
             };
@@ -566,6 +720,9 @@ module.exports = (app, ctx = {}) => {
         try {
             const { playLogic } = require('../commands/play');
             const result = await playLogic(req.client, guildId, query); // Use req.client (per-session account)
+            if (result && !result.success) {
+                return res.json({ ...result, message: result.message || result.reason || 'Failed to play track' });
+            }
             res.json(result);
         } catch (e) { console.error(e); res.json({ success: false, message: e.message }); }
     });

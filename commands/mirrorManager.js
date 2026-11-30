@@ -1,7 +1,6 @@
 const { WebhookClient } = require('discord.js-selfbot-v13');
-const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 const CONFIG_PATH = path.join(__dirname, '../data/mirror_config.json');
 
@@ -15,18 +14,17 @@ function getMirrors(client) {
     return clientMirrors.get(client.user.id);
 }
 
+// Cache in-memory + debounce flush via jsonStore (#21).
+const store = getStore(CONFIG_PATH, { defaultValue: () => ({}), indent: 4 });
+
 function loadData() {
-    if (!fs.existsSync(CONFIG_PATH)) {
-        atomicWriteJson(CONFIG_PATH, {}, 4);
-        return {};
-    }
-    try {
-        return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-    } catch (e) {
-        return {};
-    }
+    return store.get();
 }
 
+// Signature dipertahankan: saveData(client) — bukan saveData(data).
+// Membaca gabungan semua akun dari store, menimpa entri milik client ini
+// dengan state in-memory-nya, lalu menulis kembali. loadData() mengembalikan
+// clone, jadi mutasi `existing` di bawah aman.
 function saveData(client) {
     const activeMirrors = getMirrors(client);
     const existing = loadData();
@@ -50,7 +48,7 @@ function saveData(client) {
         };
     }
 
-    atomicWriteJson(CONFIG_PATH, existing, 4);
+    store.set(existing);
 }
 
 async function initialize(client) {
@@ -191,7 +189,8 @@ async function processMirror(client, message, config) {
     const webhookPayload = {
         username: message.author.username,
         avatarURL: message.author.displayAvatarURL(),
-        embeds: embeds
+        embeds: embeds,
+        allowedMentions: { parse: [] },
     };
 
     if (finalContent.trim()) {
@@ -208,7 +207,20 @@ async function processMirror(client, message, config) {
         const targetChannel = await client.channels.fetch(targetId).catch(() => null);
         if (targetChannel) {
             try {
-                await targetChannel.send(webhookPayload);
+                let channelText = finalContent.trim();
+                if (!channelText && embeds.length > 0) {
+                    channelText = embeds
+                        .map((e) => [e.title, e.description, e.url].filter(Boolean).join('\n'))
+                        .filter(Boolean)
+                        .join('\n\n');
+                }
+                channelText = channelText.slice(0, 2000).trim();
+                if (channelText) {
+                    await targetChannel.send({
+                        content: channelText,
+                        allowedMentions: { parse: [] },
+                    });
+                }
             } catch (e) {
                 console.error(`[Mirror] Send Error:`, e.message);
             }

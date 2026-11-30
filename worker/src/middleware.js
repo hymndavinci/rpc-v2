@@ -2,15 +2,25 @@
  * middleware.js — reusable middleware: auth, rate limit, body validators.
  */
 
+const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const cfg       = require('./config');
 const { assertPublicHttpUrl } = require('./urlGuard');
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
+// Perbandingan secret timing-safe: hash kedua sisi dulu agar panjang selalu
+// sama (pola yang sama dipakai login dashboard di dashboard/index.js).
+function safeTimingSafeEqual(a, b) {
+    const ha = crypto.createHash('sha256').update(String(a ?? '')).digest();
+    const hb = crypto.createHash('sha256').update(String(b ?? '')).digest();
+    return crypto.timingSafeEqual(ha, hb);
+}
+
 function requireAuth(req, res, next) {
     const key = req.headers['x-worker-key'];
-    if (!key || key !== cfg.WORKER_SECRET) {
+    // Fail-closed: tanpa secret yang terkonfigurasi, tidak ada key yang diterima.
+    if (!cfg.WORKER_SECRET || !key || !safeTimingSafeEqual(key, cfg.WORKER_SECRET)) {
         return res.status(401).json({ success: false, error: 'Unauthorized' });
     }
     next();

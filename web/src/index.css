@@ -1,0 +1,320 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+    --font-heading: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-destructive: var(--destructive);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-danger-foreground: var(--danger-foreground);
+    --color-status-online: var(--status-online);
+    --color-status-idle: var(--status-idle);
+    --color-status-dnd: var(--status-dnd);
+    --color-status-offline: var(--status-offline);
+}
+
+/*
+ * Hymn+ theme — single shared token set, HeroUI semantics for shared names.
+ *
+ * HeroUI v3 declares its default tokens inside `@layer base`, while the
+ * tokens below are unlayered, so ours always win the cascade. Shared names
+ * follow HeroUI semantics:
+ *   --accent         vivid mauve primary (was: soft wash)
+ *   --accent-foreground  text on vivid accent (was: dark text on wash)
+ *   --muted          secondary TEXT color (was: soft background)
+ * Soft backgrounds that used to be `bg-muted` / `bg-accent` now live on
+ * `bg-default` / `bg-accent-soft` (HeroUI utilities, computed from the
+ * tokens below). shadcn-only tokens (--primary, --card, --popover, --sidebar-*,
+ * --chart-*, --status-*, --destructive, --input, --ring, --muted-foreground)
+ * are kept so existing classes keep working during the migration.
+ * Radius scale comes from HeroUI (@heroui/styles themes/shared/theme.css).
+ */
+
+:root {
+    /* Light mode: near-neutral foundation with a faint mauve tint, vivid mauve
+       accent. Linear is dark-first, but light stays clean and usable. */
+    --background: oklch(0.985 0.004 320);
+    --foreground: oklch(0.27 0.02 320);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.27 0.02 320);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.27 0.02 320);
+    --primary: oklch(0.55 0.15 345);
+    --primary-foreground: oklch(0.985 0.01 330);
+    --secondary: oklch(0.96 0.008 325);
+    --secondary-foreground: oklch(0.38 0.05 330);
+    --muted: oklch(0.55 0.04 320);
+    --muted-foreground: oklch(0.55 0.04 320);
+    --accent: oklch(0.55 0.15 345);
+    --accent-foreground: oklch(0.985 0.01 330);
+    --destructive: oklch(0.577 0.245 27.325);
+    --danger: oklch(0.577 0.245 27.325);
+    --danger-foreground: oklch(0.985 0.01 330);
+    --border: oklch(0.9 0.01 320);
+    --separator: oklch(0.92 0.008 320);
+    --input: oklch(0.86 0.014 320);
+    --ring: oklch(0.55 0.15 345 / 45%);
+    --chart-1: oklch(0.55 0.15 345);
+    --chart-2: oklch(0.62 0.12 330);
+    --chart-3: oklch(0.65 0.06 315);
+    --chart-4: oklch(0.58 0.16 355);
+    --chart-5: oklch(0.6 0.1 340);
+    --radius: 0.5rem;
+    --field-radius: 6px;
+    --sidebar: oklch(0.98 0.006 320);
+    --sidebar-foreground: oklch(0.27 0.02 320);
+    --sidebar-primary: oklch(0.55 0.15 345);
+    --sidebar-primary-foreground: oklch(0.985 0.01 330);
+    --sidebar-accent: oklch(0.94 0.016 330);
+    --sidebar-accent-foreground: oklch(0.4 0.09 340);
+    --sidebar-border: oklch(0.9 0.01 320);
+    --sidebar-ring: oklch(0.55 0.15 345 / 45%);
+
+    /* HeroUI surfaces / fields (mauve-tinted) */
+    --surface: oklch(1 0 0);
+    --surface-foreground: var(--foreground);
+    --surface-secondary: oklch(0.96 0.008 325);
+    --surface-secondary-foreground: var(--foreground);
+    --surface-tertiary: oklch(0.94 0.012 330);
+    --surface-tertiary-foreground: var(--foreground);
+    --overlay: oklch(1 0 0);
+    --overlay-foreground: var(--foreground);
+    --default: oklch(0.96 0.008 325);
+    --default-foreground: var(--foreground);
+    --field-background: oklch(1 0 0);
+    --field-foreground: var(--foreground);
+    --field-placeholder: var(--muted);
+    --segment: oklch(1 0 0);
+    --segment-foreground: var(--foreground);
+    --focus: var(--accent);
+    --link: var(--foreground);
+
+    /* Functional semantic tokens — color carries meaning only */
+    --success: oklch(0.6 0.15 155);
+    --success-foreground: oklch(0.985 0.01 330);
+    --warning: oklch(0.68 0.15 70);
+    --warning-foreground: oklch(0.17 0.035 320);
+    --status-online: oklch(0.62 0.17 150);
+    --status-idle: oklch(0.7 0.14 75);
+    --status-dnd: oklch(0.58 0.21 27);
+    --status-offline: oklch(0.6 0.02 260);
+}
+
+.dark {
+    /* Linear-style dark-first: near-black app (#0A0A0F-ish), #12121A-ish
+       surfaces, borders barely visible (white 8%), mauve kept ONLY as the
+       accent. No shadows for elevation — borders do the work. */
+    --background: oklch(0.075 0.008 310);
+    --foreground: oklch(0.93 0.012 320);
+    --card: oklch(0.105 0.008 310);
+    --card-foreground: oklch(0.93 0.012 320);
+    --popover: oklch(0.145 0.012 310);
+    --popover-foreground: oklch(0.93 0.012 320);
+    --primary: oklch(0.78 0.13 340);
+    --primary-foreground: oklch(0.17 0.035 320);
+    --secondary: oklch(0.15 0.01 310);
+    --secondary-foreground: oklch(0.93 0.012 320);
+    --muted: oklch(0.65 0.03 320);
+    --muted-foreground: oklch(0.65 0.03 320);
+    --accent: oklch(0.78 0.13 340);
+    --accent-foreground: oklch(0.17 0.035 320);
+    --destructive: oklch(0.577 0.245 27.325);
+    --danger: oklch(0.577 0.245 27.325);
+    --danger-foreground: oklch(0.985 0.01 330);
+    --border: oklch(1 0 0 / 8%);
+    --separator: oklch(1 0 0 / 6%);
+    --input: oklch(1 0 0 / 12%);
+    --ring: oklch(0.78 0.13 340 / 55%);
+    --chart-1: oklch(0.78 0.13 340);
+    --chart-2: oklch(0.72 0.09 325);
+    --chart-3: oklch(0.74 0.05 310);
+    --chart-4: oklch(0.66 0.13 355);
+    --chart-5: oklch(0.8 0.09 345);
+    --sidebar: oklch(0.075 0.008 310);
+    --sidebar-foreground: oklch(0.93 0.012 320);
+    --sidebar-primary: oklch(0.78 0.13 340);
+    --sidebar-primary-foreground: oklch(0.17 0.035 320);
+    --sidebar-accent: oklch(1 0 0 / 6%);
+    --sidebar-accent-foreground: oklch(0.95 0.01 320);
+    --sidebar-border: oklch(1 0 0 / 8%);
+    --sidebar-ring: oklch(0.78 0.13 340 / 55%);
+
+    /* HeroUI surfaces / fields */
+    --surface: oklch(0.105 0.008 310);
+    --surface-foreground: var(--foreground);
+    --surface-secondary: oklch(0.15 0.01 310);
+    --surface-secondary-foreground: var(--foreground);
+    --surface-tertiary: oklch(0.18 0.012 315);
+    --surface-tertiary-foreground: var(--foreground);
+    --overlay: oklch(0.145 0.012 310);
+    --overlay-foreground: var(--foreground);
+    --default: oklch(0.15 0.01 310);
+    --default-foreground: var(--foreground);
+    --field-background: oklch(0.12 0.01 310);
+    --field-foreground: var(--foreground);
+    --field-placeholder: var(--muted);
+    --segment: oklch(0.22 0.012 315);
+    --segment-foreground: var(--foreground);
+    --focus: var(--accent);
+    --link: var(--foreground);
+
+    --success: oklch(0.66 0.14 150);
+    --success-foreground: oklch(0.17 0.035 320);
+    --warning: oklch(0.72 0.13 75);
+    --warning-foreground: oklch(0.17 0.035 320);
+    --status-online: oklch(0.66 0.14 150);
+    --status-idle: oklch(0.72 0.12 80);
+    --status-dnd: oklch(0.58 0.2 24);
+    --status-offline: oklch(0.55 0.03 310);
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+    body {
+        /* Linear body text is 14px; Tailwind spacing still uses the 16px root. */
+        @apply bg-background text-sm text-foreground;
+    }
+    html {
+        @apply font-sans;
+    }
+}
+
+/* Optional page backgrounds — applied directly on <body> so the pattern always
+   sits above the solid base color (no pseudo-element/z-index fragility).
+   Colors derive from tokens so both themes stay low-contrast. */
+html[data-bg='dots'] body {
+    background-image: radial-gradient(
+        color-mix(in srgb, var(--foreground) 9%, transparent) 1px,
+        transparent 1px
+    );
+    background-size: 22px 22px;
+}
+
+html[data-bg='grid'] body {
+    background-image:
+        linear-gradient(color-mix(in srgb, var(--foreground) 6%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--foreground) 6%, transparent) 1px, transparent 1px);
+    background-size: 32px 32px;
+}
+
+html[data-bg='stripes'] body {
+    background-image: repeating-linear-gradient(
+        -45deg,
+        color-mix(in srgb, var(--foreground) 4%, transparent) 0 1px,
+        transparent 1px 14px
+    );
+}
+
+html[data-bg='wash'] body {
+    background-image:
+        radial-gradient(42rem 30rem at 12% -8%, color-mix(in srgb, var(--primary) 10%, transparent), transparent 70%),
+        radial-gradient(38rem 28rem at 105% 110%, color-mix(in srgb, var(--chart-2) 10%, transparent), transparent 70%);
+    background-attachment: fixed;
+}
+
+/* Linear forbids decorative gradients: no always-on glow. The opt-in
+   data-bg patterns above stay (user choice, default plain). */
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/*
+ * Linear-style tightening of HeroUI defaults. Same specificity as HeroUI's
+ * component-layer rules, later in the file, so these win.
+ *
+ * Radius: 6px for buttons/cards/inputs/chips, 8px max (dialogs, popovers).
+ * Fields already use --field-radius (6px, set in :root). Avatars stay fully
+ * circular (Discord-style) via HeroUI's own --avatar-radius custom property.
+ * Elevation: borders only — no box-shadow anywhere (Linear rule).
+ * Tables: compact density — 6px vertical cell padding gives ~32-36px rows
+ * with 14px text; digits always tabular.
+ */
+@layer components {
+    .button {
+        border-radius: 6px;
+        transition-duration: 120ms;
+        transition-timing-function: ease-out;
+    }
+
+    .card,
+    .alert,
+    .chip {
+        border-radius: 6px;
+    }
+
+    .modal__dialog,
+    .alert-dialog__dialog,
+    .dropdown__popover,
+    .popover {
+        border-radius: 8px;
+        box-shadow: none;
+    }
+
+    .dark .modal__dialog,
+    .dark .alert-dialog__dialog,
+    .dark .dropdown__popover,
+    .dark .popover {
+        border: 1px solid oklch(1 0 0 / 14%);
+        box-shadow: 0 12px 32px oklch(0 0 0 / 45%);
+    }
+
+    .table-root--primary {
+        border-radius: 8px;
+    }
+
+    .table__cell,
+    .table__column {
+        padding-block: 6px;
+        padding-inline: 12px;
+    }
+
+    .table__cell {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .avatar {
+        --avatar-radius: 9999px;
+    }
+}

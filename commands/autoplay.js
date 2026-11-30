@@ -3,6 +3,7 @@ module.exports = {
     category: 'Music',
     description: 'Toggle Autoplay on/off',
     async execute(message, args, client) {
+        if (!message.guild) return message.reply('Command ini hanya bisa dipakai di server.');
         if (!client.queueManager) return;
         const guildId = message.guild.id;
         const queue = client.queueManager.get(guildId);
@@ -15,9 +16,9 @@ module.exports = {
 
         if (queue.autoplay) {
             await client.queueManager.fillAutoplayQueue(client, guildId);
-            message.reply('Autoplay is now **ENABLED**.');
+            await message.reply('Autoplay is now **ENABLED**.').catch(() => {});
         } else {
-            message.reply('Autoplay is now **DISABLED**.');
+            await message.reply('Autoplay is now **DISABLED**.').catch(() => {});
         }
     }
 };

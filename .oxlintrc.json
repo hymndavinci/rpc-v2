@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "web/**",
+    "node_modules/**",
+    "data/**",
+    "worker/outputs/**"
+  ],
+  "rules": {}
+}

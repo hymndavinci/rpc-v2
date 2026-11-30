@@ -5,15 +5,27 @@
  * Remote mode cuma aktif kalau WORKER_MODE=remote.
  */
 
+// Fail-closed (H2): cek secret SEBELUM require lain agar error-nya jelas saat
+// startup, bukan tertutup error modul lain. Tanpa WORKER_SECRET, command
+// worker & dashboard tidak boleh jalan dengan kunci kosong/default.
+const WORKER_SECRET = process.env.WORKER_SECRET || '';
+if (!WORKER_SECRET) {
+    throw new Error(
+        '[WorkerClient] WORKER_SECRET belum diset di environment (.env). '
+        + 'Set nilai rahasia yang unik (mis. hasil `openssl rand -hex 32`) lalu restart. '
+        + 'Command worker & dashboard tidak akan jalan tanpa ini.'
+    );
+}
+
 const { fetch } = require('undici');
 
-const PORT = process.env.PORT || 2105;
+// PORT terpusat via utils/config.js (#27e) — satu default (2105).
+const { PORT } = require('./config');
 const LOCAL_WORKER_URL = (process.env.LOCAL_WORKER_URL || `http://127.0.0.1:${PORT}/worker-api`).replace(/\/$/, '');
 const REMOTE_WORKER_URL = (process.env.WORKER_URL || '').replace(/\/$/, '');
 const USE_REMOTE = String(process.env.WORKER_MODE || '').toLowerCase() === 'remote';
 
 const WORKER_URL = USE_REMOTE ? REMOTE_WORKER_URL : LOCAL_WORKER_URL;
-const WORKER_SECRET = process.env.WORKER_SECRET || 'hymndavinci';
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 if (USE_REMOTE && !REMOTE_WORKER_URL) console.warn('[WorkerClient] WORKER_MODE=remote tapi WORKER_URL kosong.');
@@ -110,9 +122,21 @@ async function submitEmails(payload = {}) { return workerFetch('POST', '/jobs/em
 async function submitWordfreq(payload = {}) { return workerFetch('POST', '/jobs/wordfreq', payload); }
 async function submitRobotscheck(url, opts = {}) { return workerFetch('POST', '/jobs/robotscheck', { url, ...opts }); }
 
-async function getJob(jobId) { return workerFetch('GET', `/jobs/${jobId}`); }
-async function cancelJob(jobId) { return workerFetch('POST', `/jobs/${jobId}/cancel`); }
-async function deleteJob(jobId) { return workerFetch('DELETE', `/jobs/${jobId}`); }
+const JOB_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+function validateJobId(jobId) {
+    const id = String(jobId ?? '');
+    if (!JOB_ID_RE.test(id)) {
+        const err = new Error('Invalid jobId');
+        err.statusCode = 400;
+        throw err;
+    }
+    return encodeURIComponent(id);
+}
+
+async function getJob(jobId) { return workerFetch('GET', `/jobs/${validateJobId(jobId)}`); }
+async function cancelJob(jobId) { return workerFetch('POST', `/jobs/${validateJobId(jobId)}/cancel`); }
+async function deleteJob(jobId) { return workerFetch('DELETE', `/jobs/${validateJobId(jobId)}`); }
 async function cleanupJobs() { return workerFetch('DELETE', '/jobs'); }
 async function listJobs(filters = {}) {
     const params = new URLSearchParams();
@@ -124,6 +148,7 @@ async function listJobs(filters = {}) {
 }
 
 async function pollJob(jobId, { intervalMs = 2_000, timeoutMs = 900_000 } = {}) {
+    validateJobId(jobId);
     const deadline = Date.now() + timeoutMs;
     while (true) {
         const data = await getJob(jobId);

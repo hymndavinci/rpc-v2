@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
+const { getStore } = require('../utils/jsonStore');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const LEGACY_STATUS_FILE = path.join(DATA_DIR, 'status.json');
@@ -41,10 +41,20 @@ function sanitizeData(data = {}) {
     };
 }
 
+// Cache in-memory + debounce flush via jsonStore (#21), satu store per file
+// akun. sanitizeData dipakai sebagai normalize agar cache selalu valid.
+function getStatusStore(accountIndex) {
+    return getStore(getStatusFile(accountIndex), {
+        defaultValue: () => ({ ...defaultData }),
+        indent: 2,
+        normalize: (data) => sanitizeData(data || {}),
+    });
+}
+
 function loadData(accountIndex) {
-    const accountFile = getStatusFile(accountIndex);
-    const accountData = safeReadJson(accountFile);
-    if (accountData) return sanitizeData(accountData);
+    // hasFile() — bukan fs.existsSync — supaya loadData() sesaat setelah
+    // saveData() (flush debounce belum menulis) tetap membaca cache store.
+    if (getStatusStore(accountIndex).hasFile()) return getStatusStore(accountIndex).get();
 
     // Backward compatibility: old installs only have data/status.json.
     // It is used as seed only until the selected account saves its own status_N.json.
@@ -57,10 +67,9 @@ function loadData(accountIndex) {
 function saveData(data, accountIndex) {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-    const file = getStatusFile(accountIndex);
     const existing = loadData(accountIndex);
     const newData = sanitizeData({ ...existing, ...data });
-    atomicWriteJson(file, newData, 2);
+    getStatusStore(accountIndex).set(newData);
 }
 
 function parseEmoji(text) {

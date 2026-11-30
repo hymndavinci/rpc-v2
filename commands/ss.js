@@ -5,10 +5,13 @@
  * - image cache TTL 60s handled by worker
  * - unique Discord attachment filename
  * - deleting worker job/output after upload
+ *
+ * #17: helper umum (isUrl, fmtDuration, download, local URL) pindah ke
+ * utils/workerJobUtils.js. Yang tinggal di sini hanya perilaku khas ss:
+ * parse argumen + clamp (#5), poll dengan pesan 404 + cancel saat timeout,
+ * dan validasi bahwa file worker benar-benar gambar.
  */
-const http = require('http');
-const https = require('https');
-const { URL } = require('url');
+const { isUrl, fmtDuration, clampJobOpts, downloadBuffer, localDownloadUrl } = require('../utils/workerJobUtils');
 
 let worker;
 try {
@@ -16,16 +19,6 @@ try {
 } catch (e) {
     console.error('[ss] workerClient tidak ditemukan:', e.message);
 }
-
-function isUrl(str) {
-    try {
-        const u = new URL(str);
-        return u.protocol === 'http:' || u.protocol === 'https:';
-    } catch {
-        return false;
-    }
-}
-
 
 function detectImageBuffer(buf) {
     if (!Buffer.isBuffer(buf) || buf.length < 32) return null;
@@ -47,12 +40,6 @@ function previewNonImage(buf) {
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 160);
-}
-
-function fmtDuration(sec) {
-    sec = Math.max(0, Math.floor(Number(sec) || 0));
-    if (sec < 60) return `${sec}s`;
-    return `${Math.floor(sec / 60)}m ${sec % 60}s`;
 }
 
 function parseArgs(args) {
@@ -93,93 +80,23 @@ function parseArgs(args) {
         else clean.push(a);
     }
 
-    return { url: clean[0], opts };
+    // #5 sisi command: clamp delay (maks 15 dtk), viewport (320–1920 × 240–3000),
+    // dan imageCacheTtl sebelum submit job — nilai mentah user tidak lagi
+    // bisa menahan slot worker selama berjam-jam.
+    return { url: clean[0], opts: clampJobOpts(opts) };
 }
 
 function toLocalWorkerFileUrl(fileUrl) {
+    const local = localDownloadUrl(fileUrl);
     try {
-        const u = new URL(fileUrl);
+        const u = new URL(local);
         if (u.pathname.startsWith('/worker-api/files/') || u.pathname.startsWith('/files/')) {
-            // Derive local base from LOCAL_WORKER_URL env var (same one workerClient uses),
-            // falling back to WORKER_PORT if set, then the dashboard PORT.
-            // This avoids mismatches when the dashboard and worker run on different ports.
-            const localBase = (
-                process.env.LOCAL_WORKER_URL ||
-                `http://127.0.0.1:${process.env.WORKER_PORT || process.env.PORT || 2105}/worker-api`
-            ).replace(/\/$/, '');
-
-            const base = new URL(localBase);
-            const filePath = u.pathname.startsWith('/worker-api/')
-                ? u.pathname.replace(/^\/worker-api/, '')
-                : u.pathname;
-
             const antiCache = `__download_bust=${Date.now()}_${Math.random().toString(36).slice(2)}`;
             const sep = u.search ? '&' : '?';
-            return `${base.origin}${base.pathname.replace(/\/$/, '')}${filePath}${u.search}${sep}${antiCache}`;
+            return `${local}${sep}${antiCache}`;
         }
-    } catch (_) {}
-    return fileUrl;
-}
-
-function downloadBuffer(fileUrl, redirects = 0) {
-    return new Promise((resolve, reject) => {
-        if (redirects > 5) return reject(new Error('Too many redirects'));
-
-        const realUrl = toLocalWorkerFileUrl(fileUrl);
-        let parsed;
-        try { parsed = new URL(realUrl); }
-        catch { return reject(new Error('Invalid file URL')); }
-
-        const lib = parsed.protocol === 'https:' ? https : http;
-        const req = lib.get(realUrl, {
-            headers: {
-                'User-Agent': 'HymnPlusSS/2.0',
-                'Cache-Control': 'no-cache, no-store, must-revalidate',
-                'Pragma': 'no-cache',
-                'Expires': '0',
-            },
-            timeout: 120000,
-        }, (res) => {
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                const next = new URL(res.headers.location, realUrl).toString();
-                res.resume();
-                return downloadBuffer(next, redirects + 1).then(resolve).catch(reject);
-            }
-            if (res.statusCode !== 200) {
-                res.resume();
-                return reject(new Error(`Download HTTP ${res.statusCode}`));
-            }
-            const chunks = [];
-            let total = 0;
-            let tooLarge = false;
-            res.on('data', c => {
-                total += c.length;
-                // Discord upload limit safety + avoid buffering broken giant responses.
-                if (total > 24 * 1024 * 1024) {
-                    tooLarge = true;
-                    req.destroy(new Error('Screenshot terlalu besar untuk diupload'));
-                    return;
-                }
-                chunks.push(c);
-            });
-            res.on('end', () => {
-                // Guard: 'end' can still fire after req.destroy() on some Node versions
-                if (tooLarge) return reject(new Error('Screenshot terlalu besar untuk diupload'));
-                const buf = Buffer.concat(chunks);
-                const image = detectImageBuffer(buf);
-                if (!image) {
-                    const ct = String(res.headers['content-type'] || 'unknown');
-                    const preview = previewNonImage(buf);
-                    return reject(new Error(`Worker file bukan image valid. content-type=${ct}${preview ? ` preview=${preview}` : ''}`));
-                }
-                resolve({ buf, image });
-            });
-            res.on('error', reject);
-        });
-
-        req.setTimeout(120000, () => req.destroy(new Error(`Download timeout: ${realUrl}`)));
-        req.on('error', reject);
-    });
+    } catch {}
+    return local;
 }
 
 async function poll(jobId, statusMsg) {
@@ -215,7 +132,7 @@ async function poll(jobId, statusMsg) {
         if (job.status === 'cancelled') throw new Error('Job dibatalkan');
         if (Date.now() - start > maxWait) {
             // Cancel the worker job so it doesn't keep running and leaking resources
-            try { await worker.cancelJob(jobId); } catch (_) {}
+            try { await worker.cancelJob(jobId); } catch {}
             throw new Error('Timeout screenshot');
         }
     }
@@ -258,9 +175,19 @@ module.exports = {
             await statusMsg.edit('```✅ Render selesai — uploading image...```').catch(() => {});
             console.log(`[ss] uploading screenshot job=${jobId} url=${r.fileUrl}`);
 
-            const downloaded = await downloadBuffer(r.fileUrl);
-            const buf = downloaded.buf || downloaded;
-            const image = downloaded.image || detectImageBuffer(buf) || { ext: 'png' };
+            const buf = await downloadBuffer(toLocalWorkerFileUrl(r.fileUrl), {
+                maxBytes: 24 * 1024 * 1024, // Discord upload limit safety
+                headers: {
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0',
+                },
+            });
+            const image = detectImageBuffer(buf);
+            if (!image) {
+                const preview = previewNonImage(buf);
+                throw new Error(`Worker file bukan image valid.${preview ? ` preview=${preview}` : ''}`);
+            }
             const filename = `screenshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${image.ext}`;
             await message.channel.send({ files: [{ attachment: buf, name: filename }] });
             await statusMsg.delete().catch(() => {});

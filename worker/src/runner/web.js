@@ -1,10 +1,33 @@
+const PDF_FORMATS = new Map([
+    ['a4', 'A4'],
+    ['letter', 'Letter'],
+    ['legal', 'Legal'],
+    ['a3', 'A3'],
+    ['a5', 'A5'],
+    ['tabloid', 'Tabloid'],
+]);
+
+const OCR_LANG_RE = /^[a-z]{3}(?:_[a-z]+)?(?:\+[a-z]{3}(?:_[a-z]+)?)*$/i;
+
 module.exports = (ctx) => {
-    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, guardPlaywrightRoute, requestWithSafeRedirects, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYtDlpMissing, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify } = ctx;
+    const { fs, path, os, axios, chromium, getChromium, cheerio, getCheerio, dns, crypto, tls, QRCode, sharp, getSharp, Tesseract, getTesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, guardPlaywrightRoute, requestWithSafeRedirects, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYtDlpMissing, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, acquireBrowser } = ctx;
+
+    const resolveChromium  = () => (typeof getChromium  === 'function' ? getChromium()  : chromium);
+    const resolveCheerio   = () => (typeof getCheerio   === 'function' ? getCheerio()   : cheerio);
+    const resolveSharp     = () => (typeof getSharp     === 'function' ? getSharp()     : sharp);
+    const resolveTesseract = () => (typeof getTesseract === 'function' ? getTesseract() : Tesseract);
+
+    function throwIfCancelled(job) {
+        const current = store.get(job.id);
+        if (current && current.status === 'cancelled') {
+            throw new Error('Job dibatalkan');
+        }
+    }
 
 async function handleScrape(job) {
     const { url, selector = null } = job.payload;
     const { status, data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 30_000);
-    const $ = cheerio.load(data);
+    const $ = resolveCheerio().load(data);
     $('script, style, noscript, iframe').remove();
     const title = $('title').first().text().trim() || null;
     const description = $("meta[name='description']").attr('content') || null;
@@ -42,29 +65,51 @@ async function handleQr(job) {
 }
 
 async function handlePdf(job) {
-    const { url, width = 1366, height = 768 } = job.payload;
+    const { url, width = 1366, height = 768, format = 'A4', landscape = false } = job.payload;
     const safeUrl = await assertPublicHttpUrl(url, 'url');
     const fileName = `${job.id}.pdf`;
     const outputPath = path.join(cfg.OUTPUT_DIR, fileName);
+    // #5: clamp viewport (ikuti pola handleQr + screenshot.js).
+    const viewportWidth = Math.max(320, Math.min(1920, Number(width) || 1366));
+    const viewportHeight = Math.max(240, Math.min(3000, Number(height) || 768));
+    const pdfFormat = PDF_FORMATS.get(String(format || 'A4').trim().toLowerCase()) || 'A4';
+    const pdfLandscape = Boolean(landscape);
     let browser = null;
+    let browserOwned = false;
     let context = null;
     try {
-        browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] });
-        context = await browser.newContext({ viewport: { width: Number(width) || 1366, height: Number(height) || 768 } });
+        // #23a: browser dipakai bersama (pool) bila tersedia.
+        if (typeof acquireBrowser === 'function') {
+            ({ browser, owned: browserOwned } = await acquireBrowser());
+        } else {
+            browser = await resolveChromium().launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] });
+            browserOwned = true;
+        }
+        throwIfCancelled(job);
+        context = await browser.newContext({ viewport: { width: viewportWidth, height: viewportHeight } });
+        // #9: daftarkan context agar cancel/timeout bisa menutupnya.
+        store.registerBrowser(job.id, context);
+        throwIfCancelled(job);
         await context.route('**/*', (route) => guardPlaywrightRoute(route, job.id));
         const page = await context.newPage();
         store.addLog(job.id, `Navigating to ${safeUrl}`);
         await page.goto(safeUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await page.pdf({ path: outputPath, format: 'A4', printBackground: true });
+        throwIfCancelled(job);
+        await page.pdf({ path: outputPath, format: pdfFormat, landscape: pdfLandscape, printBackground: true });
         store.addLog(job.id, 'PDF saved');
     } catch (err) {
+        const cur = store.get(job.id);
+        if (cur && (cur.status === 'cancelled' || cur.status === 'failed')) throw err;
         if (shouldUseExternalBrowserFallback(err)) {
             throw new Error('PDF butuh dependency Chromium OS di Docker image. Screenshot tetap jalan via fallback external; PDF perlu custom image/apt deps. Detail: ' + err.message);
         }
         throw err;
     } finally {
+        store.unregisterBrowser(job.id);
         try { if (context) await context.close(); } catch {}
-        try { if (browser) await browser.close(); } catch {}
+        // Browser pool milik bersama — hanya ditutup bila job ini yang
+        // me-launch-nya sendiri (pool dimatikan / ctx lama).
+        try { if (browserOwned && browser) await browser.close(); } catch {}
     }
     if (!fs.existsSync(outputPath)) throw new Error('File PDF tidak ditemukan');
     return { fileName, fileUrl: fileUrl(fileName), sizeMb: fileSizeMb(outputPath) };
@@ -76,12 +121,13 @@ async function handleImginfo(job) {
     store.addLog(job.id, 'Downloading image...');
     await downloadToFile(url, tmpImg, 60_000);
     try {
-        const meta = await sharp(tmpImg).metadata();
+        const meta = await resolveSharp()(tmpImg).metadata();
         const st = fs.statSync(tmpImg);
         return {
             url,
             sizeMb: Number((st.size / 1024 / 1024).toFixed(2)),
             format: meta.format || null,
+            contentType: meta.format ? `image/${meta.format}` : null,
             width: meta.width,
             height: meta.height,
             space: meta.space,
@@ -96,31 +142,39 @@ async function handleImginfo(job) {
 
 async function handleOcr(job) {
     const { url, lang = 'eng' } = job.payload;
+    const rawLang = String(lang || 'eng').trim();
+    const safeLang = OCR_LANG_RE.test(rawLang) ? rawLang : 'eng';
+    const tessCachePath = path.join(os.tmpdir(), 'hymn-tessdata');
+    try { fs.mkdirSync(tessCachePath, { recursive: true }); } catch {}
     const tmpImg = tempFile('png');
     store.addLog(job.id, 'Downloading image for OCR...');
     await downloadToFile(url, tmpImg, 60_000);
-    store.addLog(job.id, `Running OCR via tesseract.js (lang: ${lang})...`);
+    store.addLog(job.id, `Running OCR via tesseract.js (lang: ${safeLang})...`);
     try {
-        const result = await Tesseract.recognize(tmpImg, lang, { logger: m => { if (m && m.status) store.addLog(job.id, `[ocr] ${m.status}`); } });
+        const result = await resolveTesseract().recognize(tmpImg, safeLang, {
+            cachePath: tessCachePath,
+            logger: m => { if (m && m.status) store.addLog(job.id, `[ocr] ${m.status}`); },
+        });
         const text = (result?.data?.text || '').trim();
         if (!text) throw new Error('OCR tidak menghasilkan teks apapun');
-        return { url, lang, text, charCount: text.length };
+        return { url, lang: safeLang, text, charCount: text.length };
     } finally { try { fs.unlinkSync(tmpImg); } catch {} }
 }
 
 async function handleIplookup(job) {
     const { target } = job.payload;
-    if (!target) throw new Error('target wajib diisi (IP atau domain)');
-    store.addLog(job.id, `Looking up ${target}...`);
-    let ip = target;
-    const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(target) || /^[0-9a-f:]+$/i.test(target);
+    const cleanTarget = String(target || '').trim();
+    if (!cleanTarget) throw new Error('target wajib diisi (IP atau domain)');
+    store.addLog(job.id, `Looking up ${cleanTarget}...`);
+    let ip = cleanTarget;
+    const isIp = require('net').isIP(cleanTarget) !== 0;
     if (!isIp) {
-        try { const a = await dns.lookup(target); ip = a.address; } catch { throw new Error(`Gagal resolve domain: ${target}`); }
+        try { const a = await dns.lookup(cleanTarget); ip = a.address; } catch { throw new Error(`Gagal resolve domain: ${cleanTarget}`); }
     }
-    const geoRes = await axios.get(`http://ip-api.com/json/${ip}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`, { timeout: 10_000 });
+    const geoRes = await axios.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`, { timeout: 10_000 });
     const geo = geoRes.data;
     if (geo.status === 'fail') throw new Error(geo.message || 'Lookup gagal');
-    return { query: target, ip: geo.query, country: geo.country, countryCode: geo.countryCode, region: geo.regionName, city: geo.city, zip: geo.zip, lat: geo.lat, lon: geo.lon, timezone: geo.timezone, isp: geo.isp, org: geo.org, as: geo.as };
+    return { query: cleanTarget, ip: geo.query, country: geo.country, countryCode: geo.countryCode, region: geo.regionName, city: geo.city, zip: geo.zip, lat: geo.lat, lon: geo.lon, timezone: geo.timezone, isp: geo.isp, org: geo.org, as: geo.as };
 }
 
 async function handleWhois(job) {
@@ -192,7 +246,7 @@ async function handleHttpcheck(job) {
     let title = null;
     const ct = String(headers['content-type'] || '');
     if (typeof resp.data === 'string' && ct.includes('text/html')) {
-        try { title = cheerio.load(resp.data)('title').first().text().trim().slice(0, 160) || null; } catch {}
+        try { title = resolveCheerio().load(resp.data)('title').first().text().trim().slice(0, 160) || null; } catch {}
     }
     const securityHeaders = {
         hsts: Boolean(headers['strict-transport-security']),
@@ -226,7 +280,7 @@ async function handleExtractlinks(job) {
     const { url, limit = 80 } = job.payload;
     const { data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 20_000);
     const base = new URL(finalUrl || url);
-    const $ = cheerio.load(data);
+    const $ = resolveCheerio().load(data);
     const seen = new Set();
     const links = [];
     $('a[href]').each((_, el) => {
@@ -259,7 +313,7 @@ async function handleHash(job) {
             responseType: 'arraybuffer',
             timeout: 30_000,
             maxRedirects: 5,
-            maxContentLength: Math.min(Number(maxMb) || 20, 100) * 1024 * 1024,
+            maxContentLength: Math.max(1, Math.min(Number(maxMb) || 20, 100)) * 1024 * 1024,
             headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.2 hash' },
             label: 'url',
         });
@@ -304,7 +358,7 @@ async function handleTextstats(job) {
     let content = text;
     if (!content && url) {
         const res = await fetchTextLimited(url, 1024 * 1024 * 3, 20_000);
-        const $ = cheerio.load(res.data);
+        const $ = resolveCheerio().load(res.data);
         $('script, style, noscript').remove();
         content = $('body').text();
     }
