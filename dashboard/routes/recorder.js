@@ -45,18 +45,29 @@ module.exports = (app, ctx = {}) => {
         }
     
         if (!activeGuildId) {
-            // Check if connected to any VC
-            for (const [gId, guild] of req.client.guilds.cache.entries()) {
-                const member = guild.members.cache.get(userId);
-                if (member && member.voice && member.voice.channelId) {
-                    activeGuildId = gId;
-                    channelId = member.voice.channelId;
-                    guildName = guild.name;
-                    channelName = member.voice.channel?.name || '';
-                    guildIcon = guild.iconURL({ dynamic: true }) || '';
-                    break;
+            // Hanya cek koneksi voice milik bot sendiri (@discordjs/voice), bukan
+            // guild.members.cache.voice milik device lain (PC/HP) user yang sedang
+            // nongkrong di server lain. Dengan begitu user bisa tetap di VC Server 1
+            // sambil memilih & merekam VC Server 2 tanpa harus keluar voice dulu.
+            try {
+                const { getVoiceConnections, VoiceConnectionStatus } = require('@discordjs/voice');
+                const conns = typeof getVoiceConnections === 'function' ? getVoiceConnections(userId) : null;
+                if (conns) {
+                    for (const [gId, conn] of conns.entries()) {
+                        const st = conn?.state?.status;
+                        if (!st || st === VoiceConnectionStatus.Destroyed || st === VoiceConnectionStatus.Disconnected) continue;
+                        const guild = req.client.guilds.cache.get(gId);
+                        const chId = conn?.joinConfig?.channelId || null;
+                        if (!guild || !chId) continue;
+                        activeGuildId = gId;
+                        channelId = chId;
+                        guildName = guild.name;
+                        channelName = guild.channels?.cache?.get(chId)?.name || '';
+                        guildIcon = guild.iconURL({ dynamic: true }) || '';
+                        break;
+                    }
                 }
-            }
+            } catch (_) {}
         }
     
         const filter = typeof recManager.getRecorderFilter === 'function'
@@ -136,22 +147,6 @@ module.exports = (app, ctx = {}) => {
         const conn = guildId ? getVoiceConnection(guildId, req.client.user.id) : null;
         if (conn) {
             try { conn.destroy(); } catch (e) { }
-        } else if (guildId) {
-            const payload = {
-                op: 4,
-                d: { guild_id: guildId, channel_id: null, self_mute: false, self_deaf: false },
-            };
-            const guild = req.client.guilds?.cache?.get(guildId);
-            if (req.client.ws && req.client.ws.shards && req.client.ws.shards.size > 0) {
-                const sid = guild && guild.shardId != null ? guild.shardId : 0;
-                let shard = req.client.ws.shards.get(sid);
-                if (!shard) shard = req.client.ws.shards.first();
-                if (shard) shard.send(payload);
-            } else if (typeof req.client.ws?.broadcast === 'function') {
-                req.client.ws.broadcast(payload);
-            } else if (typeof req.client.ws?.send === 'function') {
-                req.client.ws.send(payload);
-            }
         }
         res.json({ success: true });
     });

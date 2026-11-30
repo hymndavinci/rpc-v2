@@ -358,9 +358,13 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         }
 
         if (!c && g) {
-            // Find channel looking at connection
-            const member = g.members.cache.get(client.user.id);
-            if (member && member.voice && member.voice.channel) c = member.voice.channel;
+            // Prioritaskan channel dari koneksi voice bot sendiri (bukan device lain user)
+            const connChId = connection?.joinConfig?.channelId;
+            if (connChId) c = g.channels.cache.get(connChId) || null;
+            if (!c) {
+                const member = g.members.cache.get(client.user.id);
+                if (member && member.voice && member.voice.channel) c = member.voice.channel;
+            }
         }
 
         ensureDir();
@@ -440,7 +444,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
 
             activeSubscriptions.add(uid);
             const opusStream = receiver.subscribe(uid, {
-                end: { behavior: EndBehaviorType.AfterSilence, duration: 200 }
+                end: { behavior: EndBehaviorType.AfterSilence, duration: 1000 }
             });
             activeOpusStreams.add(opusStream);
             activeStreamsByUser.set(uid, opusStream);
@@ -454,18 +458,27 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                 if (startSilence && session.active) beginSilence(uid);
             };
 
+            let decodeErrLogged = false;
             opusStream.on('data', (chunk) => {
                 if (!session.active) return;
                 if (shouldIgnoreUser(client, guildObj, uid, session.filter)) return;
                 try {
                     const pcm = userData.encoder.decode(chunk);
                     if (userData.writeStream.writable) userData.writeStream.write(pcm);
-                } catch (e) {}
+                } catch (e) {
+                    if (!decodeErrLogged) {
+                        decodeErrLogged = true;
+                        console.warn(`[rec] Opus decode error for user ${uid}:`, e?.message || e);
+                    }
+                }
             });
 
             opusStream.on('end', () => cleanupSubscription(true));
             opusStream.on('close', () => cleanupSubscription(true));
-            opusStream.on('error', () => cleanupSubscription(false));
+            opusStream.on('error', (err) => {
+                console.warn(`[rec] Audio stream error for user ${uid}:`, err?.message || err);
+                cleanupSubscription(true);
+            });
         };
 
         const onConnectionDestroyed = () => {
@@ -495,6 +508,12 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         session.onSpeakingStart = onSpeakingStart;
         session.onConnectionDestroyed = onConnectionDestroyed;
         receiver.speaking.on('start', onSpeakingStart);
+        // Tangkap juga user yang sudah keburu berbicara saat tombol Start diklik
+        if (receiver.speaking?.users && typeof receiver.speaking.users.keys === 'function') {
+            for (const uid of receiver.speaking.users.keys()) {
+                onSpeakingStart(uid);
+            }
+        }
         connection.once(VoiceConnectionStatus.Destroyed, onConnectionDestroyed);
         activeSessions.set(key, session);
     } finally {

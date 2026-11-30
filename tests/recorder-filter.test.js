@@ -118,3 +118,43 @@ test('setRecorderFilter destroys active opus stream immediately when user or bot
     assert.equal(members[2].isMutedByBotFilter, true);
     assert.equal(members[2].isMuted, true);
 });
+
+test('GET /api/recorder/status does not treat user other-device VC as bot connection', () => {
+    const registerRecorderRoutes = require('../dashboard/routes/recorder');
+    const handlers = {};
+    const fakeApp = {
+        get(route, fn) { handlers[`GET ${route}`] = fn; },
+        post(route, fn) { handlers[`POST ${route}`] = fn; },
+    };
+    registerRecorderRoutes(fakeApp, {});
+
+    const selfId = '777000000000000001';
+    const otherDeviceGuild = {
+        id: '888000000000000001',
+        name: 'Server 1 (User PC)',
+        iconURL: () => '',
+        members: {
+            cache: new Map([[selfId, { voice: { channelId: '9991', channel: { name: 'Lobby' } } }]]),
+        },
+        channels: { cache: new Map() },
+        voiceStates: { cache: new Map() },
+    };
+
+    const req = {
+        client: {
+            user: { id: selfId },
+            guilds: { cache: new Map([[otherDeviceGuild.id, otherDeviceGuild]]) },
+            users: { cache: new Map() },
+        },
+    };
+    let payload = null;
+    const res = {
+        status() { return this; },
+        json(data) { payload = data; },
+    };
+
+    handlers['GET /api/recorder/status'](req, res);
+    assert.equal(payload.isConnectedToVoice, false);
+    assert.equal(payload.activeGuildId, null);
+});
+
