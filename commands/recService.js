@@ -53,6 +53,7 @@ const RECORDER_CONFIG_PATH = path.join(__dirname, '..', 'data', 'recorder_config
 const SILENCE_FRAME = Buffer.alloc(3840, 0);
 const SILENCE_CHUNK_FRAMES = 500;
 const SILENCE_CHUNK = Buffer.alloc(3840 * SILENCE_CHUNK_FRAMES, 0);
+const OPUS_SILENCE_FRAME = Buffer.from([0xf8, 0xff, 0xfe]);
 
 const REC_ERROR_HANDLER_ATTACHED = Symbol('recErrorHandlerAttached');
 const botFlagCache = new WeakMap();
@@ -516,20 +517,45 @@ function mergeRawToMp3(tracks, outputPath) {
     });
 }
 
+function assertNoStreamBadgeConflict(client) {
+    let st = null;
+    try {
+        const { manager: streamBadgeManager } = require('../streaming/manager');
+        st = streamBadgeManager.getStatus(client?.accountIndex || 1, client);
+    } catch (_) {
+        return;
+    }
+    if (st && st.isRunning) {
+        const where = [st.guildName, st.channelName ? `#${st.channelName}` : ''].filter(Boolean).join(' / ');
+        const err = new Error(
+            `Akun ini sedang menjalankan Stream Badge${where ? ` (${where})` : ''}. ` +
+            'Stop Stream Badge dulu atau ganti ke akun lain untuk memakai Recorder.'
+        );
+        err.statusCode = 409;
+        throw err;
+    }
+}
+
+function primeVoiceReceive(connection) {
+    try {
+        const { VoiceConnectionStatus } = getVoice();
+        if (connection?.state?.status !== VoiceConnectionStatus.Ready) return;
+        if (typeof connection.playOpusPacket === 'function') {
+            connection.playOpusPacket(OPUS_SILENCE_FRAME);
+        }
+    } catch (_) {}
+}
+
 // ---- DASHBOARD HELPERS ----
 async function joinTargetVC(client, guildId, channelId) {
     const { joinVoiceChannel, entersState, VoiceConnectionStatus } = getVoice();
     const guild = client.guilds.cache.get(guildId);
     if (!guild) throw new Error("Guild not found");
 
-    // Stop Stream Badge only if it is running in this same guild
-    try {
-        const { manager: streamBadgeManager } = require('../streaming/manager');
-        const st = streamBadgeManager.getStatus(client.accountIndex || 1, client);
-        if (st && st.isRunning && String(st.guildId) === String(guildId)) {
-            await streamBadgeManager.stop(client.accountIndex || 1, { silent: true }).catch(() => {});
-        }
-    } catch (_) {}
+    // Akun user Discord hanya bisa berada di 1 VC global sekaligus.
+    // Tolak dengan pesan jelas jika Stream Badge sedang aktif di akun ini
+    // (baik di server yang sama maupun berbeda) agar tidak tarik-menarik VC.
+    assertNoStreamBadgeConflict(client);
 
     // Clean up same-guild Music (Lavalink) if active
     try {
@@ -598,10 +624,14 @@ async function joinTargetVC(client, guildId, channelId) {
         throw new Error(`Voice connection is not ready (${finalStatus})`);
     }
 
+    primeVoiceReceive(connection);
+
     return connection;
 }
 
 async function startRecordingDirect(client, guildId, channelId, authorStr) {
+    assertNoStreamBadgeConflict(client);
+
     const key = sessionKey(client, guildId);
     if (activeSessions.has(key) || startingSessions.has(key)) {
         throw new Error('Recording already in progress');
@@ -633,6 +663,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         } else {
             attachConnectionErrorHandler(connection);
             voiceOwnership.claim(client, guildId, 'recorder', c?.id || connChIdBefore || null);
+            primeVoiceReceive(connection);
         }
 
         if (!c && g) {

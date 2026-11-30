@@ -127,7 +127,7 @@ module.exports = (app, ctx = {}) => {
             await recManager.joinTargetVC(req.client, req.body.guildId, req.body.channelId);
             res.json({ success: true });
         } catch (e) {
-            res.status(500).json({ error: e.message });
+            res.status(e.statusCode || 500).json({ success: false, error: e.message });
         }
     });
     
@@ -163,7 +163,7 @@ module.exports = (app, ctx = {}) => {
             await recManager.startRecordingDirect(req.client, req.body.guildId, req.body.channelId, "Dashboard");
             res.json({ success: true });
         } catch (e) {
-            res.status(500).json({ error: e.message });
+            res.status(e.statusCode || 500).json({ success: false, error: e.message });
         }
     });
     
