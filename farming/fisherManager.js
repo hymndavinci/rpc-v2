@@ -104,25 +104,87 @@ function formatTimeStamp(nowMs = Date.now()) {
     return `${hh}:${mm}:${ss}`;
 }
 
-function walkComponents(components, out = { buttons: [], texts: [] }) {
+function stripZeroWidth(text) {
+    return String(text || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+}
+
+function stripMarkdown(text) {
+    return stripZeroWidth(text)
+        .replace(/<a?:[^:>]+:\d+>/g, ' ')
+        .replace(/[`*_~]+/g, '')
+        .replace(/^#+\s*/gm, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function walkComponents(components, out = { buttons: [], texts: [], hasMedia: false, hasThumbnail: false }) {
     if (!Array.isArray(components)) return out;
     for (const comp of components) {
         if (!comp || typeof comp !== 'object') continue;
         const type = comp.type;
+
         if (type === 2 || type === 'BUTTON') {
             out.buttons.push(comp);
         }
-        if (type === 10 && typeof comp.content === 'string' && comp.content.trim()) {
+
+        // Discord Components V2 TextDisplayComponent (API type 10, discord.js-selfbot-v13 string 'TEXT_DISPLAY')
+        if ((type === 10 || type === 'TEXT_DISPLAY') && typeof comp.content === 'string' && comp.content.trim()) {
             out.texts.push(comp.content);
         }
+
+        // Select menus (API types 3, 5, 6, 7, 8 or '*_SELECT')
+        if (
+            type === 3 || type === 5 || type === 6 || type === 7 || type === 8 ||
+            (typeof type === 'string' && type.includes('SELECT'))
+        ) {
+            if (typeof comp.placeholder === 'string' && comp.placeholder.trim()) {
+                out.texts.push(comp.placeholder);
+            }
+            if (Array.isArray(comp.options)) {
+                for (const opt of comp.options) {
+                    if (!opt || typeof opt !== 'object') continue;
+                    if (typeof opt.label === 'string' && opt.label.trim()) out.texts.push(opt.label);
+                    if (typeof opt.description === 'string' && opt.description.trim()) out.texts.push(opt.description);
+                }
+            }
+        }
+
+        // Discord Components V2 ThumbnailComponent (API type 11, discord.js-selfbot-v13 'THUMBNAIL')
+        if (type === 11 || type === 'THUMBNAIL') {
+            if (comp.media && (comp.media.url || comp.media.proxy_url || comp.media.proxyURL)) {
+                out.hasThumbnail = true;
+            }
+            if (typeof comp.description === 'string' && comp.description.trim()) {
+                out.texts.push(comp.description);
+            }
+        }
+
+        // Discord Components V2 MediaGalleryComponent (API type 12, discord.js-selfbot-v13 'MEDIA_GALLERY')
+        if ((type === 12 || type === 'MEDIA_GALLERY') && Array.isArray(comp.items)) {
+            for (const item of comp.items) {
+                if (!item || typeof item !== 'object') continue;
+                if (item.media && (item.media.url || item.media.proxy_url || item.media.proxyURL)) {
+                    out.hasMedia = true;
+                }
+                if (typeof item.description === 'string' && item.description.trim()) {
+                    out.texts.push(item.description);
+                }
+            }
+        }
+
+        // Discord Components V2 FileComponent (API type 13, discord.js-selfbot-v13 'FILE')
+        if (type === 13 || type === 'FILE') {
+            if (comp.file && (comp.file.url || comp.file.proxy_url || comp.file.proxyURL)) {
+                out.hasMedia = true;
+            }
+        }
+
         if (Array.isArray(comp.components) && comp.components.length > 0) {
             walkComponents(comp.components, out);
         }
+
         if (comp.accessory && typeof comp.accessory === 'object') {
-            const accType = comp.accessory.type;
-            if (accType === 2 || accType === 'BUTTON') {
-                out.buttons.push(comp.accessory);
-            }
+            walkComponents([comp.accessory], out);
         }
     }
     return out;
@@ -144,12 +206,14 @@ function findFishAgainButtonId(components) {
 function extractMessageInfo(message) {
     const content = typeof message.content === 'string' ? message.content : '';
     const embeds = Array.isArray(message.embeds) ? message.embeds : [];
-    const { texts: compTexts } = walkComponents(message.components);
+    const walked = walkComponents(message.components);
+    const compTexts = walked.texts;
 
     let title = '';
     let description = '';
     const textParts = [];
-    let hasImage = false;
+    let hasImage = walked.hasMedia;
+    let hasThumbnail = walked.hasThumbnail;
 
     if (content) textParts.push(content);
 
@@ -167,9 +231,11 @@ function extractMessageInfo(message) {
         const eAuthor = embed.author && typeof embed.author.name === 'string' ? embed.author.name : '';
         const eFooter = embed.footer && typeof embed.footer.text === 'string' ? embed.footer.text : '';
 
-        if (embed.image?.url || embed.thumbnail?.url) {
-            // Note: thumbnails appear on normal embeds too; only treat full embed.image as captcha image signal
-            if (embed.image?.url) hasImage = true;
+        if (embed.image?.url || embed.image?.proxy_url || embed.image?.proxyURL) {
+            hasImage = true;
+        }
+        if (embed.thumbnail?.url || embed.thumbnail?.proxy_url || embed.thumbnail?.proxyURL) {
+            hasThumbnail = true;
         }
 
         if (eTitle) {
@@ -199,11 +265,30 @@ function extractMessageInfo(message) {
         const joinedComp = compTexts.join('\n');
         textParts.push(joinedComp);
         if (!title) {
-            const idx = joinedComp.toLowerCase().indexOf('you caught');
+            const cleanedComp = stripZeroWidth(joinedComp);
+            const idx = cleanedComp.toLowerCase().indexOf('you caught');
             if (idx !== -1) {
                 title = 'You caught:';
-                description = joinedComp.slice(idx + 'you caught'.length).replace(/^[:\s\n]+/, '');
+                description = cleanedComp.slice(idx + 'you caught'.length).replace(/^[:*\s\n]+/, '');
+            } else {
+                const firstLine = cleanedComp.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+                if (firstLine) {
+                    title = stripMarkdown(firstLine);
+                    description = cleanedComp;
+                }
             }
+        }
+    }
+
+    const buttonLabels = [];
+    const buttonCustomIds = [];
+    for (const btn of walked.buttons) {
+        if (typeof btn.label === 'string' && btn.label.trim()) {
+            buttonLabels.push(btn.label.trim());
+        }
+        const cid = btn.customId || btn.custom_id || '';
+        if (typeof cid === 'string' && cid.trim()) {
+            buttonCustomIds.push(cid.trim());
         }
     }
 
@@ -213,49 +298,156 @@ function extractMessageInfo(message) {
         content,
         fullText: textParts.join('\n'),
         hasImage,
+        hasThumbnail,
+        buttonLabels,
+        buttonCustomIds,
+        hasFishAgainButton: Boolean(findFishAgainButtonId(message.components)),
     };
 }
 
 function isCaptchaMessage(info) {
-    const fullLower = info.fullText.toLowerCase();
-    const titleLower = info.title.toLowerCase();
+    const rawLower = stripZeroWidth(info.fullText).toLowerCase();
+    const plainLower = stripMarkdown(info.fullText).toLowerCase();
+    const titleLower = stripMarkdown(info.title).toLowerCase();
 
-    // Never treat the post-verification confirmation as a new CAPTCHA prompt
-    if (fullLower.includes('you may now continue')) {
+    const hasActivePromptCue =
+        plainLower.includes('anti-bot') ||
+        plainLower.includes('antibot') ||
+        plainLower.includes('anti bot') ||
+        plainLower.includes('captcha') ||
+        rawLower.includes('/verify') ||
+        plainLower.includes('solve the') ||
+        plainLower.includes('enter the code') ||
+        plainLower.includes('type the code') ||
+        plainLower.includes('please verify') ||
+        plainLower.includes('you must verify');
+
+    // Never treat the clean post-verification confirmation as a new CAPTCHA prompt
+    if (plainLower.includes('you may now continue') && !hasActivePromptCue) {
         return false;
     }
 
-    if (titleLower.includes('anti-bot') || fullLower.includes('anti-bot')) return true;
-    if (fullLower.includes('captcha')) return true;
-    if (fullLower.includes('/verify')) return true;
-
     if (
-        fullLower.includes('are you a human') ||
-        fullLower.includes('prove you are human') ||
-        fullLower.includes('type the code') ||
-        fullLower.includes('enter the code') ||
-        fullLower.includes('verification code') ||
-        fullLower.includes('bot verification')
+        titleLower.includes('anti-bot') ||
+        titleLower.includes('antibot') ||
+        plainLower.includes('anti-bot') ||
+        plainLower.includes('antibot') ||
+        plainLower.includes('anti bot')
     ) {
         return true;
     }
 
+    if (plainLower.includes('captcha')) return true;
+    if (rawLower.includes('/verify') || plainLower.includes('/verify')) return true;
+
+    const strongPhrases = [
+        'are you a human',
+        'are you human',
+        'prove you are human',
+        "prove you're human",
+        'verify you are human',
+        'verify that you are human',
+        "verify that you're human",
+        'human verification',
+        'bot verification',
+        'bot check',
+        'type the code',
+        'enter the code',
+        'solve the code',
+        'verification code',
+        'code is unreadable',
+        'verify regen',
+        'you must verify',
+        'please verify',
+        'need to verify',
+        'verify first',
+        'verify before',
+        'verification required',
+        'complete verification',
+        'complete the verification',
+        'pending verification',
+        'active verification',
+        'cannot fish until',
+        'cannot use commands until',
+        'to continue, solve',
+        'suspended from using',
+        'currently suspended',
+        'have been suspended',
+        'have been banned',
+        'you are banned',
+        'blacklisted',
+        'macro detected',
+        'auto-fishing detected',
+        'autofishing detected',
+        'botting detected',
+    ];
+
+    for (const phrase of strongPhrases) {
+        if (plainLower.includes(phrase)) return true;
+    }
+
     if (
-        fullLower.includes('verify') &&
+        plainLower.includes('verify') &&
         (
-            fullLower.includes('human') ||
-            fullLower.includes('code') ||
-            fullLower.includes('bot') ||
-            info.hasImage
+            plainLower.includes('human') ||
+            plainLower.includes('code') ||
+            plainLower.includes('bot') ||
+            plainLower.includes('continue') ||
+            plainLower.includes('above') ||
+            plainLower.includes('below') ||
+            plainLower.includes('answer') ||
+            plainLower.includes('result') ||
+            plainLower.includes('button') ||
+            plainLower.includes('select') ||
+            plainLower.includes('image') ||
+            info.hasImage ||
+            info.hasThumbnail
         )
     ) {
         return true;
     }
 
-    if (fullLower.includes('human') && (fullLower.includes('code') || info.hasImage)) {
+    if (
+        plainLower.includes('human') &&
+        (plainLower.includes('code') || plainLower.includes('check') || plainLower.includes('confirm') || info.hasImage)
+    ) {
         return true;
     }
 
+    // Button / component signals specific to verification/CAPTCHA challenges
+    const btnPattern = /\b(verify|captcha|anti[_-]?bot|regen(?:erate)?)\b/i;
+    if (Array.isArray(info.buttonLabels) && info.buttonLabels.some((lbl) => btnPattern.test(lbl))) {
+        return true;
+    }
+    if (Array.isArray(info.buttonCustomIds) && info.buttonCustomIds.some((cid) => btnPattern.test(cid))) {
+        return true;
+    }
+
+    return false;
+}
+
+function isKnownNormalFisherResponse(info) {
+    const plainLower = stripMarkdown(info.fullText).toLowerCase();
+    const titleLower = stripMarkdown(info.title).toLowerCase();
+
+    if (info.hasFishAgainButton) return true;
+    if (titleLower.includes('you caught') || plainLower.includes('you caught')) return true;
+    if (titleLower.includes('profile') || titleLower.includes('balance') || titleLower.includes('inventory')) return true;
+    if (plainLower.includes('you must wait') || plainLower.includes('cooldown')) return true;
+    if (plainLower.includes('boost ended') || plainLower.includes('boost has ended') || plainLower.includes('boost expired')) return true;
+    if (
+        plainLower.includes('sold ') ||
+        plainLower.includes('you sold') ||
+        plainLower.includes('bought ') ||
+        plainLower.includes('you bought') ||
+        plainLower.includes('daily reward') ||
+        plainLower.includes('already claimed') ||
+        plainLower.includes('next daily') ||
+        plainLower.includes('not enough money') ||
+        plainLower.includes('cannot afford')
+    ) {
+        return true;
+    }
     return false;
 }
 
@@ -360,6 +552,9 @@ class FisherManager {
                 client: null,
                 startedAt: 0,
                 lastCatchAt: 0,
+                lastCatchKey: null,
+                lastCaptchaMessageId: null,
+                nonCatchRepliesInRow: 0,
                 lastMessageId: null,
                 lastButtonCustomId: null,
                 lastMessageRef: null,
@@ -583,33 +778,121 @@ class FisherManager {
         }, waitMs));
     }
 
-    async _sendAuxCommand(state, cfg, channel, action) {
+    getLastMessageId(accNum) {
+        const key = this._key(accNum);
+        const state = this.states.get(key);
+        return state ? state.lastMessageId : null;
+    }
+
+    _triggerCaptchaPause(state, accNum, reason = 'CAPTCHA terdeteksi!', messageId = null) {
+        const alreadyPaused = state.status === 'CAPTCHA_PAUSED';
+        this._clearTimers(state);
+        if (state.status === 'RUNNING' || state.status === 'BREAK') {
+            state.scheduler.onPauseStart(Date.now());
+        }
+        state.status = 'CAPTCHA_PAUSED';
+        state.lastMessageRef = null;
+        state.lastButtonCustomId = null;
+        state.lastMessageId = null;
+        state.nonCatchRepliesInRow = 0;
+
+        if (alreadyPaused && messageId && state.lastCaptchaMessageId === messageId) {
+            return;
+        }
+        if (messageId) {
+            state.lastCaptchaMessageId = messageId;
+        }
+
+        this._log(
+            state,
+            `[!] ${reason} Fishing di-pause otomatis — silakan selesaikan manual di Discord lalu klik Resume.`
+        );
+        console.error(`[Fisher][Akun ${accNum}] CAPTCHA detected (${reason})! Paused for manual verification.`);
+    }
+
+    _inspectInteractionResponse(accNum, state, res) {
+        if (!res || typeof res !== 'object') return;
+
+        // Detect Modal popup (e.g. anti-bot / verification modal) — never auto-submit
+        const isModal =
+            !res.author &&
+            (res.constructor?.name === 'Modal' || typeof res.title === 'string');
+        if (isModal) {
+            this.handleModal(state.client, accNum, res);
+            return;
+        }
+
+        // If Discord returned a Message (including ephemeral or updated reply), inspect it immediately
+        const authorId = res.author?.id || null;
+        if (authorId === VIRTUAL_FISHER_ID) {
+            this.handleMessage(state.client, accNum, res);
+        } else if (!authorId && (res.content || (Array.isArray(res.embeds) && res.embeds.length) || (Array.isArray(res.components) && res.components.length))) {
+            // Some interaction responses may omit author; synthesize Virtual Fisher author + configured channel
+            const cfg = this.loadConfig(accNum);
+            this.handleMessage(state.client, accNum, {
+                ...res,
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: res.channel || { id: res.channelId || res.channel_id || cfg.channelId },
+            });
+        }
+    }
+
+    handleModal(client, accNum, modal) {
+        if (!modal || typeof modal !== 'object') return;
+        const state = this._getState(accNum);
+        if (client && !state.client) state.client = client;
+
+        // Only react if Fisher is actively running/breaking for this account
+        if (state.status !== 'RUNNING' && state.status !== 'BREAK') return;
+
+        const appId = modal.application?.id || modal.applicationId || modal.application_id || null;
+        if (appId && appId !== VIRTUAL_FISHER_ID) return;
+
+        const title = String(modal.title || '');
+        const customId = String(modal.customId || modal.custom_id || '');
+        const text = `${title} ${customId}`.toLowerCase();
+        const looksLikeCaptcha =
+            /\b(captcha|verify|verification|anti[_-]?bot|human|code)\b/i.test(text) ||
+            appId === VIRTUAL_FISHER_ID;
+
+        if (looksLikeCaptcha) {
+            this._triggerCaptchaPause(
+                state,
+                accNum,
+                `Modal verifikasi terdeteksi${title ? ` ("${title}")` : ''}!`,
+                modal.id || customId || null
+            );
+        }
+    }
+
+    async _sendAuxCommand(accNum, state, cfg, channel, action) {
         const now = Date.now();
         const t = state.taskTimestamps;
         const boostFallbackMs = (cfg.boostsLength * 60 + 240) * 1000;
+        let res = null;
 
         switch (action) {
             case 'sell':
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'sell', 'all');
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'sell', 'all');
                 if (cfg.autoSell) t.nextSellAt = now + randRange(8 * 60_000, 11 * 60_000);
                 this._log(state, '[*] Mengirim /sell all.');
                 break;
 
             case 'daily':
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'daily');
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'daily');
                 if (cfg.autoDaily) t.nextDailyAt = now + DAY_MS + randRange(60_000, 5 * 60_000);
                 this._log(state, '[*] Mengirim /daily.');
                 break;
 
             case 'profile':
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'profile');
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'profile');
                 if (cfg.autoUpdateInventory) t.nextProfileAt = now + randRange(10 * 60_000, 14 * 60_000);
                 this._log(state, '[*] Mengirim /profile.');
                 break;
 
             case 'more_fish': {
                 const item = `fish${cfg.boostsLength}m`;
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', item);
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', item);
                 if (cfg.moreFish) t.nextMoreFishAt = now + boostFallbackMs + randRange(0, 60_000);
                 this._log(state, `[*] Mengirim /buy ${item} (More Fish).`);
                 break;
@@ -617,7 +900,7 @@ class FisherManager {
 
             case 'more_treasures': {
                 const item = `treasure${cfg.boostsLength}m`;
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', item);
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', item);
                 if (cfg.moreTreasures) t.nextMoreTreasuresAt = now + boostFallbackMs + randRange(0, 60_000);
                 this._log(state, `[*] Mengirim /buy ${item} (More Treasures).`);
                 break;
@@ -629,7 +912,7 @@ class FisherManager {
                 const rawAmount = ((intervalSec / cfg.cooldownSec) - 10) * 0.30;
                 const amount = Math.max(10, Math.round(rawAmount / 10) * 10);
                 const arg = `${cfg.bait} ${amount}`;
-                await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', arg);
+                res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'buy', arg);
                 t.baitIntervalSec = Math.round(randRange(15 * 60, 30 * 60));
                 t.nextBaitAt = now + t.baitIntervalSec * 1000;
                 this._log(state, `[*] Mengirim /buy ${arg} (Auto Bait).`);
@@ -641,6 +924,7 @@ class FisherManager {
         }
 
         t.lastAuxActionAt = Date.now();
+        this._inspectInteractionResponse(accNum, state, res);
     }
 
     _pickDueAuxTask(state, cfg, nowMs) {
@@ -668,22 +952,29 @@ class FisherManager {
         return null;
     }
 
-    async _sendFishAction(state, channel) {
+    async _sendFishAction(accNum, state, channel) {
+        if (state.status !== 'RUNNING') return;
+
         if (
             state.lastMessageRef &&
             state.lastButtonCustomId &&
             typeof state.lastMessageRef.clickButton === 'function'
         ) {
             try {
-                await state.lastMessageRef.clickButton(state.lastButtonCustomId);
+                const res = await state.lastMessageRef.clickButton(state.lastButtonCustomId);
+                this._inspectInteractionResponse(accNum, state, res);
                 return;
             } catch {
                 state.lastMessageRef = null;
                 state.lastButtonCustomId = null;
+                // Do NOT fall back to /fish if a CAPTCHA/pause arrived while clickButton failed
+                if (state.status !== 'RUNNING') return;
             }
         }
 
-        await channel.sendSlash(VIRTUAL_FISHER_ID, 'fish');
+        if (state.status !== 'RUNNING') return;
+        const res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'fish');
+        this._inspectInteractionResponse(accNum, state, res);
     }
 
     async _tick(accNum) {
@@ -733,7 +1024,7 @@ class FisherManager {
             const dueAux = this._pickDueAuxTask(state, cfg, Date.now());
             if (dueAux) {
                 try {
-                    await this._sendAuxCommand(state, cfg, channel, dueAux);
+                    await this._sendAuxCommand(accNum, state, cfg, channel, dueAux);
                 } catch (err) {
                     this._log(state, `[!] Gagal menjalankan ${dueAux}: ${err?.message || err}`);
                     // Push failing task back slightly to avoid tight retry loop
@@ -751,7 +1042,7 @@ class FisherManager {
                 return;
             }
 
-            await this._sendFishAction(state, channel);
+            await this._sendFishAction(accNum, state, channel);
         } catch (err) {
             this._log(state, `[!] Gagal mengirim aksi fish: ${err?.message || err}`);
             state.extraBackoffMs = Math.min(15_000, (state.extraBackoffMs || 0) + 2500);
@@ -793,8 +1084,11 @@ class FisherManager {
         state.status = 'RUNNING';
         state.startedAt = nowMs;
         state.extraBackoffMs = 0;
+        state.nonCatchRepliesInRow = 0;
+        state.lastCaptchaMessageId = null;
         state.lastMessageRef = null;
         state.lastButtonCustomId = null;
+        state.lastMessageId = null;
         state.scheduler.updateConfig(cfg.breakConfig);
         state.scheduler.reset(nowMs);
         this._initTaskSchedules(state, cfg, nowMs);
@@ -814,8 +1108,11 @@ class FisherManager {
         state.startedAt = 0;
         state.inFlight = false;
         state.extraBackoffMs = 0;
+        state.nonCatchRepliesInRow = 0;
+        state.lastCaptchaMessageId = null;
         state.lastMessageRef = null;
         state.lastButtonCustomId = null;
+        state.lastMessageId = null;
         state.scheduler.reset(Date.now());
 
         if (!wasStopped) {
@@ -865,6 +1162,9 @@ class FisherManager {
         if (wasCaptcha) {
             state.lastMessageRef = null;
             state.lastButtonCustomId = null;
+            state.lastMessageId = null;
+            state.lastCaptchaMessageId = null;
+            state.nonCatchRepliesInRow = 0;
             this._log(state, '[*] Melanjutkan Auto Fisher setelah verifikasi manual.');
         } else {
             this._log(state, '[*] Auto Fisher dilanjutkan.');
@@ -923,7 +1223,7 @@ class FisherManager {
         }
 
         try {
-            await this._sendAuxCommand(state, cfg, channel, action);
+            await this._sendAuxCommand(accNum, state, cfg, channel, action);
             return { ok: true, action };
         } catch (err) {
             const msg = err?.message || String(err);
@@ -933,80 +1233,124 @@ class FisherManager {
     }
 
     handleMessage(client, accNum, message) {
-        if (!message || !message.author || message.author.id !== VIRTUAL_FISHER_ID) return;
+        if (!message) return;
+
+        const state = this._getState(accNum);
+        if (client && !state.client) state.client = client;
+
+        const authorId = message.author?.id || null;
+        const isTrackedMessageUpdate = Boolean(
+            !authorId && message.id && state.lastMessageId && message.id === state.lastMessageId
+        );
+        if (authorId !== VIRTUAL_FISHER_ID && !isTrackedMessageUpdate) return;
 
         const cfg = this.loadConfig(accNum);
-        const msgChannelId = message.channel?.id || message.channelId || '';
-        if (!cfg.channelId || msgChannelId !== cfg.channelId) return;
+        const msgChannelId = message.channel?.id || message.channelId || message.channel_id || '';
+        const guildId = message.guildId || message.guild_id || message.guild?.id || null;
+        const isDm =
+            message.channel?.type === 'DM' ||
+            message.channel?.type === 1 ||
+            (!guildId && !message.guild && Boolean(msgChannelId) && msgChannelId !== cfg.channelId);
+
+        const isConfiguredChannel = Boolean(cfg.channelId && msgChannelId === cfg.channelId);
+        if (!isConfiguredChannel && !isDm) return;
+
+        // Ignore DMs unless Fisher is currently active/paused for this account
+        if (isDm && state.status !== 'RUNNING' && state.status !== 'BREAK' && state.status !== 'CAPTCHA_PAUSED') {
+            return;
+        }
 
         // If Discord attached interaction metadata, verify it belongs to this account
         const interactionUserId =
             message.interaction?.user?.id ||
             message.interactionMetadata?.user?.id ||
+            message.interaction_metadata?.user?.id ||
             null;
         if (interactionUserId && client?.user?.id && interactionUserId !== client.user.id) {
             return;
         }
 
-        const state = this._getState(accNum);
-        if (client && !state.client) state.client = client;
-
         const info = extractMessageInfo(message);
-        const fullLower = info.fullText.toLowerCase();
-        const titleLower = info.title.toLowerCase();
+        const plainLower = stripMarkdown(info.fullText).toLowerCase();
+        const titleLower = stripMarkdown(info.title).toLowerCase();
 
         // 1. Verification completed notice (do NOT auto-resume; user clicks Resume manually)
-        if (fullLower.includes('you may now continue')) {
+        if (plainLower.includes('you may now continue') && !isCaptchaMessage(info)) {
             this._log(state, '[*] Verifikasi selesai terdeteksi — klik Resume untuk melanjutkan.');
             return;
         }
 
         // 2. STRICT CAPTCHA DETECTION — pause only, NEVER solve/verify/bypass
         if (isCaptchaMessage(info)) {
-            this._clearTimers(state);
-            if (state.status === 'RUNNING' || state.status === 'BREAK') {
-                state.scheduler.onPauseStart(Date.now());
-            }
-            state.status = 'CAPTCHA_PAUSED';
-            state.lastMessageRef = null;
-            state.lastButtonCustomId = null;
-            this._log(
-                state,
-                '[!] CAPTCHA terdeteksi! Fishing di-pause otomatis — silakan selesaikan manual di Discord lalu klik Resume.'
-            );
-            console.error(`[Fisher][Akun ${accNum}] CAPTCHA detected! Paused for manual verification.`);
+            this._triggerCaptchaPause(state, accNum, 'CAPTCHA terdeteksi!', message.id || null);
             return;
         }
 
+        // DMs are only inspected for CAPTCHA / verification notices
+        if (isDm) return;
+
         // 3. Fish catch response
-        if (titleLower.includes('you caught')) {
-            const nowMs = Date.now();
-            state.fishCount += 1;
-            state.streak += 1;
-            state.lastCatchAt = nowMs;
+        if (titleLower.includes('you caught') || plainLower.includes('you caught')) {
+            state.nonCatchRepliesInRow = 0;
 
-            const parsed = parseCatchItems(info.description);
-            if (parsed.levelUp !== null) {
-                state.level = parsed.levelUp;
-                this._log(state, `[*] LEVEL UP! Sekarang level ${parsed.levelUp}.`);
-            }
+            const editedTs = message.editedTimestamp || (message.edited_timestamp ? Date.parse(message.edited_timestamp) : 0) || 0;
+            const catchKey = message.id ? `${message.id}:${editedTs}` : null;
+            const isDuplicateCatch = Boolean(catchKey && state.lastCatchKey === catchKey);
 
-            state.recentCatches.unshift({
-                at: nowMs,
-                summary: parsed.summary,
-                items: parsed.items,
-            });
-            if (state.recentCatches.length > MAX_RECENT_CATCHES) {
-                state.recentCatches.length = MAX_RECENT_CATCHES;
+            if (!isDuplicateCatch) {
+                if (catchKey) state.lastCatchKey = catchKey;
+                const nowMs = Date.now();
+                state.fishCount += 1;
+                state.streak += 1;
+                state.lastCatchAt = nowMs;
+
+                const parsed = parseCatchItems(info.description);
+                if (parsed.levelUp !== null) {
+                    state.level = parsed.levelUp;
+                    this._log(state, `[*] LEVEL UP! Sekarang level ${parsed.levelUp}.`);
+                }
+
+                state.recentCatches.unshift({
+                    at: nowMs,
+                    summary: parsed.summary,
+                    items: parsed.items,
+                });
+                if (state.recentCatches.length > MAX_RECENT_CATCHES) {
+                    state.recentCatches.length = MAX_RECENT_CATCHES;
+                }
             }
 
             const fishAgainId = findFishAgainButtonId(message.components);
             if (fishAgainId) {
-                state.lastMessageRef = message;
-                state.lastMessageId = message.id || null;
+                state.lastMessageId = message.id || state.lastMessageId;
                 state.lastButtonCustomId = fishAgainId;
+                if (typeof message.clickButton === 'function') {
+                    state.lastMessageRef = message;
+                } else if (
+                    state.lastMessageRef &&
+                    state.lastMessageRef.id === message.id &&
+                    typeof state.lastMessageRef._patch === 'function' &&
+                    message._raw
+                ) {
+                    try {
+                        state.lastMessageRef._patch(message._raw);
+                    } catch {
+                        state.lastMessageRef = null;
+                    }
+                } else if (!state.lastMessageRef || state.lastMessageRef.id !== message.id) {
+                    state.lastMessageRef = null;
+                }
+            } else if (message.id && state.lastMessageId && message.id === state.lastMessageId) {
+                state.lastMessageRef = null;
+                state.lastButtonCustomId = null;
             }
             return;
+        }
+
+        // If our tracked Fish Again message was edited into something without Fish Again, drop the stale ref
+        if (message.id && state.lastMessageId && message.id === state.lastMessageId && !info.hasFishAgainButton) {
+            state.lastMessageRef = null;
+            state.lastButtonCustomId = null;
         }
 
         // 4. Profile / Balance / Inventory response
@@ -1015,6 +1359,7 @@ class FisherManager {
             titleLower.includes('balance') ||
             titleLower.includes('inventory of')
         ) {
+            state.nonCatchRepliesInRow = 0;
             const stats = parseProfileStats(info.fullText);
             if (stats.balance) state.balance = stats.balance;
             if (stats.level !== null) state.level = stats.level;
@@ -1029,15 +1374,16 @@ class FisherManager {
 
         // 5. Boost ended notification -> schedule prompt rebuy
         if (
-            fullLower.includes('boost ended') ||
-            fullLower.includes('boost has ended') ||
-            fullLower.includes('boost expired')
+            plainLower.includes('boost ended') ||
+            plainLower.includes('boost has ended') ||
+            plainLower.includes('boost expired')
         ) {
-            if (cfg.moreFish && fullLower.includes('fish')) {
+            state.nonCatchRepliesInRow = 0;
+            if (cfg.moreFish && plainLower.includes('fish')) {
                 state.taskTimestamps.nextMoreFishAt = Date.now() + randRange(2000, 8000);
                 this._log(state, '[*] More Fish boost berakhir, menjadwalkan beli ulang...');
             }
-            if (cfg.moreTreasures && fullLower.includes('treasure')) {
+            if (cfg.moreTreasures && plainLower.includes('treasure')) {
                 state.taskTimestamps.nextMoreTreasuresAt = Date.now() + randRange(2000, 8000);
                 this._log(state, '[*] More Treasures boost berakhir, menjadwalkan beli ulang...');
             }
@@ -1045,12 +1391,38 @@ class FisherManager {
         }
 
         // 6. Server cooldown warning -> add small backoff delay
-        if (fullLower.includes('you must wait')) {
-            const waitMatch = /wait\s+(\d+(?:\.\d+)?)\s*(?:s|sec|second)/i.exec(fullLower);
+        if (plainLower.includes('you must wait')) {
+            state.nonCatchRepliesInRow = 0;
+            const waitMatch = /wait\s+(\d+(?:\.\d+)?)\s*(?:s|sec|second)/i.exec(plainLower);
             const parsedMs = waitMatch ? Math.round(Number(waitMatch[1]) * 1000) : 0;
             const addMs = parsedMs > 0 ? parsedMs + randRange(400, 1000) : randRange(1500, 2500);
             state.extraBackoffMs = Math.min(15_000, (state.extraBackoffMs || 0) + addMs);
             this._log(state, `[*] Cooldown server terdeteksi, menambah jeda +${(addMs / 1000).toFixed(1)}s.`);
+            return;
+        }
+
+        // 7. Safety net for unrecognized blocking / image responses while RUNNING
+        if (state.status === 'RUNNING') {
+            const recentlyRanAux = Date.now() - (state.taskTimestamps.lastAuxActionAt || 0) < 5000;
+            const hasPayload = Boolean(plainLower || info.hasImage);
+            if (!hasPayload || isKnownNormalFisherResponse(info) || recentlyRanAux) {
+                return;
+            }
+
+            state.nonCatchRepliesInRow = (state.nonCatchRepliesInRow || 0) + 1;
+            const preview = plainLower.slice(0, 100) || (info.hasImage ? '[image-only message]' : '[empty]');
+            this._log(state, `[?] Respon Virtual Fisher tidak dikenal (#${state.nonCatchRepliesInRow}): ${preview}`);
+
+            // If Virtual Fisher keeps replying with unrecognized image/blocking messages (no Fish Again),
+            // pause safely instead of repeatedly plowing into a new/unknown CAPTCHA format.
+            if ((info.hasImage && !info.hasFishAgainButton && state.nonCatchRepliesInRow >= 2) || state.nonCatchRepliesInRow >= 4) {
+                this._triggerCaptchaPause(
+                    state,
+                    accNum,
+                    'Respon tak dikenal/indikasi CAPTCHA berulang dari Virtual Fisher!',
+                    message.id || null
+                );
+            }
         }
     }
 
@@ -1128,6 +1500,43 @@ class FisherManager {
     }
 }
 
+function normalizeRawGatewayMessage(client, data) {
+    if (!data || typeof data !== 'object') return null;
+    const channelId = data.channel_id || '';
+    const guildId = data.guild_id || null;
+    const cachedChannel = channelId ? client?.channels?.cache?.get(channelId) : null;
+    const channel = cachedChannel || {
+        id: channelId,
+        type: guildId ? 'GUILD_TEXT' : 'DM',
+    };
+    const mentionsArr = Array.isArray(data.mentions) ? data.mentions : [];
+
+    return {
+        id: data.id || null,
+        author: data.author || null,
+        channelId,
+        channel_id: channelId,
+        guildId,
+        guild_id: guildId,
+        channel,
+        content: typeof data.content === 'string' ? data.content : '',
+        embeds: Array.isArray(data.embeds) ? data.embeds : [],
+        components: Array.isArray(data.components) ? data.components : [],
+        attachments: Array.isArray(data.attachments) ? data.attachments : [],
+        editedTimestamp: data.edited_timestamp ? Date.parse(data.edited_timestamp) : null,
+        edited_timestamp: data.edited_timestamp || null,
+        interaction: data.interaction || null,
+        interactionMetadata: data.interaction_metadata || null,
+        interaction_metadata: data.interaction_metadata || null,
+        mentions: {
+            users: {
+                has: (id) => mentionsArr.some((u) => u && u.id === id),
+            },
+        },
+        _raw: data,
+    };
+}
+
 const manager = new FisherManager();
 
 module.exports = {
@@ -1135,4 +1544,7 @@ module.exports = {
     FisherManager,
     VIRTUAL_FISHER_ID,
     DEFAULT_FISHER_CONFIG,
+    normalizeRawGatewayMessage,
+    extractMessageInfo,
+    isCaptchaMessage,
 };

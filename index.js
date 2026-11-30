@@ -78,7 +78,7 @@ const welcomerManager = require('./commands/welcomerManager');
 const { handleMessageCreate } = require('./events/messageCreate');
 const { startQuestCatalogWatcher } = require('./quests/catalogWatcher');
 const { manager: streamBadgeManager } = require('./streaming/manager');
-const { manager: fisherManager, VIRTUAL_FISHER_ID } = require('./farming/fisherManager');
+const { manager: fisherManager, VIRTUAL_FISHER_ID, normalizeRawGatewayMessage } = require('./farming/fisherManager');
 const { manager: owoManager, OWO_BOT_ID } = require('./farming/owoManager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
@@ -414,13 +414,62 @@ function startClient(token, index) {
     client.on('messageUpdate', (_oldMsg, newMsg) => {
         try {
             const authorId = newMsg?.author?.id;
-            if (authorId === VIRTUAL_FISHER_ID) {
+            if (authorId === VIRTUAL_FISHER_ID || (newMsg?.id && newMsg.id === fisherManager.getLastMessageId(index))) {
                 fisherManager.handleMessage(client, index, newMsg);
             } else if (authorId === OWO_BOT_ID) {
                 owoManager.handleMessage(client, index, newMsg);
             }
         } catch (e) {
             console.error(`[Akun ${index}] Farming messageUpdate error:`, e);
+        }
+    });
+
+    // LOW_MEMORY_MODE sets MessageManager: 0 without MESSAGE partial, which causes
+    // discord.js-selfbot-v13 to drop MESSAGE_UPDATE events completely. Listening on
+    // client.ws guarantees deferred slash replies, edited Fish Again responses, and
+    // CAPTCHA updates are ALWAYS delivered to farming managers with zero extra cache.
+    if (client.ws && typeof client.ws.on === 'function') {
+        client.ws.on('MESSAGE_UPDATE', (rawData) => {
+            try {
+                if (!rawData || typeof rawData !== 'object') return;
+                const authorId = rawData.author?.id;
+                const isTrackedFisher = Boolean(rawData.id && rawData.id === fisherManager.getLastMessageId(index));
+                if (authorId === VIRTUAL_FISHER_ID || isTrackedFisher) {
+                    const normalized = normalizeRawGatewayMessage(client, rawData);
+                    if (normalized) fisherManager.handleMessage(client, index, normalized);
+                } else if (authorId === OWO_BOT_ID) {
+                    const normalized = normalizeRawGatewayMessage(client, rawData);
+                    if (normalized) owoManager.handleMessage(client, index, normalized);
+                }
+            } catch (e) {
+                console.error(`[Akun ${index}] Farming raw MESSAGE_UPDATE error:`, e);
+            }
+        });
+
+        // Also catch uncached DM MESSAGE_CREATE packets (e.g. bot DM CAPTCHA before DM channel is cached)
+        client.ws.on('MESSAGE_CREATE', (rawData) => {
+            try {
+                if (!rawData || typeof rawData !== 'object' || rawData.guild_id) return;
+                if (rawData.channel_id && client.channels?.cache?.has(rawData.channel_id)) return;
+                const authorId = rawData.author?.id;
+                if (authorId === VIRTUAL_FISHER_ID) {
+                    const normalized = normalizeRawGatewayMessage(client, rawData);
+                    if (normalized) fisherManager.handleMessage(client, index, normalized);
+                } else if (authorId === OWO_BOT_ID) {
+                    const normalized = normalizeRawGatewayMessage(client, rawData);
+                    if (normalized) owoManager.handleMessage(client, index, normalized);
+                }
+            } catch (e) {
+                console.error(`[Akun ${index}] Farming raw DM MESSAGE_CREATE error:`, e);
+            }
+        });
+    }
+
+    client.on('interactionModalCreate', (modal) => {
+        try {
+            fisherManager.handleModal(client, index, modal);
+        } catch (e) {
+            console.error(`[Akun ${index}] Farming interactionModalCreate error:`, e);
         }
     });
 

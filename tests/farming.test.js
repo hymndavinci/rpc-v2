@@ -19,6 +19,7 @@ const {
     manager: fisherSingleton,
     FisherManager,
     VIRTUAL_FISHER_ID,
+    normalizeRawGatewayMessage,
 } = require('../farming/fisherManager');
 const {
     manager: owoSingleton,
@@ -28,7 +29,7 @@ const {
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -585,6 +586,241 @@ describe('FisherManager', () => {
         assert.equal(client._slashCalls.length, 1);
         assert.equal(client._slashCalls[0].cmd, 'sell');
 
+        mgr.stop(acc);
+    });
+
+    it('detects Components V2 (TEXT_DISPLAY + MEDIA_GALLERY) catches and CAPTCHAs', () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9109;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+
+        // 1. Components V2 catch using discord.js-selfbot-v13 string component types
+        mgr.handleMessage(client, acc, {
+            id: 'v2-catch-1',
+            author: { id: VIRTUAL_FISHER_ID },
+            channel: { id: '111111111111111111' },
+            content: '',
+            embeds: [],
+            components: [
+                {
+                    type: 'CONTAINER',
+                    components: [
+                        { type: 'TEXT_DISPLAY', content: '### You caught:\n🐟 **3 Salmon**' },
+                        {
+                            type: 'ACTION_ROW',
+                            components: [
+                                { type: 'BUTTON', label: 'Fish Again', customId: 'v2_fish_btn', disabled: false },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            async clickButton() {},
+        });
+        assert.equal(mgr.getStatus(acc, client).runtime.fishCount, 1);
+        assert.equal(mgr._getState(acc).lastButtonCustomId, 'v2_fish_btn');
+
+        // 2. Components V2 CAPTCHA with TEXT_DISPLAY + MEDIA_GALLERY (discord.js-selfbot-v13 string types)
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'v2-captcha-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '',
+                embeds: [],
+                components: [
+                    {
+                        type: 'CONTAINER',
+                        components: [
+                            { type: 'TEXT_DISPLAY', content: '**Anti-bot**\nTo continue, use `/verify <code>`.' },
+                            {
+                                type: 'MEDIA_GALLERY',
+                                items: [{ media: { url: 'https://cdn.example.com/v2-captcha.png' }, description: null }],
+                            },
+                            {
+                                type: 'ACTION_ROW',
+                                components: [
+                                    { type: 'BUTTON', label: 'Regenerate', customId: 'captcha_regen', disabled: false },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            });
+        } finally {
+            console.error = origErr;
+        }
+
+        assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+        assert.equal(mgr._getState(acc).lastMessageRef, null);
+        mgr.stop(acc);
+    });
+
+    it('handles raw gateway MESSAGE_UPDATE (MessageManager:0 bypass) for catches, dedup, and CAPTCHA edits', () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9110;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+
+        // Raw gateway MESSAGE_UPDATE catch (snake_case fields, numeric component types)
+        const rawCatch = normalizeRawGatewayMessage(client, {
+            id: 'raw-msg-1',
+            channel_id: '111111111111111111',
+            guild_id: '900000000000000002',
+            author: { id: VIRTUAL_FISHER_ID },
+            edited_timestamp: '2026-11-30T09:00:00.000Z',
+            content: '',
+            embeds: [{ title: 'You caught:', description: '🐟 **1 Tuna**' }],
+            components: [{ type: 1, components: [{ type: 2, label: 'Fish Again', custom_id: 'btn_raw_1' }] }],
+        });
+        mgr.handleMessage(client, acc, rawCatch);
+        // Duplicate delivery of exact same edit should NOT double-count
+        mgr.handleMessage(client, acc, rawCatch);
+        assert.equal(mgr.getStatus(acc, client).runtime.fishCount, 1);
+        assert.equal(mgr.getLastMessageId(acc), 'raw-msg-1');
+
+        // Raw gateway MESSAGE_UPDATE editing the SAME tracked message into a CAPTCHA (even without author)
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            const rawCaptchaEdit = normalizeRawGatewayMessage(client, {
+                id: 'raw-msg-1',
+                channel_id: '111111111111111111',
+                guild_id: '900000000000000002',
+                edited_timestamp: '2026-11-30T09:00:04.000Z',
+                content: '',
+                embeds: [{ title: '**You must verify first!**', description: 'Please verify before continuing.' }],
+                components: [],
+            });
+            mgr.handleMessage(client, acc, rawCaptchaEdit);
+        } finally {
+            console.error = origErr;
+        }
+
+        assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+        mgr.stop(acc);
+    });
+
+    it('inspects sendSlash/clickButton return values (ephemeral CAPTCHA & Modal) and pauses DM CAPTCHA', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9111;
+        const client = makeMockClient();
+
+        // Make sendSlash return an ephemeral CAPTCHA message directly
+        client._textChannel.sendSlash = async (botId, cmd, ...args) => {
+            client._slashCalls.push({ botId, cmd, args });
+            return {
+                id: 'ephemeral-cap-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '⚠️ You must verify before you can fish again!',
+                embeds: [],
+                components: [],
+            };
+        };
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            await mgr._tick(acc);
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+            assert.equal(state.timers.loop, null);
+
+            // Resume and verify DM CAPTCHA also pauses immediately
+            mgr.resume(acc, client);
+            mgr._clearTimers(state);
+            mgr.handleMessage(client, acc, {
+                id: 'dm-cap-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: 'dm-chan-99', type: 'DM' },
+                content: 'Anti-bot check: Please complete verification to continue.',
+                embeds: [],
+                components: [],
+            });
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+
+            // Resume and verify Modal popup also pauses immediately
+            mgr.resume(acc, client);
+            mgr._clearTimers(state);
+            mgr.handleModal(client, acc, {
+                id: 'modal-cap-1',
+                applicationId: VIRTUAL_FISHER_ID,
+                title: 'Human Verification',
+                customId: 'vf_verify_modal',
+            });
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+        } finally {
+            console.error = origErr;
+        }
+
+        mgr.stop(acc);
+    });
+
+    it('triggers safety pause on repeated unrecognized image/blocking responses from Virtual Fisher', () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9112;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            // Two consecutive unrecognized image-bearing replies without Fish Again
+            for (let i = 1; i <= 2; i++) {
+                mgr.handleMessage(client, acc, {
+                    id: `unknown-img-${i}`,
+                    author: { id: VIRTUAL_FISHER_ID },
+                    channel: { id: '111111111111111111' },
+                    content: '',
+                    embeds: [
+                        {
+                            title: 'Mystery Check',
+                            description: 'Select the odd symbol out.',
+                            image: { url: 'https://cdn.example.com/mystery.png' },
+                        },
+                    ],
+                    components: [],
+                });
+            }
+        } finally {
+            console.error = origErr;
+        }
+
+        assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
         mgr.stop(acc);
     });
 });
