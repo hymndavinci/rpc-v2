@@ -1,122 +1,313 @@
 # Hymn+
 
-Dashboard + selfbot Discord privat (multi-akun) dengan worker media embedded
-dan pemutar musik Lavalink. Satu proses Node.js menjalankan semuanya.
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.23.4-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Express](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](#license)
 
-> Proyek pribadi, satu operator. Jangan jalankan dengan token orang lain,
-> dan jangan expose dashboard ke publik tanpa memahami risikonya.
+**Hymn+** is an all-in-one, self-hosted Discord multi-account selfbot suite featuring a modern React web dashboard, an embedded media processing worker, Lavalink v4 music playback, Go Live streaming, and modular automation utilities — all orchestrated inside a single Node.js runtime.
 
-## Arsitektur (4-in-1)
+> [!WARNING]
+> **Personal-Use & Security Notice**
+> This project is intended strictly for private, single-operator use. Never run this software with someone else's Discord tokens, and do not expose the web dashboard publicly without understanding the security implications (reverse proxy, HTTPS, host binding, and strong credentials). Using selfbots may violate Discord's Terms of Service; use at your own risk.
 
-Satu proses Node.js berisi empat komponen:
+---
 
-| Komponen | Lokasi | Keterangan |
-|---|---|---|
-| Bot Discord (selfbot, multi-akun) | `index.js`, `commands/` | `discord.js-selfbot-v13`; akun 1..N via `TOKEN_1..TOKEN_N` |
-| Dashboard web | `dashboard/` (Express) + `web/` (React SPA) | Login password (`APP_PASS`), port `PORT` (default 2105) |
-| Worker embedded | `worker/` (di-mount di `/worker-api`) | Job media: download, screenshot, convert, scrape, OCR, dll. |
-| Musik | `music/` (Lavalink client) + server Lavalink (Java) | Antrean per guild, `LAVALINK_*` |
+## Table of Contents
 
-Penyimpanan memakai file JSON di `data/` (via `utils/jsonStore.js`).
-Log dikirim ke webhook Discord bila `WEBHOOK` diset (`logger.js`).
+- [Architecture](#architecture)
+- [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Entry Points & Resource Modes](#entry-points--resource-modes)
+- [Configuration](#configuration)
+- [Commands & Automation](#commands--automation)
+- [Music (Lavalink)](#music-lavalink)
+- [Backup & Restore](#backup--restore)
+- [Testing & Linting](#testing--linting)
+- [Project Structure](#project-structure)
+- [Operational & Security Notes](#operational--security-notes)
+- [License](#license)
 
+---
+
+## Architecture
+
+Hymn+ runs as a **4-in-1 single-process Node.js application** with JSON-backed persistence (`data/` via `utils/jsonStore.js`) and optional Discord webhook logging (`logger.js`):
+
+| Component | Location | Description |
+| :--- | :--- | :--- |
+| **Discord Selfbot Engine** | `index.js`, `commands/`, `events/` | Multi-account `discord.js-selfbot-v13` runtime (`TOKEN_1..TOKEN_N`) with modular commands, managers, and auto-handlers. |
+| **Web Dashboard** | `dashboard/` (Express 5) + `web/` (React 19 SPA) | Password-protected control panel served on `PORT` (default `2105`) with live monitoring and per-account management. |
+| **Embedded Media Worker** | `worker/` (mounted at `/worker-api`) | In-process job queue for media downloads, FFmpeg transcoding, Playwright screenshots, OCR, web scraping, and HTTP/SEO audits. |
+| **Music Engine** | `music/` + Lavalink (Java) | Lavalink v4 REST/WebSocket client with per-guild queues, autoplay, favorites, TTS, and voice recording. |
+
+```text
+Discord Gateway ──► index.js ──► commands/ (134 modules: commands, managers & auto-handlers)
+                        │            └─► utils/workerClient.js ──► worker/ (/worker-api, embedded)
+                        ├─► dashboard/ (Express 5 API) ──► web/dist (React 19 SPA)
+                        ├─► streaming/ & farming/ & quests/ & cloner/
+                        └─► music/lavalink.js ──► Lavalink v4 Server (Java, port 2333)
 ```
-Discord ──► index.js ──► commands/ (126 file: command + manager)
-                │             └─► utils/workerClient.js ──► worker/ (embedded)
-                ├─► dashboard/ ──► web/dist (SPA)
-                └─► music/lavalink.js ──► Lavalink (Java, port 2333)
-```
 
-## Cara jalan
+---
 
-Ada tiga entry point — pilih satu sesuai environment:
+## Key Features
 
-| Entry | Dipakai di | Perilaku |
-|---|---|---|
-| `npm start` → `start.js` | **Pterodactyl (produksi)** | Install deps bila belum ada, build SPA bila `web/dist` belum ada, jalankan Lavalink bila `lavalink/*.jar` + java ada, lalu `require('./index.js')` |
-| `node boot.js` | Container / bootstrapper | Kunci proses (`.runtime/boot.pid`), siapkan Chromium Playwright, spawn `index.js` sebagai child. **Memaksa `SLIM_MODE=0` (full resource)** |
-| `node index.js` | Dev lokal | Langsung jalan. **Default `SLIM_MODE=1`** (cache dibatasi, sweeper agresif, tanpa Chromium) |
+- **Multi-Account Support**: Manage up to `MAX_ACCOUNTS` (default `10`) Discord accounts concurrently with per-account prefixes (`PREFIX_1..PREFIX_N`) and granular per-account feature toggles (`DISABLE_*_ACCOUNTS`).
+- **Modern Web Dashboard**: Built with React 19, Vite 8, TypeScript, Tailwind CSS v4, HeroUI, and TanStack Query — includes live status monitoring, account switching, command palette, uptime monitors, and live log streaming.
+- **Rich Presence (RPC) Studio**: Live preview, preset management, uploaded asset hosting, and dynamic placeholders (`{ping}`, `{uptime}`, `{memory}`, `{worker_status}`, `{wib}`, `{guilds}`, and more).
+- **Dashboard Automation**: Configure AFK responses, auto-reactions, recurring Auto-Messages, timezone-aware Timed Messages, message mirroring, clipboard snippets, and guild welcomers directly from the UI.
+- **Embedded Media & Web Worker**: Powered by `yt-dlp`, `ffmpeg-static`, `playwright`, `sharp`, and `tesseract.js` with SSRF URL guards (`worker/src/urlGuard.js`), concurrency caps, and automatic job cleanup.
+- **Music, Voice & Go Live Streaming**:
+  - Full Lavalink v4 music controls (`!play`, `!pause`, `!resume`, `!queue`, `!skip`, `!loop`, `!seek`, `!volume`, `!autoplay`, `!fav`).
+  - Voice channel TTS (`!tts`), voice recorder (`!rec`), and Go Live Stream Badge automation (`streaming/` + `!stream` / `!unstream`).
+- **Specialized Automation Modules**:
+  - **Discord Quests Watcher** (`quests/`): Background quest catalog monitoring and tracking.
+  - **Farming Modules** (`farming/`): Per-account Virtual Fisher and OwO automation with anti-24/7 break scheduling (`breakScheduler.js`) and strict CAPTCHA safety (immediately pauses and alerts the operator on any CAPTCHA/anti-bot prompt; never attempts automated solving or bypassing).
+  - **Server Cloner** (`cloner/`): Guided dashboard wizard with dry-run preview.
+- **Developer, Network & AI Utilities**: OpenAI-compatible AI chat, image generation, OCR, URL/SEO/SSL/DNS/WHOIS/headers analysis, code formatting, regex testing, GitHub/npm lookup, and Discord profile cards.
+- **Security Hardening**: CSRF double-submit cookies, sliding session expiry, login & worker rate limiting, Helmet security headers, fail-closed worker authentication, and Brotli body-parser decompression protection.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Runtime** | Node.js `>= 22.23.4` |
+| **Discord Client** | `discord.js-selfbot-v13`, `@discordjs/voice`, `@dank074/discord-video-stream` |
+| **Backend API** | Express 5, Helmet, `express-rate-limit`, `cookie-parser`, `compression`, `multer`, `ws` |
+| **Frontend SPA** | React 19, TypeScript 6, Vite 8, Tailwind CSS v4, HeroUI v3, TanStack Query, React Router 7, Recharts, Zod |
+| **Media & Browser** | Playwright (Chromium), `yt-dlp`, `ffmpeg-static`, `sharp`, `canvas`, `tesseract.js`, `cheerio` |
+| **Testing & Linting** | Native `node:test`, Oxlint |
+
+---
+
+## Prerequisites
+
+- **Node.js `22.23.4+`** (or **`24.22.1+`** / **`26.12.1+`**).
+  > [!IMPORTANT]
+  > Do **not** run Hymn+ on Node.js 20 or unpatched Node.js releases. Node.js 20 is EOL and vulnerable to **CVE-2026-111497 (Node2Shell)** in Node's Brotli decoder. Always verify your production runtime with `node -v`.
+- **Java (JDK/JRE 17+)** *(optional)* — Required only if running a local Lavalink server for music playback.
+- **Chromium / Playwright** *(optional)* — Automatically prepared by `boot.js` in full-resource mode for browser screenshots and visual rendering.
+
+---
+
+## Quick Start
+
+### 1. Clone & Configure
 
 ```bash
-# Pertama kali
-cp .env.example .env   # lalu isi TOKEN_1, WORKER_SECRET, APP_PASS
+git clone https://github.com/hymndavinci/rpc-v2.git
+cd rpc-v2
+
+cp .env.example .env
+```
+
+Generate a cryptographically secure `WORKER_SECRET`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Edit `.env` and fill in at minimum `TOKEN_1`, `WORKER_SECRET`, and `APP_PASS`.
+
+### 2. Install & Launch
+
+```bash
 npm install
-npm start              # atau: node boot.js / node index.js
+npm start
 ```
 
-Node yang didukung: **22.23.4+ / 24.22.1+ / 26.12.1+** (Node 20 EOL dan rentan
-CVE-2026-111497 / Node2Shell — jangan dipakai). Cek versi produksi dengan
-`node -v` di server.
+> By default, the dashboard is available at `http://localhost:2105`.
 
-## Environment variable
+### 3. First-Time Bootstrap (Allowed Users)
 
-Lihat `.env.example` (lengkap dengan komentar + default). Yang wajib:
+On a fresh installation, `data/allowed.json` is empty — **no Discord commands will respond to anyone** until at least one user ID is authorized.
 
-- `TOKEN_1` (atau `TOKEN` bila satu akun) — token Discord selfbot.
-- `WORKER_SECRET` — secret worker API; fail-closed bila kosong.
-  Buat nilai acak: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-- `APP_PASS` — password login dashboard.
-- `LAVALINK_REST` / `LAVALINK_WS` / `LAVALINK_PASSWORD` — wajib bila pakai musik.
-- `PORT` — default `2105` (satu konstanta di `utils/config.js`).
+1. Start Hymn+ and sign in to the web dashboard using your `APP_PASS`.
+2. Navigate to **Allowed Users** and add your Discord User ID (or edit `data/allowed.json` manually).
+3. Test in Discord by sending `!help`.
 
-Konfigurasi terpusat ada di `utils/config.js` (baca + validasi + default
-sekali). Jangan menulis `process.env.PORT || 2105` di modul baru — pakai
-`require('../utils/config').PORT`.
+---
 
-## Bootstrap: allowed users
+## Entry Points & Resource Modes
 
-Fresh install → `data/allowed.json` kosong → **tidak ada satu pun command
-yang merespons siapa pun**. Setelah bot jalan, tambahkan user ID Discord-mu
-lewat dashboard → **Allowed** (atau isi `data/allowed.json` manual),
-lalu command `!help` akan merespons.
+Choose the entry point that matches your deployment environment:
 
-## Command
+| Command | Target Environment | Behavior |
+| :--- | :--- | :--- |
+| `npm start` (`start.js`) | **Production / Pterodactyl** | Installs backend & frontend dependencies if missing, builds `web/dist` when missing or outdated, ensures native streaming prebuilds, launches Lavalink if `lavalink/*.jar` + `java` exist, then loads `index.js`. |
+| `node boot.js` | **Container / Full-Resource Bootstrapper** | Enforces a single-instance PID lock (`.runtime/boot.pid`), installs/prepares Playwright Chromium, spawns `index.js` as a supervised child process, and **defaults to `SLIM_MODE=0` (full resources)**. |
+| `node index.js` | **Local Development / Low-RAM Hosts** | Starts the application directly with **`SLIM_MODE=1` by default** (strict Discord cache limits, aggressive cache sweeping, no Chromium download, and no embedded local screenshot worker). |
 
-Prefix default `!` (`PREFIX`, bisa per akun `PREFIX_1`, ...). Daftar lengkap
-di Discord via `!help`, atau baca kontrak pola command di
-`commands/CONTRACT.md`.
+You can explicitly override resource behavior via `.env` (`SLIM_MODE=0` or `LOW_MEMORY_MODE=false`).
 
-Beberapa hal tidak memakai prefix (auto-handler, berjalan pada pesan biasa):
+---
 
-- Kalkulator: kirim ekspresi matematika, mis. `2+2` → bot membalas hasilnya.
-- Currency: `100 usd to idr`.
-- IP lookup: `ip 8.8.8.8`.
-- QR manager: kirim `qr` (akun 1, DM) untuk flow QR.
+## Configuration
 
-Fitur AFK, RPC, Reaction, Auto-msg, Timed-msg, Clipboard, dan Welcomer
-hanya dikonfigurasi lewat **dashboard** (tidak ada `!command`-nya).
+All cross-module environment variables are centralized, validated, and defaulted in [`utils/config.js`](./utils/config.js). Refer to [`.env.example`](./.env.example) for the complete, commented list of options.
 
-## Musik
+### Core Variables
 
-Butuh server Lavalink (Java). Letakkan `.jar` Lavalink di `lavalink/` —
-`start.js` akan menjalankannya otomatis bila `java` tersedia. Command:
-`!play`, `!pause`, `!resume`, `!nowplaying` (`!np`), `!queue`, `!skip`,
-`!stop`, `!leave`/`!left`, `!volume`, `!loop`, `!seek`, `!autoplay`, `!fav`.
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `TOKEN_1` (or `TOKEN`) | Yes | — | Primary Discord selfbot token. Add `TOKEN_2..TOKEN_N` for multi-account mode. |
+| `WORKER_SECRET` | Yes | — | Shared secret for `/worker-api` (fail-closed when unset). |
+| `APP_PASS` | Yes | — | Login password for the web dashboard. |
+| `APP_USER` | No | *(empty)* | Optional dashboard login username. |
+| `PORT` | No | `2105` | HTTP port shared by the dashboard and embedded worker. |
+| `HOST` | No | `0.0.0.0` | Network interface to bind. Set `127.0.0.1` when behind a reverse proxy or tunnel. |
+| `PREFIX` | No | `!` | Default command prefix (overridable per account via `PREFIX_1`, `PREFIX_2`, ...). |
+| `OWNER_ID` / `OWNER_IDS` | No | — | Operator Discord user ID(s) for privileged administrative commands. |
+| `COOKIE_SECURE` | No | `false` | Set `true` when serving the dashboard over HTTPS. |
+| `WEBHOOK` | No | — | Discord webhook URL for forwarding application and error logs (`logger.js`). |
+| `LAVALINK_REST` / `LAVALINK_WS` / `LAVALINK_PASSWORD` | Music only | `127.0.0.1:2333` | Lavalink v4 REST endpoint, WebSocket URL, and server password. |
+| `AI_API` / `AI_BASE_URL` / `AI_MODEL` | AI only | — | OpenAI-compatible provider credentials for AI chat commands. |
+| `HF_TOKEN` / `NEOXR_APIKEY` | Optional | — | API keys for `!img` and `!txt2img` image generation. |
 
-## Backup
+### Per-Account Feature Toggles
 
-`!backup` atau dashboard → Ops → Backup. Backup disimpan di `backups/`
-dan **dienkripsi dengan passphrase** yang dimasukkan operator saat membuat
-backup (passphrase tidak pernah disimpan). Retensi default 50 file
-(`MAX_KEEP` di `commands/backup.js`).
+Disable specific modules on selected account indices using comma-separated lists (e.g., `DISABLE_MUSIC_ACCOUNTS=2,3`):
 
-## Test & lint
+- `DISABLE_MUSIC_ACCOUNTS`
+- `DISABLE_AI_ACCOUNTS`
+- `DISABLE_REACTION_ACCOUNTS`
+- `DISABLE_RPC_ACCOUNTS`
+- `DISABLE_MIRROR_ACCOUNTS`
+- `DISABLE_AUTOMSG_ACCOUNTS`
+- `DISABLE_TIMEDMSG_ACCOUNTS`
+- `DISABLE_QUEST_WATCHER_ACCOUNTS`
+
+---
+
+## Commands & Automation
+
+Run `!help` in Discord to browse categorized command pages (`music`, `media`, `web`, `dev`, `text`, `net`, `system`, `ai`, `auto`, `worker`, `wow`, `backup`, `rpc`), or search with `!help search <keyword>`. See [`commands/CONTRACT.md`](./commands/CONTRACT.md) for command authoring conventions.
+
+### Prefix-Free Auto-Handlers
+
+Several utilities operate directly on regular messages without a command prefix:
+
+- **Calculator**: Send a bare math expression (e.g., `2+2`) to receive the result.
+- **Currency Converter**: Send patterns such as `100 usd to idr`.
+- **IP Lookup**: Send `ip 8.8.8.8`.
+- **QR Flow**: Send `qr` in DM (Account 1).
+
+### Dashboard-Only Features
+
+The following features are configured exclusively through the web dashboard and have no `!command` triggers:
+
+- **AFK Responder**, **Rich Presence (RPC)**, **Auto-Reactions**, **Auto-Messages**, **Timed Messages**, **Clipboard**, **Welcomer**, **Server Cloner**, **Discord Quests**, and **Farming (Virtual Fisher & OwO)**.
+
+---
+
+## Music (Lavalink)
+
+Music playback requires a Lavalink v4 server. Place your Lavalink `.jar` and `application.yml` inside `lavalink/` — `start.js` will automatically launch and track it (`.runtime/lavalink.pid`) when `java` is available on the host.
+
+**Available commands:** `!join`, `!leave` (`!left`), `!play`, `!pause`, `!resume`, `!nowplaying` (`!np`), `!queue`, `!skip`, `!stop`, `!volume`, `!loop`, `!seek`, `!autoplay`, `!fav`, `!tts`, `!rec`.
+
+---
+
+## Backup & Restore
+
+Create runtime backups from Discord (`!backup`) or via **Dashboard → Ops → Backup**.
+
+```text
+!backup                 # Full .tar.gz archive (sent to Discord if under BACKUP_SEND_LIMIT_MB)
+!backup --zip           # Full .zip archive
+!backup local           # Save locally to backups/ without sending to Discord
+!backup core [local]    # Core modules backup only
+!backup list            # List existing backups
+!backup clean [n]       # Retain the latest n backups (default 5, max 50)
+!backup check           # Preview included and excluded paths
+```
+
+Backups automatically exclude heavy/transient artifacts (`node_modules`, `.cache`, `worker/outputs`, logs) and `data/activity_log.json`, while retaining runtime configuration (including `.env`). Always store backup archives securely and run `!backup` only in private channels.
+
+### Restoring a Backup
+
+Use the included restore utility (supports `.tar.gz`, `.zip`, and legacy `.enc` AES-256-GCM archives):
 
 ```bash
-npm test        # node:test bawaan Node — tanpa dependensi tambahan
-npm run lint    # oxlint (konsisten dengan web/)
+node scripts/restore-backup.js <backup-file> [dest-dir] [--list]
 ```
 
-Test memakai environment variable dummy (lihat `tests/helpers/env.js`) —
-tidak pernah menyentuh `.env` asli atau Discord asli.
+> The restore script extracts into a fresh target directory and never overwrites a live installation. See [`docs/backup-encryption.md`](./docs/backup-encryption.md) for details on the `.enc` encryption specification.
 
-## Catatan operasional
+---
 
-- `global.gc()` di memory monitor / `!panic` / cache cleaner hanya aktif
-  bila Node dijalankan dengan `--expose-gc`
-  (mis. `NODE_OPTIONS=--expose-gc node start.js`); tanpa itu ketiganya
-  no-op (sudah di-guard `typeof global.gc === 'function'`).
-- Biner `yt-dlp` di `bin/` diperbarui manual dari GitHub releases;
-  checksum tercatat di `bin/yt-dlp.sha256`.
-- Jangan menjalankan dua instance bersamaan (boot lock hanya berlaku
-  bila lewat `boot.js`).
+## Testing & Linting
+
+### Backend
+
+```bash
+npm test          # Runs the built-in Node test suite (tests/**/*.test.js)
+npm run lint      # Runs Oxlint across the backend workspace
+```
+
+Tests run against isolated mock environment variables ([`tests/helpers/env.js`](./tests/helpers/env.js)) and never touch your live `.env` file or connect to Discord.
+
+### Frontend (`web/`)
+
+```bash
+cd web
+npm install
+npm run dev       # Start Vite development server
+npm run build     # Type-check (tsc -b) and build production SPA into web/dist
+npm run lint      # Lint frontend sources with Oxlint
+```
+
+---
+
+## Project Structure
+
+```text
+.
+├── boot.js                # Full-resource bootstrapper (PID lock + Playwright Chromium)
+├── start.js               # Production/Pterodactyl startup script (deps, SPA build, Lavalink)
+├── index.js               # Main multi-account Discord selfbot entry point
+├── logger.js              # Console + Discord webhook logger
+├── uptimeMonitor.js       # Endpoint uptime monitoring service
+├── bin/                   # yt-dlp binaries and SHA-256 checksum (bin/yt-dlp.sha256)
+├── cloner/                # Discord server cloning engine
+├── commands/              # Modular commands, managers, auto-handlers, and CONTRACT.md
+├── dashboard/             # Express 5 API, auth/CSRF middleware, and route handlers
+├── data/                  # Runtime JSON data stores (auto-managed via utils/jsonStore.js)
+├── docs/                  # Security notes and backup encryption documentation
+├── events/                # Discord gateway event handlers
+├── farming/               # Virtual Fisher & OwO managers + anti-24/7 break scheduler
+├── music/                 # Lavalink v4 client, event bindings, and per-guild queue
+├── quests/                # Discord Quests client, manager, and catalog watcher
+├── scripts/               # Operational utilities (e.g., restore-backup.js)
+├── streaming/             # Go Live voice/video stream badge manager
+├── tests/                 # Node native test suite
+├── utils/                 # Centralized config, JSON store, worker client, cache cleaner
+├── web/                   # React 19 + TypeScript + Vite 8 dashboard SPA
+└── worker/                # Embedded media & web processing worker (/worker-api)
+```
+
+---
+
+## Operational & Security Notes
+
+- **Garbage Collection Hook**: Explicit `global.gc()` calls in the memory monitor, `!panic`, and cache cleaner only execute when Node.js is launched with `--expose-gc` (e.g., `NODE_OPTIONS=--expose-gc node start.js`). Otherwise, they safely no-op.
+- **Reverse Proxy / Tunnel Binding**: If the dashboard is accessed exclusively through Cloudflare Tunnel (`cloudflared`) or a local reverse proxy, set `HOST=127.0.0.1` and configure `DASHBOARD_ALLOWED_HOSTS` in `.env` so the port is not directly exposed on the host network.
+- **Binary Integrity**: `yt-dlp` binaries in `bin/` are updated manually from official GitHub releases; recorded checksums are stored in `bin/yt-dlp.sha256`.
+- **Single Instance**: Avoid launching multiple instances against the same workspace (`boot.js` enforces a `.runtime/boot.pid` lock automatically).
+- **Further Documentation**:
+  - [`docs/security-notes.md`](./docs/security-notes.md) — Runtime security posture, CSRF, sessions, and CVE mitigations.
+  - [`docs/backup-encryption.md`](./docs/backup-encryption.md) — AES-256-GCM backup encryption specification.
+  - [`commands/CONTRACT.md`](./commands/CONTRACT.md) — Command architecture and development rules.
+  - [`MIGRATION-GUIDE.md`](./MIGRATION-GUIDE.md) — Upgrade and migration notes.
+
+---
+
+## License
+
+This project is licensed under the **ISC License**.
