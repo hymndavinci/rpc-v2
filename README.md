@@ -18,6 +18,7 @@
 
 - [Architecture](#architecture)
 - [Key Features](#key-features)
+- [Web Dashboard Pages](#web-dashboard-pages)
 - [Tech Stack](#tech-stack)
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
@@ -25,6 +26,8 @@
 - [Configuration](#configuration)
 - [Commands & Automation](#commands--automation)
 - [Music (Lavalink)](#music-lavalink)
+- [Stream Badge & Voice Coordination](#stream-badge--voice-coordination)
+- [Embedded & Remote Worker](#embedded--remote-worker)
 - [Backup & Restore](#backup--restore)
 - [Testing & Linting](#testing--linting)
 - [Project Structure](#project-structure)
@@ -60,16 +63,32 @@ Discord Gateway ──► index.js ──► commands/ (134 modules: commands, m
 - **Modern Web Dashboard**: Built with React 19, Vite 8, TypeScript, Tailwind CSS v4, HeroUI, and TanStack Query — includes live status monitoring, account switching, command palette, uptime monitors, and live log streaming.
 - **Rich Presence (RPC) Studio**: Live preview, preset management, uploaded asset hosting, and dynamic placeholders (`{ping}`, `{uptime}`, `{memory}`, `{worker_status}`, `{wib}`, `{guilds}`, and more).
 - **Dashboard Automation**: Configure AFK responses, auto-reactions, recurring Auto-Messages, timezone-aware Timed Messages, message mirroring, clipboard snippets, and guild welcomers directly from the UI.
-- **Embedded Media & Web Worker**: Powered by `yt-dlp`, `ffmpeg-static`, `playwright`, `sharp`, and `tesseract.js` with SSRF URL guards (`worker/src/urlGuard.js`), concurrency caps, and automatic job cleanup.
-- **Music, Voice & Go Live Streaming**:
-  - Full Lavalink v4 music controls (`!play`, `!pause`, `!resume`, `!queue`, `!skip`, `!loop`, `!seek`, `!volume`, `!autoplay`, `!fav`).
-  - Voice channel TTS (`!tts`), voice recorder (`!rec`), and Go Live Stream Badge automation (`streaming/` + `!stream` / `!unstream`).
+- **Embedded Media & Web Worker**: Powered by `yt-dlp`, `ffmpeg-static`, `playwright`, `sharp`, and `tesseract.js` (lazy-loaded on demand to keep startup fast and RAM low) with SSRF URL guards (`worker/src/urlGuard.js`), external screenshot fallbacks when Chromium is unavailable, concurrency caps, and automatic job cleanup.
+- **Music, Voice Recorder & Go Live Streaming**:
+  - Full Lavalink v4 music controls (`!play`, `!pause`, `!resume`, `!queue`, `!skip`, `!loop`, `!seek`, `!volume`, `!autoplay`, `!fav`) with mute/deafen sync and single-request loop mode selection.
+  - Multi-track **Voice Recorder** (`!rec` + dashboard UI) with per-account **Ignore Bots** filtering (enabled by default), live **per-member mute** toggles, MP3 mixing, in-browser playback/download, and UDP receive priming for containerized hosts.
+  - **Go Live Stream Badge** (`streaming/` + `!stream` / `!unstream`) with built-in default video, custom video upload gallery (up to 100 MB), direct/YouTube URL resolution (`yt-dlp` + local VOD caching + optional `data/yt-cookies.txt`), quality presets, and auto-reconnect.
+  - **Multi-Device Voice Isolation & Ownership Coordination** (`utils/voiceOwnership.js`): Keeps bot voice connections isolated from your own PC/mobile Discord sessions and coordinates Music, Recorder, Stream Badge, and TTS to prevent silent voice-channel conflicts.
 - **Specialized Automation Modules**:
-  - **Discord Quests Watcher** (`quests/`): Background quest catalog monitoring and tracking.
-  - **Farming Modules** (`farming/`): Per-account Virtual Fisher and OwO automation with anti-24/7 break scheduling (`breakScheduler.js`) and strict CAPTCHA safety (immediately pauses and alerts the operator on any CAPTCHA/anti-bot prompt; never attempts automated solving or bypassing).
+  - **Discord Quests Watcher** (`quests/`): Background quest catalog monitoring and tracking with persistent run logs.
+  - **Farming Modules** (`farming/`): Per-account Virtual Fisher and OwO automation with anti-24/7 break scheduling (`breakScheduler.js`) and CAPTCHA/anti-bot detection that pauses automation and alerts the operator.
   - **Server Cloner** (`cloner/`): Guided dashboard wizard with dry-run preview.
-- **Developer, Network & AI Utilities**: OpenAI-compatible AI chat, image generation, OCR, URL/SEO/SSL/DNS/WHOIS/headers analysis, code formatting, regex testing, GitHub/npm lookup, and Discord profile cards.
-- **Security Hardening**: CSRF double-submit cookies, sliding session expiry, login & worker rate limiting, Helmet security headers, fail-closed worker authentication, and Brotli body-parser decompression protection.
+- **Developer, Network & AI Utilities**: OpenAI-compatible AI chat (with dashboard Free Will channel support), image generation, OCR, URL/SEO/SSL/DNS/WHOIS/headers analysis, code formatting, regex testing, GitHub/npm lookup, and Discord profile cards.
+- **Security Hardening**: CSRF double-submit cookies, sliding session expiry, login (`429`) & worker rate limiting, Helmet security headers, fail-closed worker authentication, atomic JSON persistence (`utils/atomicJson.js`), and Brotli body-parser decompression protection.
+
+---
+
+## Web Dashboard Pages
+
+The React 19 SPA (`web/src/routes/`) exposes dedicated control surfaces per active Discord account:
+
+| Category | Pages | Capabilities |
+| :--- | :--- | :--- |
+| **Overview & Presence** | `Home`, `RPC`, `AFK`, `Stream Badge` | Live control strip, uptime monitors, live logs, Rich Presence studio & asset uploads, AFK auto-responder, and 24/7 Go Live video streaming. |
+| **Audio & Voice** | `Music`, `Recorder` | Lavalink playback queue/controls, multi-track voice recording, Ignore Bots / per-member mute filters, and recording library playback. |
+| **Automation & Commands** | `Commands Hub`, `Auto Message`, `Timed Message`, `Mirror`, `Clipboard`, `Reaction`, `Welcomer`, `Allowed Users` | Recurring & timezone-aware schedulers, channel mirroring, trigger snippets, auto-reactions, guild welcomer cards, and operator access control. |
+| **Tools & Modules** | `AI Chat`, `Quests`, `Farming`, `Server Cloner` | AI chat config & Free Will channels, Discord Quests runner, Virtual Fisher / OwO control panel, and server clone wizard. |
+| **System** | `Worker`, `Ops` | Embedded/remote worker health & job queue management, runtime backups, and operational diagnostics. |
 
 ---
 
@@ -163,8 +182,16 @@ All cross-module environment variables are centralized, validated, and defaulted
 | `PORT` | No | `2105` | HTTP port shared by the dashboard and embedded worker. |
 | `HOST` | No | `0.0.0.0` | Network interface to bind. Set `127.0.0.1` when behind a reverse proxy or tunnel. |
 | `PREFIX` | No | `!` | Default command prefix (overridable per account via `PREFIX_1`, `PREFIX_2`, ...). |
+| `MAX_ACCOUNTS` | No | `10` | Maximum number of `TOKEN_1..TOKEN_N` accounts loaded at startup. |
 | `OWNER_ID` / `OWNER_IDS` | No | — | Operator Discord user ID(s) for privileged administrative commands. |
 | `COOKIE_SECURE` | No | `false` | Set `true` when serving the dashboard over HTTPS. |
+| `DASHBOARD_PUBLIC_URL` / `DASHBOARD_ALLOWED_HOSTS` | No | — | Public dashboard URL (for uploaded RPC image links) and trusted `x-forwarded-host` values behind a tunnel/proxy. |
+| `SLIM_MODE` / `LOW_MEMORY_MODE` | No | `1` (`index.js`) / `0` (`boot.js`) | Resource optimization toggles (cache limits, aggressive sweeping, embedded worker mounting). |
+| `SKIP_PLAYWRIGHT_INSTALL` | No | `false` | Set `true` on disk-constrained containers (e.g., Pterodactyl) to skip downloading Chromium (~115 MB) while keeping `boot.js` & the embedded worker active. |
+| `WORKER_MODE` / `WORKER_URL` / `WORKER_PUBLIC_URL` | No | `embedded` | Use `embedded` (default) or `remote` to point jobs at an external worker server. |
+| `WORKER_ALLOW_PRIVATE_URLS` | No | `false` | Keep `false` in production so SSRF guards block localhost/private IP targets. |
+| `YTDLP_PATH` / `YT_COOKIES_PATH` | No | `bin/yt-dlp(.exe)` / `data/yt-cookies.txt` | Optional custom path overrides for the `yt-dlp` binary and Netscape-format YouTube cookies file. |
+| `BACKUP_DIR` / `BACKUP_SEND_LIMIT_MB` | No | `backups` / `25` | Backup storage folder and max archive size sent directly as a Discord attachment. |
 | `WEBHOOK` | No | — | Discord webhook URL for forwarding application and error logs (`logger.js`). |
 | `LAVALINK_REST` / `LAVALINK_WS` / `LAVALINK_PASSWORD` | Music only | `127.0.0.1:2333` | Lavalink v4 REST endpoint, WebSocket URL, and server password. |
 | `AI_API` / `AI_BASE_URL` / `AI_MODEL` | AI only | — | OpenAI-compatible provider credentials for AI chat commands. |
@@ -214,6 +241,34 @@ Music playback requires a Lavalink v4 server. Place your Lavalink `.jar` and `ap
 
 ---
 
+## Stream Badge & Voice Coordination
+
+### Go Live Stream Badge (`streaming/` & Dashboard → Stream Badge)
+
+Stream video into any standard voice channel (`GUILD_VOICE`) directly from the dashboard or via `!stream` / `!unstream`:
+
+- **Video Sources**: Built-in default video (`data/stream-default.mp4`), **uploaded video gallery** (`POST /api/stream/upload-video` — MP4/WebM/MKV/MOV/GIF/PNG/JPG/WEBP up to 100 MB saved in `data/stream-videos/`), direct media URLs, or YouTube/external links resolved via `yt-dlp` (with local VOD caching for 24/7 looping).
+- **YouTube Extraction**: Place an optional Netscape-format cookie file at `data/yt-cookies.txt` (or set `YT_COOKIES_PATH`). Both `streaming/manager.js` and the worker pass Node JS challenge solver flags (`--js-runtimes node:... --remote-components ejs:github`) to `yt-dlp`.
+- **Presets & Reliability**: Configurable presets (`ultra-light`, `low`, `balanced`, `hd`), auto-start, auto-reconnect, abortable FFmpeg/yt-dlp helpers, and total stream time stats.
+
+### Voice Recorder & Multi-Device Isolation
+
+- **Speaker Filters**: Voice Recorder ignores bot accounts by default (`ignoreBots: true`) and lets you mute/unmute individual voice channel members live from **Dashboard → Recorder** (or `!rec`) without restarting the recording.
+- **Multi-Device Isolation**: Bot voice state is tracked independently of your own Discord PC/mobile client sessions, so you can stay in another server's VC on your device while managing Music or Recorder on a different guild.
+- **Single-VC Account Guard**: Because a Discord user account can only occupy **one voice channel globally at a time**, Recorder blocks with HTTP `409` if **Stream Badge** is currently running on the same account — switch to another account in the dashboard header to record while keeping Stream Badge live 24/7.
+
+---
+
+## Embedded & Remote Worker
+
+By default (`WORKER_MODE=embedded`), the media & web worker is mounted inside the dashboard at `/worker-api` (authenticated via `x-worker-key` or signed download URLs).
+
+- **Lazy-Loaded Heavy Dependencies**: `playwright`, `sharp`, `cheerio`, `tesseract.js`, and `@distube/ytdl-core` are loaded only when a matching job runs, keeping boot times fast and idle memory low.
+- **External Screenshot Fallback**: If Chromium is not installed (for example on tight Pterodactyl disk quotas with `SKIP_PLAYWRIGHT_INSTALL=true`), `!ss` automatically falls back to external screenshot services (`image.thum.io` / `mini.s-shot.ru`) so screenshot commands keep working without a ~250 MB browser install.
+- **Remote Worker Mode**: Set `WORKER_MODE=remote` and `WORKER_URL` in `.env` to offload heavy jobs to a separate worker instance.
+
+---
+
 ## Backup & Restore
 
 Create runtime backups from Discord (`!backup`) or via **Dashboard → Ops → Backup**.
@@ -228,17 +283,17 @@ Create runtime backups from Discord (`!backup`) or via **Dashboard → Ops → B
 !backup check           # Preview included and excluded paths
 ```
 
-Backups automatically exclude heavy/transient artifacts (`node_modules`, `.cache`, `worker/outputs`, logs) and `data/activity_log.json`, while retaining runtime configuration (including `.env`). Always store backup archives securely and run `!backup` only in private channels.
+Backups include runtime code, `farming/`, `src/`, the built frontend (`web/dist`), `.env`, and `data/yt-cookies.txt`, while automatically excluding heavy/transient artifacts (`node_modules`, `.cache`, `bin/yt-dlp`, `bin/yt-dlp.exe`, `data/runtime-cache`, `data/stream-cache`, `worker/outputs`, logs) and `data/activity_log.json`. Always store backup archives securely and run `!backup` only in private channels.
 
 ### Restoring a Backup
 
-Use the included restore utility (supports `.tar.gz`, `.zip`, and legacy `.enc` AES-256-GCM archives):
+Use the included cross-platform restore utility (supports `.tar.gz`, `.zip` on both Linux & Windows, and legacy `.enc` AES-256-GCM archives, with built-in zip-slip validation and `.env` overwrite protection):
 
 ```bash
-node scripts/restore-backup.js <backup-file> [dest-dir] [--list]
+node scripts/restore-backup.js <backup-file> [dest-dir] [--list] [--force]
 ```
 
-> The restore script extracts into a fresh target directory and never overwrites a live installation. See [`docs/backup-encryption.md`](./docs/backup-encryption.md) for details on the `.enc` encryption specification.
+> By default, the restore script extracts into a fresh target directory and refuses to overwrite the live repository root or an existing `.env` unless `--force` is passed. See [`docs/backup-encryption.md`](./docs/backup-encryption.md) for details on the `.enc` encryption specification.
 
 ---
 
@@ -285,9 +340,10 @@ npm run lint      # Lint frontend sources with Oxlint
 ├── music/                 # Lavalink v4 client, event bindings, and per-guild queue
 ├── quests/                # Discord Quests client, manager, and catalog watcher
 ├── scripts/               # Operational utilities (e.g., restore-backup.js)
+├── src/                   # Auxiliary scraper helpers (e.g., removebackground.js)
 ├── streaming/             # Go Live voice/video stream badge manager
-├── tests/                 # Node native test suite
-├── utils/                 # Centralized config, JSON store, worker client, cache cleaner
+├── tests/                 # Node native test suite (commands, security, voice, recorder, stream, worker, farming)
+├── utils/                 # Centralized config, atomic JSON store, voice ownership, worker client, cache cleaner
 ├── web/                   # React 19 + TypeScript + Vite 8 dashboard SPA
 └── worker/                # Embedded media & web processing worker (/worker-api)
 ```
