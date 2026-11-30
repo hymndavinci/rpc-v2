@@ -1,6 +1,13 @@
-import { CircleIcon, LoaderCircleIcon, SquareIcon } from 'lucide-react'
+import {
+  BotIcon,
+  CircleIcon,
+  LoaderCircleIcon,
+  SquareIcon,
+  Volume2Icon,
+  VolumeXIcon,
+} from 'lucide-react'
 
-import type { RecorderStatus } from '@/api/recorder'
+import type { RecorderStatus, VoiceMember } from '@/api/recorder'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,6 +17,9 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 interface RecordingPanelProps {
@@ -19,9 +29,13 @@ interface RecordingPanelProps {
   startPending: boolean
   stopPending: boolean
   stopPlayPending: boolean
+  filterPending: boolean
   onStart: () => void
   onStop: () => void
   onStopPlay: () => void
+  onToggleIgnoreBots: (ignoreBots: boolean) => void
+  onToggleMuteUser: (member: VoiceMember) => void
+  onClearMutedUsers: () => void
 }
 
 function formatClock(ms: number): string {
@@ -49,9 +63,13 @@ export function RecordingPanel({
   startPending,
   stopPending,
   stopPlayPending,
+  filterPending,
   onStart,
   onStop,
   onStopPlay,
+  onToggleIgnoreBots,
+  onToggleMuteUser,
+  onClearMutedUsers,
 }: RecordingPanelProps) {
   const stateBadge = status.isRecording ? (
     <div className="flex items-center gap-2.5">
@@ -154,6 +172,143 @@ export function RecordingPanel({
         <p className="text-xs text-muted-foreground">
           Captures are saved automatically when the recording stops.
         </p>
+
+        <Separator />
+
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="recorder-ignore-bots" className="flex items-center gap-1.5 text-sm">
+                <BotIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                Ignore bots
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Automatically mute music bots and other bot accounts so only users are recorded.
+              </p>
+            </div>
+            <Switch
+              id="recorder-ignore-bots"
+              checked={status.ignoreBots}
+              disabled={filterPending}
+              onCheckedChange={onToggleIgnoreBots}
+              aria-label="Ignore bots in recordings"
+            />
+          </div>
+
+          {status.isConnectedToVoice && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Members in voice ({status.voiceMembers.length})
+                </p>
+                {status.mutedUserIds.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={filterPending}
+                    onClick={onClearMutedUsers}
+                    className="h-6 px-2 text-xs text-muted-foreground"
+                  >
+                    Clear manual mutes ({status.mutedUserIds.length})
+                  </Button>
+                )}
+              </div>
+
+              {status.voiceMembers.length === 0 ? (
+                <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                  No other members detected in this voice channel yet.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-md border">
+                  {status.voiceMembers.map((member) => {
+                    const lockedByBotToggle = member.isMutedByBotFilter && !member.isManuallyMuted
+                    return (
+                      <li
+                        key={member.id}
+                        className={cn(
+                          'flex items-center justify-between gap-3 px-3 py-2 text-sm',
+                          member.isMuted && 'bg-muted/30',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-medium">
+                            {member.avatarUrl ? (
+                              <img
+                                src={member.avatarUrl}
+                                alt=""
+                                className={cn(
+                                  'size-full object-cover',
+                                  member.isMuted && 'opacity-50 grayscale',
+                                )}
+                              />
+                            ) : (
+                              <span>{member.displayName.slice(0, 1).toUpperCase()}</span>
+                            )}
+                            {member.isSpeaking && !member.isMuted && (
+                              <span
+                                aria-label="Speaking"
+                                className="absolute right-0 bottom-0 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'truncate font-medium',
+                                  member.isMuted && 'text-muted-foreground line-through',
+                                )}
+                              >
+                                {member.displayName}
+                              </span>
+                              {member.isBot && (
+                                <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                  BOT
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-muted-foreground">
+                              @{member.username}
+                            </p>
+                          </div>
+                        </div>
+
+                        {lockedByBotToggle ? (
+                          <Badge variant="outline" className="shrink-0 gap-1 text-xs">
+                            <VolumeXIcon aria-hidden="true" className="size-3" />
+                            Auto-muted
+                          </Badge>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={member.isManuallyMuted ? 'destructive' : 'outline'}
+                            disabled={filterPending}
+                            onClick={() => onToggleMuteUser(member)}
+                            className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+                          >
+                            {member.isManuallyMuted ? (
+                              <>
+                                <VolumeXIcon aria-hidden="true" className="size-3.5" />
+                                Muted
+                              </>
+                            ) : (
+                              <>
+                                <Volume2Icon aria-hidden="true" className="size-3.5" />
+                                Recording
+                              </>
+                            )}
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   )

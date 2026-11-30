@@ -141,6 +141,7 @@ export function RecorderPage() {
           startPending={actions.start.isPending}
           stopPending={actions.stop.isPending}
           stopPlayPending={actions.stopPlay.isPending}
+          filterPending={actions.updateFilter.isPending}
           onStart={() => {
             if (activeGuildId) {
               actions.start.mutate({
@@ -154,6 +155,18 @@ export function RecorderPage() {
           }}
           onStopPlay={() => {
             if (activeGuildId) actions.stopPlay.mutate(activeGuildId)
+          }}
+          onToggleIgnoreBots={(ignoreBots) => {
+            actions.updateFilter.mutate({ ignoreBots })
+          }}
+          onToggleMuteUser={(member) => {
+            actions.updateFilter.mutate({
+              toggleMuteUserId: member.id,
+              muted: !member.isManuallyMuted,
+            })
+          }}
+          onClearMutedUsers={() => {
+            actions.updateFilter.mutate({ mutedUserIds: [] })
           }}
         />
       )}

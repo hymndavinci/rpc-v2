@@ -21,6 +21,18 @@ export interface RecordingMeta {
   sessionId?: string
 }
 
+export interface VoiceMember {
+  id: string
+  username: string
+  displayName: string
+  avatarUrl: string
+  isBot: boolean
+  isManuallyMuted: boolean
+  isMutedByBotFilter: boolean
+  isMuted: boolean
+  isSpeaking: boolean
+}
+
 export interface RecorderStatus {
   isConnectedToVoice: boolean
   isPlayingRecording: boolean
@@ -32,6 +44,9 @@ export interface RecorderStatus {
   guildIcon: string
   /** Milliseconds recorded, computed server-side at poll time. */
   recordingTime: number
+  ignoreBots: boolean
+  mutedUserIds: string[]
+  voiceMembers: VoiceMember[]
   recordings: RecordingMeta[]
 }
 
@@ -67,6 +82,24 @@ function normalizeRecording(raw: unknown): RecordingMeta {
   }
 }
 
+function normalizeVoiceMember(raw: unknown): VoiceMember {
+  const rec = asRecord(raw)
+  const isBot = rec.isBot === true
+  const isManuallyMuted = rec.isManuallyMuted === true
+  const isMutedByBotFilter = rec.isMutedByBotFilter === true
+  return {
+    id: asString(rec.id),
+    username: asString(rec.username),
+    displayName: asString(rec.displayName, asString(rec.username, asString(rec.id))),
+    avatarUrl: asString(rec.avatarUrl),
+    isBot,
+    isManuallyMuted,
+    isMutedByBotFilter,
+    isMuted: rec.isMuted === true || isManuallyMuted || isMutedByBotFilter,
+    isSpeaking: rec.isSpeaking === true,
+  }
+}
+
 function normalizeStatus(raw: unknown): RecorderStatus {
   const rec = asRecord(raw)
   return {
@@ -79,6 +112,13 @@ function normalizeStatus(raw: unknown): RecorderStatus {
     channelName: asString(rec.channelName),
     guildIcon: asString(rec.guildIcon),
     recordingTime: Math.max(0, asNumber(rec.recordingTime)),
+    ignoreBots: typeof rec.ignoreBots === 'boolean' ? rec.ignoreBots : true,
+    mutedUserIds: Array.isArray(rec.mutedUserIds)
+      ? rec.mutedUserIds.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+      : [],
+    voiceMembers: Array.isArray(rec.voiceMembers)
+      ? rec.voiceMembers.map(normalizeVoiceMember).filter((m) => m.id !== '')
+      : [],
     recordings: Array.isArray(rec.recordings) ? rec.recordings.map(normalizeRecording) : [],
   }
 }
@@ -101,6 +141,7 @@ export type RecorderActionPath =
   | 'play'
   | 'stopplay'
   | 'delete'
+  | 'filter'
 
 /** POST /api/recorder/{path} — all actions take flat JSON bodies. */
 export function recorderAction(path: RecorderActionPath, body: Record<string, unknown>) {

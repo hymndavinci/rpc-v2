@@ -23,6 +23,36 @@ module.exports = {
             return;
         }
 
+        if (sub === 'bots') {
+            const val = (args[1] || '').toLowerCase();
+            if (val === 'off' || val === 'mute' || val === 'ignore') {
+                service.setRecorderFilter(client, { ignoreBots: true });
+                message.channel.send('Recorder: bot di-mute (hanya user yang direkam).');
+            } else if (val === 'on' || val === 'unmute' || val === 'record') {
+                service.setRecorderFilter(client, { ignoreBots: false });
+                message.channel.send('Recorder: bot ikut direkam.');
+            } else {
+                const cfg = service.getRecorderFilter(client);
+                message.channel.send(`Recorder ignore bots: ${cfg.ignoreBots ? 'ON (bot di-mute)' : 'OFF (bot direkam)'}. Pakai: !rec bots on|off`);
+            }
+            return;
+        }
+
+        if (sub === 'mute' || sub === 'unmute') {
+            const rawTarget = args[1] || '';
+            const targetId = rawTarget.replace(/[<@!>]/g, '').trim();
+            if (!/^\d{5,32}$/.test(targetId)) {
+                message.channel.send(`Pakai: !rec ${sub} <@user|userId>`);
+                return;
+            }
+            service.setRecorderFilter(client, {
+                toggleMuteUserId: targetId,
+                muted: sub === 'mute',
+            });
+            message.channel.send(`Recorder: <@${targetId}> ${sub === 'mute' ? 'di-mute dari rekaman' : 'di-unmute'}.`);
+            return;
+        }
+
         // !rec Start logic
         if (service.getSession(client, message.guild.id)) return;
         
@@ -70,6 +100,11 @@ module.exports = {
     sessionKey: service.sessionKey,
     getSession: service.getSession,
     loadMeta: service.loadMeta,
+    getRecorderFilter: service.getRecorderFilter,
+    setRecorderFilter: service.setRecorderFilter,
+    getVoiceChannelMembers: service.getVoiceChannelMembers,
+    isUserBot: service.isUserBot,
+    shouldIgnoreUser: service.shouldIgnoreUser,
     joinTargetVC: service.joinTargetVC,
     startRecordingDirect: service.startRecordingDirect,
     stopRecordingDirect: service.stopRecordingDirect,

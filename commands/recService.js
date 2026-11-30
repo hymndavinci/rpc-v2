@@ -40,11 +40,199 @@ try { ffmpegPath = require('ffmpeg-static'); } catch (e) {}
 
 const RECORDINGS_DIR = path.join(__dirname, '..', 'dashboard', 'public', 'recordings');
 const RECORDINGS_META = path.join(RECORDINGS_DIR, 'recordings.json');
+const RECORDER_CONFIG_PATH = path.join(__dirname, '..', 'data', 'recorder_config.json');
 
 const SILENCE_FRAME = Buffer.alloc(3840, 0);
 
 function ensureDir() {
     if (!fs.existsSync(RECORDINGS_DIR)) fs.mkdirSync(RECORDINGS_DIR, { recursive: true });
+}
+
+function loadAllFilterConfigs() {
+    if (!fs.existsSync(RECORDER_CONFIG_PATH)) return {};
+    try {
+        const parsed = JSON.parse(fs.readFileSync(RECORDER_CONFIG_PATH, 'utf8'));
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveAllFilterConfigs(all) {
+    const dir = path.dirname(RECORDER_CONFIG_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    atomicWriteJson(RECORDER_CONFIG_PATH, all, 2);
+}
+
+function normalizeUserIdList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+        const id = String(item || '').trim();
+        if (!/^\d{5,32}$/.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        out.push(id);
+    }
+    return out;
+}
+
+function filterAccountKey(client) {
+    return String(client?.user?.id || 'default');
+}
+
+function getRecorderFilter(client) {
+    const all = loadAllFilterConfigs();
+    const entry = all[filterAccountKey(client)];
+    return {
+        ignoreBots: entry && typeof entry.ignoreBots === 'boolean' ? entry.ignoreBots : true,
+        mutedUserIds: normalizeUserIdList(entry?.mutedUserIds),
+    };
+}
+
+function isUserBot(client, guild, userId) {
+    const uid = String(userId || '');
+    if (!uid) return false;
+    const member = guild?.members?.cache?.get(uid);
+    if (member?.user && typeof member.user.bot === 'boolean') return member.user.bot;
+    const user = client?.users?.cache?.get(uid);
+    if (user && typeof user.bot === 'boolean') return user.bot;
+    return false;
+}
+
+function shouldIgnoreUser(client, guild, userId, filter = null) {
+    const uid = String(userId || '');
+    if (!uid) return true;
+    if (client?.user?.id && uid === String(client.user.id)) return true;
+    const cfg = filter || getRecorderFilter(client);
+    if (cfg.mutedUserIds.includes(uid)) return true;
+    if (cfg.ignoreBots && isUserBot(client, guild, uid)) return true;
+    return false;
+}
+
+function applyFilterToActiveSessions(client, filter) {
+    const accountId = String(client?.user?.id || '');
+    for (const session of activeSessions.values()) {
+        if (!session?.active) continue;
+        if (accountId && session.accountId && String(session.accountId) !== accountId) continue;
+        session.filter = {
+            ignoreBots: Boolean(filter.ignoreBots),
+            mutedUserIds: [...filter.mutedUserIds],
+        };
+        const guild = client?.guilds?.cache?.get(session.guildId) || null;
+        if (session.activeStreamsByUser) {
+            for (const [uid, opusStream] of session.activeStreamsByUser.entries()) {
+                if (shouldIgnoreUser(client, guild, uid, session.filter)) {
+                    try { opusStream.destroy(); } catch (_) {}
+                    session.activeStreamsByUser.delete(uid);
+                    if (session.activeSubscriptions) session.activeSubscriptions.delete(uid);
+                }
+            }
+        }
+    }
+}
+
+function setRecorderFilter(client, patch = {}) {
+    const all = loadAllFilterConfigs();
+    const key = filterAccountKey(client);
+    const current = getRecorderFilter(client);
+
+    let ignoreBots = current.ignoreBots;
+    if (typeof patch.ignoreBots === 'boolean') {
+        ignoreBots = patch.ignoreBots;
+    }
+
+    let mutedSet = new Set(current.mutedUserIds);
+    if (Array.isArray(patch.mutedUserIds)) {
+        mutedSet = new Set(normalizeUserIdList(patch.mutedUserIds));
+    }
+
+    if (patch.toggleMuteUserId != null) {
+        const uid = String(patch.toggleMuteUserId).trim();
+        if (/^\d{5,32}$/.test(uid)) {
+            if (typeof patch.muted === 'boolean') {
+                if (patch.muted) mutedSet.add(uid);
+                else mutedSet.delete(uid);
+            } else if (mutedSet.has(uid)) {
+                mutedSet.delete(uid);
+            } else {
+                mutedSet.add(uid);
+            }
+        }
+    }
+
+    const next = {
+        ignoreBots,
+        mutedUserIds: Array.from(mutedSet),
+    };
+    all[key] = next;
+    saveAllFilterConfigs(all);
+    applyFilterToActiveSessions(client, next);
+    return next;
+}
+
+function getVoiceChannelMembers(client, guildId, channelId) {
+    if (!client || !guildId || !channelId) return [];
+    const guild = client.guilds?.cache?.get(guildId);
+    if (!guild) return [];
+
+    const selfId = String(client.user?.id || '');
+    const filter = getRecorderFilter(client);
+    const session = getSession(client, guildId);
+    const memberMap = new Map();
+
+    const channel = guild.channels?.cache?.get(channelId);
+    if (channel?.members && typeof channel.members.forEach === 'function') {
+        channel.members.forEach((member, id) => {
+            const uid = String(id || member?.id || '');
+            if (uid && uid !== selfId) memberMap.set(uid, member);
+        });
+    }
+
+    if (guild.voiceStates?.cache && typeof guild.voiceStates.cache.forEach === 'function') {
+        guild.voiceStates.cache.forEach((vs) => {
+            if (String(vs?.channelId || '') !== String(channelId)) return;
+            const uid = String(vs?.id || vs?.member?.id || '');
+            if (!uid || uid === selfId || memberMap.has(uid)) return;
+            const member = vs.member || guild.members?.cache?.get(uid) || null;
+            memberMap.set(uid, member);
+        });
+    }
+
+    const list = [];
+    for (const [uid, member] of memberMap.entries()) {
+        const user = member?.user || client.users?.cache?.get(uid) || null;
+        const isBot = Boolean(user?.bot);
+        const isManuallyMuted = filter.mutedUserIds.includes(uid);
+        const isMutedByBotFilter = Boolean(filter.ignoreBots && isBot);
+        const displayName = member?.displayName || user?.globalName || user?.username || uid;
+        const username = user?.username || displayName;
+        let avatarUrl = '';
+        try {
+            if (user && typeof user.displayAvatarURL === 'function') {
+                avatarUrl = user.displayAvatarURL({ size: 64 }) || '';
+            }
+        } catch (_) {}
+
+        list.push({
+            id: uid,
+            username,
+            displayName,
+            avatarUrl,
+            isBot,
+            isManuallyMuted,
+            isMutedByBotFilter,
+            isMuted: isManuallyMuted || isMutedByBotFilter,
+            isSpeaking: Boolean(session?.activeSubscriptions?.has(uid)),
+        });
+    }
+
+    list.sort((a, b) => {
+        if (a.isBot !== b.isBot) return a.isBot ? 1 : -1;
+        return a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base' });
+    });
+
+    return list;
 }
 
 // Sanitasi filename recorder (H1): hanya basename polos .mp3 yang diizinkan —
@@ -185,6 +373,8 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         const userStreams = new Map();
         const activeOpusStreams = new Set();
         const activeSubscriptions = new Set();
+        const activeStreamsByUser = new Map();
+        const initialFilter = getRecorderFilter(client);
 
         const session = {
             accountId: client.user.id,
@@ -196,6 +386,8 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             recordingStartTime,
             startedBy: authorStr || 'System',
             connection, userStreams, activeOpusStreams,
+            activeSubscriptions, activeStreamsByUser,
+            filter: initialFilter,
             active: true,
             onSpeakingStart: null,
             onConnectionDestroyed: null,
@@ -239,24 +431,32 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
 
         const onSpeakingStart = (userId) => {
             if (!session.active) return;
-            if (activeSubscriptions.has(userId)) return;
-            const userData = getOrCreateUser(userId);
-            endSilence(userId);
+            const uid = String(userId || '');
+            const guildObj = g || client.guilds.cache.get(guildId) || null;
+            if (shouldIgnoreUser(client, guildObj, uid, session.filter)) return;
+            if (activeSubscriptions.has(uid)) return;
+            const userData = getOrCreateUser(uid);
+            endSilence(uid);
 
-            activeSubscriptions.add(userId);
-            const opusStream = receiver.subscribe(userId, {
+            activeSubscriptions.add(uid);
+            const opusStream = receiver.subscribe(uid, {
                 end: { behavior: EndBehaviorType.AfterSilence, duration: 200 }
             });
             activeOpusStreams.add(opusStream);
+            activeStreamsByUser.set(uid, opusStream);
 
             const cleanupSubscription = (startSilence) => {
                 activeOpusStreams.delete(opusStream);
-                activeSubscriptions.delete(userId);
-                if (startSilence && session.active) beginSilence(userId);
+                if (activeStreamsByUser.get(uid) === opusStream) {
+                    activeStreamsByUser.delete(uid);
+                }
+                activeSubscriptions.delete(uid);
+                if (startSilence && session.active) beginSilence(uid);
             };
 
             opusStream.on('data', (chunk) => {
                 if (!session.active) return;
+                if (shouldIgnoreUser(client, guildObj, uid, session.filter)) return;
                 try {
                     const pcm = userData.encoder.decode(chunk);
                     if (userData.writeStream.writable) userData.writeStream.write(pcm);
@@ -264,7 +464,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
             });
 
             opusStream.on('end', () => cleanupSubscription(true));
-            opusStream.on('close', () => cleanupSubscription(false));
+            opusStream.on('close', () => cleanupSubscription(true));
             opusStream.on('error', () => cleanupSubscription(false));
         };
 
@@ -281,6 +481,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                 try { stream.destroy(); } catch (e) {}
             }
             session.activeOpusStreams.clear();
+            activeStreamsByUser.clear();
             activeSubscriptions.clear();
             for (const [, userData] of session.userStreams) {
                 if (userData.silenceInterval) {
@@ -326,6 +527,8 @@ async function stopRecordingDirect(client, guildId) {
         }
         session.activeOpusStreams.clear();
     }
+    if (session.activeStreamsByUser) session.activeStreamsByUser.clear();
+    if (session.activeSubscriptions) session.activeSubscriptions.clear();
 
     const durationMs = Date.now() - session.recordingStartTime;
     for (const [, userData] of session.userStreams) {
@@ -473,6 +676,11 @@ module.exports = {
     sessionKey,
     getSession,
     loadMeta,
+    getRecorderFilter,
+    setRecorderFilter,
+    getVoiceChannelMembers,
+    isUserBot,
+    shouldIgnoreUser,
     joinTargetVC,
     startRecordingDirect,
     stopRecordingDirect,

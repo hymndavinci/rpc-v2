@@ -59,6 +59,13 @@ module.exports = (app, ctx = {}) => {
             }
         }
     
+        const filter = typeof recManager.getRecorderFilter === 'function'
+            ? recManager.getRecorderFilter(req.client)
+            : { ignoreBots: true, mutedUserIds: [] };
+        const voiceMembers = activeGuildId && channelId && typeof recManager.getVoiceChannelMembers === 'function'
+            ? recManager.getVoiceChannelMembers(req.client, activeGuildId, channelId)
+            : [];
+
         res.json({
             isConnectedToVoice: !!activeGuildId,
             isPlayingRecording: Boolean(
@@ -74,8 +81,30 @@ module.exports = (app, ctx = {}) => {
             channelName,
             guildIcon,
             recordingTime,
+            ignoreBots: filter.ignoreBots,
+            mutedUserIds: filter.mutedUserIds,
+            voiceMembers,
             recordings: recManager.loadMeta()
         });
+    });
+
+    app.post('/api/recorder/filter', (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            if (typeof recManager.setRecorderFilter !== 'function') {
+                return res.status(501).json({ success: false, error: 'Recorder filter unavailable' });
+            }
+            const body = req.body && typeof req.body === 'object' ? req.body : {};
+            const filter = recManager.setRecorderFilter(req.client, {
+                ignoreBots: typeof body.ignoreBots === 'boolean' ? body.ignoreBots : undefined,
+                mutedUserIds: Array.isArray(body.mutedUserIds) ? body.mutedUserIds : undefined,
+                toggleMuteUserId: body.toggleMuteUserId != null ? String(body.toggleMuteUserId) : undefined,
+                muted: typeof body.muted === 'boolean' ? body.muted : undefined,
+            });
+            res.json({ success: true, filter });
+        } catch (e) {
+            res.status(500).json({ success: false, error: e.message });
+        }
     });
     
     app.post('/api/recorder/join', async (req, res) => {

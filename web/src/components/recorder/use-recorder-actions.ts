@@ -120,5 +120,21 @@ export function useRecorderActions(accountIndex: number | null) {
     onError: (error) => toast.danger(errorMessage(error, 'Could not delete the recording.')),
   })
 
-  return { join, leave, start, stop, play, stopPlay, remove }
+  const updateFilter = useMutation({
+    mutationFn: (patch: {
+      ignoreBots?: boolean
+      mutedUserIds?: string[]
+      toggleMuteUserId?: string
+      muted?: boolean
+    }) => recorderAction('filter', patch),
+    onMutate: () => ({ targetAccount: accountIndex }),
+    onSuccess: (_data, _vars, context) => {
+      const targetAccount = context?.targetAccount ?? accountIndex
+      refresh(targetAccount)
+    },
+    onError: (error) =>
+      toast.danger(errorMessage(error, 'Could not update recorder audio filter.')),
+  })
+
+  return { join, leave, start, stop, play, stopPlay, remove, updateFilter }
 }
