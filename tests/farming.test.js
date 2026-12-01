@@ -29,13 +29,14 @@ const {
 const {
     OCR_ENGINES,
     normalizeCaptchaCode,
+    extractCaptchaCodeFromText,
     voteCaptchaCodes,
     parseOcrPayload,
 } = require('../farming/captchaSolver');
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -471,6 +472,33 @@ describe('captchaSolver', () => {
         assert.equal(codes.length, 2);
     });
 
+    it('extracts the case-sensitive captcha code from Virtual Fisher text captcha', () => {
+        const real = [
+            '### Anti-bot',
+            '/verify <result>',
+            'Code: **sQ6L**',
+            'Please use **/verify ``sQ6L``** to continue playing.',
+            '-# Note: This captcha gets sent to all users periodically, regardless of level.',
+        ].join('\n');
+        assert.equal(extractCaptchaCodeFromText(real), 'sQ6L');
+
+        assert.equal(
+            extractCaptchaCodeFromText('Please use `/verify `f9cW`` to continue playing.'),
+            'f9cW',
+        );
+        assert.equal(extractCaptchaCodeFromText('Code: Xy12'), 'Xy12');
+        // Bukan kode captcha
+        assert.equal(
+            extractCaptchaCodeFromText('If the code is unreadable, you can use the /verify regen command.'),
+            null,
+        );
+        assert.equal(extractCaptchaCodeFromText('/verify <result>'), null);
+        assert.equal(extractCaptchaCodeFromText('Please verify that you are human using /verify.'), null);
+        assert.equal(extractCaptchaCodeFromText('Code: abc'), null);
+        assert.equal(extractCaptchaCodeFromText(''), null);
+        assert.equal(extractCaptchaCodeFromText(null), null);
+    });
+
     it('parses API payloads without throwing on errors or empty results', () => {
         assert.deepEqual(parseOcrPayload({ error: 'E204: Invalid OCREngine value: 5.' }), {
             ok: false,
@@ -774,6 +802,325 @@ describe('FisherManager', () => {
             assert.equal(state.captcha.phase, 'idle');
         } finally {
             globalThis.fetch = origFetch;
+            console.error = origErr;
+            mgr.stop(acc);
+        }
+    });
+
+    it('auto-solves text-only CAPTCHA (Components V2) without OCR by submitting the embedded code', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9113;
+        const client = makeMockClient();
+
+        // Tanpa OCR key: captcha versi teks tetap bisa dijawab langsung.
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: '',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'text-cap-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                interaction: { user: { id: client.user.id } },
+                content: '',
+                embeds: [],
+                components: [
+                    {
+                        type: 17,
+                        components: [
+                            { type: 10, content: '### Anti-bot\n/verify <result>' },
+                            {
+                                type: 10,
+                                content: 'Code: **sQ6L**\nPlease use **/verify ``sQ6L``** to continue playing.',
+                            },
+                            { type: 10, content: '-# All captchas are case sensitive.' },
+                        ],
+                    },
+                ],
+            });
+
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'sQ6L'),
+                4000,
+                'text captcha /verify submission',
+            );
+
+            // Captcha benar -> notifikasi verifikasi -> auto resume
+            mgr.handleMessage(client, acc, {
+                id: 'text-cap-done',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'You may now continue fishing!',
+                embeds: [],
+                components: [],
+            });
+
+            const st = mgr.getStatus(acc, client);
+            assert.equal(st.runtime.status, 'RUNNING');
+            assert.equal(st.runtime.captchaSolving, false);
+            assert.equal(state.captcha.phase, 'idle');
+        } finally {
+            console.error = origErr;
+            mgr.stop(acc);
+        }
+    });
+
+    it('recovers the code from channel history when Virtual Fisher only sends a reminder message', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9114;
+        const client = makeMockClient();
+
+        // Simulasi LOW_MEMORY_MODE: tanpa channel.messages, pakai REST client.api.
+        client.api = {
+            channels: {
+                '111111111111111111': {
+                    messages: {
+                        async get() {
+                            return [
+                                {
+                                    id: '1577326237259399168',
+                                    author: { id: VIRTUAL_FISHER_ID },
+                                    content: '',
+                                    embeds: [],
+                                    components: [
+                                        {
+                                            type: 17,
+                                            components: [{ type: 10, content: '### You caught:\n3 Fish' }],
+                                        },
+                                    ],
+                                },
+                                {
+                                    id: '1577326261519253635',
+                                    author: { id: VIRTUAL_FISHER_ID },
+                                    content: '',
+                                    embeds: [],
+                                    components: [
+                                        {
+                                            type: 17,
+                                            components: [
+                                                { type: 10, content: '### Anti-bot\n/verify <result>' },
+                                                { type: 10, content: 'Code: **Tq7W**' },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ];
+                        },
+                    },
+                },
+            },
+        };
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: '',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'reminder-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'ℹ️ To continue, solve the captcha posted above with the **/verify** command.',
+                embeds: [],
+                components: [],
+            });
+
+            // Pause terjadi langsung, walau pencarian kode masih async.
+            assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'Tq7W'),
+                4000,
+                'history code /verify submission',
+            );
+        } finally {
+            console.error = origErr;
+            mgr.stop(acc);
+        }
+    });
+
+    it('requests /verify regen when the text CAPTCHA code is rejected, then solves the new one', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9115;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: '',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'regen-cap-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '',
+                embeds: [],
+                components: [
+                    {
+                        type: 17,
+                        components: [
+                            { type: 10, content: '### Anti-bot\n/verify <result>' },
+                            { type: 10, content: 'Code: **Ab12**' },
+                        ],
+                    },
+                ],
+            });
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'Ab12'),
+                4000,
+                'first text code submission',
+            );
+
+            // Kode ditolak -> tidak ada kandidat lain -> minta captcha baru.
+            mgr.handleMessage(client, acc, {
+                id: 'regen-cap-bad',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'Incorrect code.',
+                embeds: [],
+                components: [],
+            });
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'regen'),
+                4000,
+                'regen request',
+            );
+            assert.equal(state.captcha.phase, 'awaiting-image');
+            assert.equal(state.captcha.regens, 1);
+
+            // Captcha baru dari regen (masih versi teks) -> langsung dijawab.
+            mgr.handleMessage(client, acc, {
+                id: 'regen-cap-2',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '',
+                embeds: [],
+                components: [
+                    {
+                        type: 17,
+                        components: [
+                            { type: 10, content: '### Anti-bot\n/verify <result>' },
+                            { type: 10, content: 'Code: **Zx34**' },
+                        ],
+                    },
+                ],
+            });
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'Zx34'),
+                4000,
+                'regenerated code submission',
+            );
+
+            mgr.handleMessage(client, acc, {
+                id: 'regen-cap-done',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'You may now continue fishing!',
+                embeds: [],
+                components: [],
+            });
+
+            const st = mgr.getStatus(acc, client);
+            assert.equal(st.runtime.status, 'RUNNING');
+            assert.equal(st.runtime.captchaRegens, 0);
+        } finally {
+            console.error = origErr;
+            mgr.stop(acc);
+        }
+    });
+
+    it('stops after MAX_CAPTCHA_REGENS and pauses for manual verification', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9116;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            captchaAutoSolve: true,
+            ocrApiKey: '',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        const origErr = console.error;
+        console.error = () => {};
+        try {
+            mgr.handleMessage(client, acc, {
+                id: 'maxregen-cap-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: '',
+                embeds: [],
+                components: [
+                    {
+                        type: 17,
+                        components: [
+                            { type: 10, content: '### Anti-bot\n/verify <result>' },
+                            { type: 10, content: 'Code: **Qw98**' },
+                        ],
+                    },
+                ],
+            });
+            await waitFor(
+                () => client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'Qw98'),
+                4000,
+                'code submission before regen cap',
+            );
+
+            // Regens sudah mentok -> kode ditolak tidak boleh memicu regen lagi.
+            state.captcha.regens = 5;
+            mgr.handleMessage(client, acc, {
+                id: 'maxregen-cap-bad',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                content: 'Incorrect code.',
+                embeds: [],
+                components: [],
+            });
+
+            await waitFor(() => state.captcha.autoSolve === false, 4000, 'manual fallback');
+            assert.equal(state.captcha.phase, 'failed');
+            assert.equal(state.captcha.regens, 5);
+            assert.equal(
+                client._slashCalls.some((call) => call.cmd === 'verify' && call.args[0] === 'regen'),
+                false,
+            );
+        } finally {
             console.error = origErr;
             mgr.stop(acc);
         }

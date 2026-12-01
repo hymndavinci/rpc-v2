@@ -25,7 +25,7 @@ const {
     formatDuration,
     BreakScheduler,
 } = require('./breakScheduler');
-const { solveCaptchaImage } = require('./captchaSolver');
+const { solveCaptchaImage, extractCaptchaCodeFromText } = require('./captchaSolver');
 
 const VIRTUAL_FISHER_ID = '574652751745777665';
 
@@ -582,9 +582,11 @@ function createCaptchaState() {
         phase: 'idle', // idle | ocr | awaiting-code | awaiting-image | failed
         messageId: null,
         imageUrl: null,
+        dedupeKey: null,
         codes: [],
         submitted: 0,
         regens: 0,
+        tried: [],
         lastCode: '',
         lastError: null,
         startedAt: 0,
@@ -870,6 +872,10 @@ class FisherManager {
     }
 
     _captchaAutoSolveEnabled(cfg) {
+        return Boolean(cfg && cfg.captchaAutoSolve);
+    }
+
+    _captchaHasOcrKey(cfg) {
         return Boolean(cfg && cfg.captchaAutoSolve && this._captchaApiKey(cfg));
     }
 
@@ -938,44 +944,89 @@ class FisherManager {
     }
 
     /**
-     * CAPTCHA dengan gambar: coba auto-solve bila diaktifkan, kalau tidak pause manual.
+     * CAPTCHA terdeteksi. Urutan prioritas:
+     *   1. Kode tertulis di teks pesan (format Virtual Fisher terbaru) -> langsung /verify.
+     *   2. Gambar captcha -> OCR.
+     *   3. Tidak ada keduanya -> pause manual.
      */
-    _handleCaptchaDetected(accNum, state, cfg, message, imageUrl) {
+    async _handleCaptchaDetected(accNum, state, cfg, message, imageUrl, textCode = null) {
         const captcha = state.captcha;
+        const dedupeKey = textCode ? `code:${textCode.toLowerCase()}` : (imageUrl ? `img:${imageUrl}` : null);
 
-        // Gambar yang sama sudah sedang/akan diproses -> abaikan duplikat
-        // (MESSAGE_CREATE + MESSAGE_UPDATE untuk pesan yang sama).
+        // Pesan sama (MESSAGE_CREATE + MESSAGE_UPDATE / edit) tidak boleh memulai ulang.
         if (
             captcha.autoSolve &&
-            imageUrl &&
-            captcha.imageUrl === imageUrl &&
+            dedupeKey &&
+            captcha.dedupeKey === dedupeKey &&
             (captcha.phase === 'ocr' || captcha.phase === 'awaiting-code')
         ) {
             return;
         }
 
         if (!this._captchaAutoSolveEnabled(cfg)) {
-            if (cfg && cfg.captchaAutoSolve && !this._captchaApiKey(cfg)) {
-                this._log(state, '[!] Auto-solve CAPTCHA aktif tapi OCR API key kosong (isi di Settings atau OCR_SPACE_API_KEY).');
-            }
             this._triggerCaptchaPause(state, accNum, 'CAPTCHA terdeteksi!', message.id || null);
             return;
         }
 
-        if (!imageUrl) {
-            this._triggerCaptchaPause(
-                state,
-                accNum,
-                'CAPTCHA terdeteksi tapi gambar tidak ditemukan (tidak bisa OCR)!',
-                message.id || null
-            );
+        // Tantangan baru (bukan lanjutan regen) -> reset hitungan regen & kode yang sudah dicoba.
+        if (!captcha.autoSolve || captcha.phase === 'idle' || captcha.phase === 'failed') {
+            captcha.regens = 0;
+            captcha.tried = [];
+        }
+
+        // Pesan tanpa kode/gambar (mis. "solve the captcha posted above").
+        if (!textCode && !imageUrl) {
+            const inProgress =
+                captcha.autoSolve &&
+                (captcha.phase === 'ocr' ||
+                    captcha.phase === 'awaiting-code' ||
+                    captcha.phase === 'awaiting-image');
+
+            if (inProgress) {
+                // Sedang OCR / menunggu balasan / menunggu hasil regen: jangan restart.
+                if (captcha.phase === 'awaiting-image') {
+                    const found = await this._findRecentCaptchaCode(accNum, state, cfg);
+                    if (found) {
+                        this._log(state, `[*] Kode CAPTCHA baru ditemukan di riwayat: "${found.code}".`);
+                        textCode = found.code;
+                    }
+                }
+                if (!textCode) return;
+            } else {
+                // Captcha pertama tanpa payload: pause dulu (state aman), lalu cari di riwayat.
+                this._triggerCaptchaPause(
+                    state,
+                    accNum,
+                    'CAPTCHA terdeteksi, mencari kode di riwayat channel...',
+                    message.id || null,
+                    { manual: false }
+                );
+                const found = await this._findRecentCaptchaCode(accNum, state, cfg);
+                if (found) {
+                    this._log(state, `[*] Kode CAPTCHA ditemukan di riwayat channel: "${found.code}".`);
+                    textCode = found.code;
+                } else {
+                    this._log(
+                        state,
+                        '[!] CAPTCHA terdeteksi tapi kode/gambar tidak ditemukan — verifikasi manual di Discord lalu klik Resume.'
+                    );
+                    return;
+                }
+            }
+        }
+
+        // Kode di teks bisa dikirim tanpa OCR; gambar butuh API key.
+        if (!textCode && !this._captchaHasOcrKey(cfg)) {
+            this._log(state, '[!] Auto-solve CAPTCHA butuh OCR API key untuk captcha bergambar (isi di Settings atau OCR_API_KEY).');
+            this._triggerCaptchaPause(state, accNum, 'CAPTCHA terdeteksi!', message.id || null);
             return;
         }
 
+
         captcha.autoSolve = true;
-        captcha.imageUrl = imageUrl;
+        captcha.dedupeKey = dedupeKey || (textCode ? `code:${textCode.toLowerCase()}` : null);
         captcha.messageId = message.id || null;
-        captcha.phase = 'ocr';
+        captcha.imageUrl = imageUrl || null;
         captcha.codes = [];
         captcha.submitted = 0;
         captcha.lastError = null;
@@ -984,12 +1035,132 @@ class FisherManager {
         this._triggerCaptchaPause(
             state,
             accNum,
-            'CAPTCHA terdeteksi, mencoba auto-solve via OCR...',
+            'CAPTCHA terdeteksi, auto-solve berjalan...',
             message.id || null,
             { manual: false }
         );
+
+        if (textCode) {
+            captcha.phase = 'awaiting-code';
+            this._log(state, `[*] Kode CAPTCHA terbaca dari teks: "${textCode}".`);
+            void this._submitCaptchaCode(accNum, state, cfg, textCode);
+            return;
+        }
+
+        captcha.phase = 'ocr';
         this._log(state, '[*] OCR CAPTCHA berjalan, fishing tetap di-pause sampai verifikasi selesai.');
         void this._solveCaptchaImage(accNum, state, cfg, imageUrl);
+    }
+
+    /**
+     * Cari kode captcha terbaru di riwayat channel (untuk pesan pengingat tanpa kode,
+     * atau setelah bot restart saat captcha masih menggantung).
+     */
+    async _findRecentCaptchaCode(accNum, state, cfg) {
+        if (!state.client || !cfg.channelId) return null;
+
+        let list = [];
+        const channel = await this._resolveChannel(state.client, cfg.channelId);
+        if (channel && channel.messages && typeof channel.messages.fetch === 'function') {
+            try {
+                const collection = await channel.messages.fetch({ limit: 30 });
+                list = collection && typeof collection.values === 'function'
+                    ? Array.from(collection.values())
+                    : (Array.isArray(collection) ? collection : []);
+            } catch {
+                list = [];
+            }
+        }
+
+        // LOW_MEMORY_MODE (MessageManager: 0) bisa menonaktifkan channel.messages.
+        if (list.length === 0 && state.client.api?.channels) {
+            try {
+                const raw = await state.client.api.channels[cfg.channelId].messages.get({ query: { limit: 30 } });
+                if (Array.isArray(raw)) list = raw;
+            } catch {
+                list = [];
+            }
+        }
+
+        list.sort((a, b) => String(b.id).localeCompare(String(a.id)));
+
+        const tried = new Set(
+            state.captcha && Array.isArray(state.captcha.tried) ? state.captcha.tried : []
+        );
+
+        for (const msg of list) {
+            if (!msg || msg.author?.id !== VIRTUAL_FISHER_ID) continue;
+            const info = extractMessageInfo(msg);
+            if (!isCaptchaMessage(info)) continue;
+            const code = extractCaptchaCodeFromText(info.fullText);
+            // Jangan ulangi kode yang sudah pernah dikirim (mis. captcha lama sebelum regen).
+            if (code && !tried.has(code.toLowerCase())) return { code, messageId: msg.id };
+        }
+        return null;
+    }
+
+    async _submitCaptchaCode(accNum, state, cfg, code) {
+        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+
+        const captcha = state.captcha;
+        const latestCfg = cfg || this.loadConfig(accNum);
+        const channel = state.client
+            ? await this._resolveChannel(state.client, latestCfg.channelId)
+            : null;
+        if (!channel || typeof channel.sendSlash !== 'function') {
+            this._failCaptchaAutoSolve(accNum, state, 'channel tidak tersedia untuk /verify');
+            return;
+        }
+        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+
+        captcha.lastCode = code;
+        captcha.submitted += 1;
+        const triedKey = code.toLowerCase();
+        if (!captcha.tried.includes(triedKey)) captcha.tried.push(triedKey);
+        captcha.phase = 'awaiting-code';
+        this._log(state, `[*] Mengirim /verify ${code} (percobaan ${captcha.submitted}).`);
+
+        try {
+            const res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'verify', code);
+            this._inspectInteractionResponse(accNum, state, res);
+        } catch (err) {
+            captcha.lastError = err?.message || String(err);
+            this._log(state, `[!] Gagal mengirim /verify ${code}: ${captcha.lastError}`);
+            this._clearCaptchaWatchdog(state);
+
+            // discord.js-selfbot-v13 menolak promise sendSlash setelah ~5 dtk walau
+            // balasan bot bisa datang belakangan. Jangan langsung regen; tunggu dulu.
+            if (/INTERACTION_FAILED|timed?\s*out/i.test(captcha.lastError)) {
+                this._armCaptchaWatchdog(state, CAPTCHA_REPLY_TIMEOUT_MS, () => {
+                    if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+                    if (state.captcha.phase !== 'awaiting-code' || state.captcha.lastCode !== code) return;
+                    this._log(state, '[!] Balasan /verify tidak diterima, lanjut ke kandidat berikutnya.');
+                    void this._afterCaptchaAttemptFails(accNum, state);
+                });
+                return;
+            }
+
+            await this._afterCaptchaAttemptFails(accNum, state, latestCfg);
+            return;
+        }
+
+        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+        if (state.captcha.phase !== 'awaiting-code' || state.captcha.lastCode !== code) return;
+        this._armCaptchaWatchdog(state, CAPTCHA_REPLY_TIMEOUT_MS, () => {
+            if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+            if (state.captcha.phase !== 'awaiting-code' || state.captcha.lastCode !== code) return;
+            this._log(state, '[!] Tidak ada balasan /verify, lanjut ke kandidat berikutnya.');
+            void this._afterCaptchaAttemptFails(accNum, state);
+        });
+    }
+
+    async _afterCaptchaAttemptFails(accNum, state, cfg) {
+        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
+        if (state.captcha.codes.length > 0) {
+            await this._submitNextCaptchaCode(accNum, state, cfg);
+            return;
+        }
+        await this._requestCaptchaRegen(accNum, state, cfg);
     }
 
     async _solveCaptchaImage(accNum, state, cfg, imageUrl) {
@@ -1032,40 +1203,7 @@ class FisherManager {
             await this._requestCaptchaRegen(accNum, state, cfg);
             return;
         }
-
-        const latestCfg = cfg || this.loadConfig(accNum);
-        const channel = state.client
-            ? await this._resolveChannel(state.client, latestCfg.channelId)
-            : null;
-        if (!channel || typeof channel.sendSlash !== 'function') {
-            this._failCaptchaAutoSolve(accNum, state, 'channel tidak tersedia untuk /verify');
-            return;
-        }
-        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
-
-        captcha.lastCode = code;
-        captcha.submitted += 1;
-        captcha.phase = 'awaiting-code';
-        this._log(state, `[*] Mengirim /verify ${code} (percobaan ${captcha.submitted}).`);
-
-        try {
-            const res = await channel.sendSlash(VIRTUAL_FISHER_ID, 'verify', code);
-            this._inspectInteractionResponse(accNum, state, res);
-        } catch (err) {
-            captcha.lastError = err?.message || String(err);
-            this._log(state, `[!] Gagal mengirim /verify ${code}: ${captcha.lastError}`);
-            this._clearCaptchaWatchdog(state);
-            await this._submitNextCaptchaCode(accNum, state, latestCfg);
-            return;
-        }
-
-        if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
-        this._armCaptchaWatchdog(state, CAPTCHA_REPLY_TIMEOUT_MS, () => {
-            if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
-            if (state.captcha.phase !== 'awaiting-code' || state.captcha.lastCode !== code) return;
-            this._log(state, '[!] Tidak ada balasan /verify, lanjut ke kandidat berikutnya.');
-            void this._submitNextCaptchaCode(accNum, state);
-        });
+        await this._submitCaptchaCode(accNum, state, cfg, code);
     }
 
     async _requestCaptchaRegen(accNum, state, cfg) {
@@ -1111,7 +1249,7 @@ class FisherManager {
         this._armCaptchaWatchdog(state, CAPTCHA_REPLY_TIMEOUT_MS, () => {
             if (state.status !== 'CAPTCHA_PAUSED' || !state.captcha.autoSolve) return;
             if (state.captcha.phase !== 'awaiting-image') return;
-            this._failCaptchaAutoSolve(accNum, state, 'tidak ada gambar CAPTCHA baru setelah regen');
+            this._failCaptchaAutoSolve(accNum, state, 'tidak ada CAPTCHA baru setelah regen');
         });
     }
 
@@ -1617,14 +1755,23 @@ class FisherManager {
         const titleLower = stripMarkdown(info.title).toLowerCase();
 
         // 1. Verification completed notice
-        if (plainLower.includes('you may now continue') && !isCaptchaMessage(info)) {
+        const verificationDone =
+            plainLower.includes('you may now continue') ||
+            plainLower.includes('verification complete') ||
+            plainLower.includes('verification successful') ||
+            plainLower.includes('verified successfully') ||
+            plainLower.includes('captcha passed') ||
+            plainLower.includes('passed the captcha');
+        if (verificationDone) {
             if (state.captcha && state.captcha.autoSolve) {
                 this._finishCaptchaSolved(accNum, state);
                 return;
             }
-            this._resetCaptchaState(state);
-            this._log(state, '[*] Verifikasi selesai terdeteksi — klik Resume untuk melanjutkan.');
-            return;
+            if (!isCaptchaMessage(info)) {
+                this._resetCaptchaState(state);
+                this._log(state, '[*] Verifikasi selesai terdeteksi — klik Resume untuk melanjutkan.');
+                return;
+            }
         }
 
         // 1b. Incorrect code while auto-solving -> coba kandidat berikutnya
@@ -1643,7 +1790,14 @@ class FisherManager {
 
         // 2. CAPTCHA detection — pause immediately, auto-solve only if enabled
         if (isCaptchaMessage(info)) {
-            this._handleCaptchaDetected(accNum, state, cfg, message, info.imageUrls[0] || null);
+            this._handleCaptchaDetected(
+                accNum,
+                state,
+                cfg,
+                message,
+                info.imageUrls[0] || null,
+                extractCaptchaCodeFromText(info.fullText)
+            );
             return;
         }
 
@@ -1656,7 +1810,7 @@ class FisherManager {
             state.captcha.phase === 'awaiting-image' &&
             info.hasImage
         ) {
-            this._handleCaptchaDetected(accNum, state, cfg, message, info.imageUrls[0] || null);
+            this._handleCaptchaDetected(accNum, state, cfg, message, info.imageUrls[0] || null, extractCaptchaCodeFromText(info.fullText));
             return;
         }
 
@@ -1852,7 +2006,7 @@ class FisherManager {
                 paused: state.status === 'PAUSED',
                 onBreak: state.status === 'BREAK',
                 captchaPaused: state.status === 'CAPTCHA_PAUSED',
-                captchaAutoSolve: Boolean(config.captchaAutoSolve && this._captchaApiKey(config)),
+                captchaAutoSolve: Boolean(config.captchaAutoSolve),
                 captchaSolving: Boolean(
                     state.status === 'CAPTCHA_PAUSED' &&
                     state.captcha.autoSolve &&

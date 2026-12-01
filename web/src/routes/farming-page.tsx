@@ -358,12 +358,14 @@ function CaptchaWarningBanner({
   resuming,
   onResume,
   solving = false,
+  regens = 0,
   lastError = null,
 }: {
   botName: string
   resuming: boolean
   onResume: () => void
   solving?: boolean
+  regens?: number
   lastError?: string | null
 }) {
   return (
@@ -375,9 +377,10 @@ function CaptchaWarningBanner({
       <AlertDescription>
         {solving ? (
           <>
-            The CAPTCHA image is being read with OCR and submitted automatically. Fishing stays
-            paused until verification succeeds. If auto-solve fails, solve it manually in Discord
-            and click <strong>Resume</strong>.
+            The CAPTCHA is being solved automatically — the code is read from the message text, or
+            from the image with OCR, then submitted with <code>/verify</code>. Fishing stays paused
+            until verification succeeds. If auto-solve fails, solve it manually in Discord and click{' '}
+            <strong>Resume</strong>.
           </>
         ) : (
           <>
@@ -385,6 +388,11 @@ function CaptchaWarningBanner({
             verification manually in Discord, then click <strong>Resume</strong> to continue.
           </>
         )}
+        {regens > 0 ? (
+          <span className="mt-1 block text-xs opacity-80">
+            Regenerated {regens} time(s) because the code was unreadable or rejected.
+          </span>
+        ) : null}
         {lastError ? (
           <span className="mt-1 block text-xs opacity-80">Last OCR error: {lastError}</span>
         ) : null}
@@ -980,6 +988,7 @@ function FisherTabSection({
           resuming={resumeMutation.isPending}
           onResume={() => resumeMutation.mutate()}
           solving={runtime.captchaSolving}
+          regens={runtime.captchaRegens}
           lastError={runtime.captchaLastError}
         />
       ) : null}
@@ -1298,8 +1307,9 @@ function FisherTabSection({
                   onChange={(e) => updateForm((p) => ({ ...p, ocrApiKey: e.target.value }))}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Free key from ocr.space. Falls back to the <code>OCR_API_KEY</code> environment
-                  variable. If OCR fails or the key is empty, fishing stays paused for manual
+                  Text captchas with an embedded code are answered automatically, without a key. The
+                  free OCR.space key is only needed for image captchas; env fallback{' '}
+                  <code>OCR_API_KEY</code>. If OCR fails, fishing stays paused for manual
                   verification.
                 </p>
               </div>

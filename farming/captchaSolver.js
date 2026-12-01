@@ -60,6 +60,54 @@ function normalizeCaptchaCode(raw) {
     return cleaned;
 }
 
+// Kata yang muncul di sekitar /verify tapi bukan kode captcha.
+const NON_CODE_VERIFY_ARGS = new Set(['regen', 'result', 'answer', 'code', 'captcha', 'verify']);
+
+/**
+ * Ambil kode captcha langsung dari teks pesan Virtual Fisher.
+ *
+ * Sejak 2026 captcha Virtual Fisher dikirim sebagai Components V2 TEXT_DISPLAY
+ * tanpa gambar, contoh:
+ *
+ *   ### Anti-bot
+ *   /verify &lt;result&gt;
+ *   Code: **sQ6L**
+ *   Please use /verify `sQ6L` to continue playing.
+ *
+ * Kode bersifat case-sensitive, jadi nilai asli dipertahankan.
+ *
+ * @param {string} text
+ * @returns {string|null}
+ */
+function extractCaptchaCodeFromText(text) {
+    if (typeof text !== 'string' || !text) return null;
+    const source = text.replace(/[*_`~]/g, '');
+
+    const isCode = (value) => {
+        const code = normalizeCaptchaCode(value);
+        if (!code) return null;
+        if (code.length < MIN_CODE_LEN) return null;
+        if (NON_CODE_VERIFY_ARGS.has(code.toLowerCase())) return null;
+        return code;
+    };
+
+    // 1. "Code: sQ6L" (paling eksplisit, format Virtual Fisher saat ini)
+    const labeled = /(?:^|\n)\s*code\s*[:-]\s*([A-Za-z0-9]{4,8})\b/i.exec(source);
+    if (labeled) {
+        const code = isCode(labeled[1]);
+        if (code) return code;
+    }
+
+    // 2. Kode di dalam backtick setelah /verify: "/verify `sQ6L`"
+    const verifyArg = /\/verify\s+`{1,2}([A-Za-z0-9]{4,8})`{1,2}/i.exec(text);
+    if (verifyArg) {
+        const code = isCode(verifyArg[1]);
+        if (code) return code;
+    }
+
+    return null;
+}
+
 /**
  * Buang kode duplikat (case-insensitive) dan urutkan berdasarkan jumlah vote.
  * @param {{code: string, weight?: number}[]} candidates
@@ -442,6 +490,7 @@ module.exports = {
     MIN_CODE_LEN,
     MAX_CODE_LEN,
     normalizeCaptchaCode,
+    extractCaptchaCodeFromText,
     voteCaptchaCodes,
     expandAmbiguousCode,
     buildImageVariants,
