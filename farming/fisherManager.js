@@ -146,7 +146,7 @@ function pushMediaUrl(list, media) {
     return true;
 }
 
-function walkComponents(components, out = { buttons: [], texts: [], mediaUrls: [], hasMedia: false, hasThumbnail: false }) {
+function walkComponents(components, out = { buttons: [], texts: [], mediaUrls: [], hasMedia: false, hasThumbnail: false, hasSelectMenu: false }) {
     if (!Array.isArray(components)) return out;
     for (const comp of components) {
         if (!comp || typeof comp !== 'object') continue;
@@ -166,6 +166,7 @@ function walkComponents(components, out = { buttons: [], texts: [], mediaUrls: [
             type === 3 || type === 5 || type === 6 || type === 7 || type === 8 ||
             (typeof type === 'string' && type.includes('SELECT'))
         ) {
+            out.hasSelectMenu = true;
             if (typeof comp.placeholder === 'string' && comp.placeholder.trim()) {
                 out.texts.push(comp.placeholder);
             }
@@ -347,6 +348,7 @@ function extractMessageInfo(message) {
         fullText: textParts.join('\n'),
         hasImage,
         hasThumbnail,
+        hasSelectMenu: Boolean(walked.hasSelectMenu),
         imageUrls,
         buttonLabels,
         buttonCustomIds,
@@ -485,11 +487,74 @@ function isCaptchaMessage(info) {
     return false;
 }
 
+function extractInteractionContext(message) {
+    const inter = message && typeof message.interaction === 'object' ? message.interaction : null;
+    const meta =
+        (message && typeof message.interactionMetadata === 'object' && message.interactionMetadata) ||
+        (message && typeof message.interaction_metadata === 'object' && message.interaction_metadata) ||
+        null;
+    const triggering =
+        meta && typeof meta.triggering_interaction_metadata === 'object'
+            ? meta.triggering_interaction_metadata
+            : (meta && typeof meta.triggeringInteractionMetadata === 'object' ? meta.triggeringInteractionMetadata : null);
+
+    const rawName =
+        (inter && (inter.commandName || inter.name)) ||
+        (meta && (meta.commandName || meta.name)) ||
+        (triggering && (triggering.commandName || triggering.name)) ||
+        '';
+    const commandName = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+    const baseCommand = commandName ? commandName.split(/\s+/)[0] : '';
+    const type = (meta && meta.type !== undefined ? meta.type : null) ?? (inter && inter.type !== undefined ? inter.type : null);
+
+    return {
+        commandName,
+        baseCommand,
+        type,
+        isComponent: type === 3 || type === 'MESSAGE_COMPONENT',
+        isModalSubmit: type === 5 || type === 'MODAL_SUBMIT',
+    };
+}
+
+function rememberManualInteractiveMessage(state, messageId) {
+    if (!state || !messageId) return;
+    if (!state.manualInteractiveMessageIds) {
+        state.manualInteractiveMessageIds = new Set();
+    }
+    state.manualInteractiveMessageIds.add(String(messageId));
+    if (state.manualInteractiveMessageIds.size > 30) {
+        const oldest = state.manualInteractiveMessageIds.values().next().value;
+        if (oldest !== undefined) state.manualInteractiveMessageIds.delete(oldest);
+    }
+}
+
+function isUserInteractiveMessage(message, state) {
+    if (!message || !state) return false;
+    const msgId = message.id ? String(message.id) : '';
+    if (msgId && state.manualInteractiveMessageIds && state.manualInteractiveMessageIds.has(msgId)) {
+        return true;
+    }
+
+    const ctx = extractInteractionContext(message);
+    if (ctx.baseCommand && ctx.baseCommand !== 'fish') {
+        rememberManualInteractiveMessage(state, msgId);
+        return true;
+    }
+
+    if ((ctx.isComponent || ctx.isModalSubmit) && msgId && msgId !== state.lastMessageId) {
+        rememberManualInteractiveMessage(state, msgId);
+        return true;
+    }
+
+    return false;
+}
+
 function isKnownNormalFisherResponse(info) {
     const plainLower = stripMarkdown(info.fullText).toLowerCase();
     const titleLower = stripMarkdown(info.title).toLowerCase();
 
     if (info.hasFishAgainButton) return true;
+    if (info.hasSelectMenu) return true;
     if (titleLower.includes('you caught') || plainLower.includes('you caught')) return true;
     if (titleLower.includes('profile') || titleLower.includes('balance') || titleLower.includes('inventory')) return true;
     if (plainLower.includes('you must wait') || plainLower.includes('cooldown')) return true;
@@ -503,7 +568,41 @@ function isKnownNormalFisherResponse(info) {
         plainLower.includes('already claimed') ||
         plainLower.includes('next daily') ||
         plainLower.includes('not enough money') ||
-        plainLower.includes('cannot afford')
+        plainLower.includes('cannot afford') ||
+        plainLower.includes('shop categories') ||
+        plainLower.includes('bait shop') ||
+        plainLower.includes('rod shop') ||
+        plainLower.includes('biome shop') ||
+        plainLower.includes('upgrade shop') ||
+        plainLower.includes('boost shop') ||
+        plainLower.includes('worker shop') ||
+        plainLower.includes('charm shop') ||
+        plainLower.includes('pet shop') ||
+        plainLower.includes('boat shop') ||
+        plainLower.includes('chest shop') ||
+        plainLower.includes('clan shop') ||
+        plainLower.includes('prestige shop') ||
+        plainLower.includes('/shop ') ||
+        plainLower.includes('your balance:') ||
+        plainLower.includes('no bait selected') ||
+        plainLower.includes('bait is consumed') ||
+        plainLower.includes('selected bait') ||
+        plainLower.includes('fishing rod') ||
+        plainLower.includes('equipped') ||
+        plainLower.includes('leaderboard') ||
+        plainLower.includes('daily quest') ||
+        plainLower.includes('quests') ||
+        plainLower.includes('upgrades') ||
+        plainLower.includes('biomes') ||
+        plainLower.includes('charms') ||
+        plainLower.includes('workers') ||
+        plainLower.includes('clans') ||
+        plainLower.includes('prestige') ||
+        plainLower.includes('switched to') ||
+        plainLower.includes('changed biome') ||
+        plainLower.includes('biome changed') ||
+        plainLower.includes('help menu') ||
+        plainLower.includes('commands list')
     ) {
         return true;
     }
@@ -632,6 +731,8 @@ class FisherManager {
                 lastCaptchaMessageId: null,
                 captcha: createCaptchaState(),
                 nonCatchRepliesInRow: 0,
+                lastUnknownReplyKey: null,
+                manualInteractiveMessageIds: new Set(),
                 lastMessageId: null,
                 lastButtonCustomId: null,
                 lastMessageRef: null,
@@ -927,6 +1028,7 @@ class FisherManager {
         state.lastButtonCustomId = null;
         state.lastMessageId = null;
         state.nonCatchRepliesInRow = 0;
+        state.lastUnknownReplyKey = null;
 
         if (messageId) {
             state.lastCaptchaMessageId = messageId;
@@ -1332,9 +1434,10 @@ class FisherManager {
         const title = String(modal.title || '');
         const customId = String(modal.customId || modal.custom_id || '');
         const text = `${title} ${customId}`.toLowerCase();
+        const hasText = Boolean(title.trim() || customId.trim());
         const looksLikeCaptcha =
             /\b(captcha|verify|verification|anti[_-]?bot|human|code)\b/i.test(text) ||
-            appId === VIRTUAL_FISHER_ID;
+            (!hasText && appId === VIRTUAL_FISHER_ID);
 
         if (looksLikeCaptcha) {
             this._triggerCaptchaPause(
@@ -1433,6 +1536,68 @@ class FisherManager {
         return null;
     }
 
+    async _clickButtonSafe(message, customId) {
+        // discord.js-selfbot-v13's Message#clickButton fires `this.client.api.interactions.post({ data })`
+        // without awaiting or catching it, which leaks an Unhandled Promise Rejection whenever Discord
+        // rejects a stale/disabled/Components-V2 button with 400/50035 Component validation failed.
+        if (
+            message &&
+            message.client &&
+            message.client.api &&
+            message.client.api.interactions &&
+            typeof message.client.api.interactions.post === 'function'
+        ) {
+            const resolved = typeof message.resolveComponent === 'function'
+                ? message.resolveComponent(customId)
+                : null;
+            if (resolved && resolved.disabled) {
+                throw new Error('BUTTON_CANNOT_CLICK');
+            }
+
+            let nonce = String(Date.now());
+            let createPromiseInteraction = null;
+            try {
+                // eslint-disable-next-line global-require
+                const djs = require('discord.js-selfbot-v13');
+                if (djs && djs.SnowflakeUtil && typeof djs.SnowflakeUtil.generate === 'function') {
+                    nonce = djs.SnowflakeUtil.generate();
+                }
+                if (djs && djs.Util && typeof djs.Util.createPromiseInteraction === 'function') {
+                    createPromiseInteraction = djs.Util.createPromiseInteraction;
+                }
+            } catch {
+                // Unit tests without full discord.js-selfbot-v13 runtime
+            }
+
+            const data = {
+                type: 3,
+                nonce,
+                guild_id: message.guildId ?? message.guild?.id ?? null,
+                channel_id: message.channelId ?? message.channel?.id ?? null,
+                message_id: message.id,
+                application_id: message.applicationId ?? message.author?.id ?? VIRTUAL_FISHER_ID,
+                session_id: message.client.sessionId,
+                message_flags: message.flags?.bitfield ?? 0,
+                data: {
+                    component_type: 2,
+                    custom_id: (resolved && (resolved.customId ?? resolved.custom_id)) || customId,
+                },
+            };
+
+            const waitPromise = createPromiseInteraction
+                ? createPromiseInteraction(message.client, nonce, 5_000, true, message)
+                : Promise.resolve(null);
+            // Attach a secondary catch handler so if interactions.post rejects early,
+            // waitPromise's 5s timeout rejection cannot surface as an unhandled rejection.
+            waitPromise.catch(() => {});
+
+            await message.client.api.interactions.post({ data });
+            return await waitPromise;
+        }
+
+        return message.clickButton(customId);
+    }
+
     async _sendFishAction(accNum, state, channel) {
         if (state.status !== 'RUNNING') return;
 
@@ -1442,7 +1607,7 @@ class FisherManager {
             typeof state.lastMessageRef.clickButton === 'function'
         ) {
             try {
-                const res = await state.lastMessageRef.clickButton(state.lastButtonCustomId);
+                const res = await this._clickButtonSafe(state.lastMessageRef, state.lastButtonCustomId);
                 this._inspectInteractionResponse(accNum, state, res);
                 return;
             } catch {
@@ -1566,6 +1731,7 @@ class FisherManager {
         state.startedAt = nowMs;
         state.extraBackoffMs = 0;
         state.nonCatchRepliesInRow = 0;
+        state.lastUnknownReplyKey = null;
         this._resetCaptchaState(state);
         state.lastMessageRef = null;
         state.lastButtonCustomId = null;
@@ -1590,6 +1756,8 @@ class FisherManager {
         state.inFlight = false;
         state.extraBackoffMs = 0;
         state.nonCatchRepliesInRow = 0;
+        state.lastUnknownReplyKey = null;
+        if (state.manualInteractiveMessageIds) state.manualInteractiveMessageIds.clear();
         this._resetCaptchaState(state);
         state.lastMessageRef = null;
         state.lastButtonCustomId = null;
@@ -1645,6 +1813,7 @@ class FisherManager {
             state.lastButtonCustomId = null;
             state.lastMessageId = null;
             state.nonCatchRepliesInRow = 0;
+            state.lastUnknownReplyKey = null;
             this._resetCaptchaState(state);
             this._log(state, '[*] Melanjutkan Auto Fisher setelah verifikasi manual.');
         } else {
@@ -1945,8 +2114,29 @@ class FisherManager {
         if (state.status === 'RUNNING') {
             const recentlyRanAux = Date.now() - (state.taskTimestamps.lastAuxActionAt || 0) < 5000;
             const hasPayload = Boolean(plainLower || info.hasImage);
-            if (!hasPayload || isKnownNormalFisherResponse(info) || recentlyRanAux) {
+            if (!hasPayload || recentlyRanAux) {
                 return;
+            }
+
+            // Ignore manual user interactions (e.g. /shop, /quests, /rod, clicking buttons/menus on other messages)
+            if (isUserInteractiveMessage(message, state)) {
+                return;
+            }
+
+            if (isKnownNormalFisherResponse(info)) {
+                if (message.id && message.id !== state.lastMessageId) {
+                    rememberManualInteractiveMessage(state, message.id);
+                }
+                return;
+            }
+
+            const editedTs = message.editedTimestamp || (message.edited_timestamp ? Date.parse(message.edited_timestamp) : 0) || 0;
+            const unknownKey = message.id ? `${message.id}:${editedTs}:${plainLower.slice(0, 64)}` : null;
+            if (unknownKey && state.lastUnknownReplyKey === unknownKey) {
+                return;
+            }
+            if (unknownKey) {
+                state.lastUnknownReplyKey = unknownKey;
             }
 
             state.nonCatchRepliesInRow = (state.nonCatchRepliesInRow || 0) + 1;

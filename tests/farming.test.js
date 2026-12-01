@@ -36,7 +36,7 @@ const {
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117, 9118, 9119];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -1397,6 +1397,170 @@ describe('FisherManager', () => {
         }
 
         assert.equal(mgr.getStatus(acc, client).runtime.status, 'CAPTCHA_PAUSED');
+        mgr.stop(acc);
+    });
+
+    it('does not falsely trigger CAPTCHA_PAUSED on manual user interactions (/shop, bait shop edits, non-captcha modals, duplicate deliveries)', () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9118;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        // 1. User manually runs /shop (with Discord.js interaction.commandName)
+        mgr.handleMessage(client, acc, {
+            id: 'shop-msg-1',
+            author: { id: VIRTUAL_FISHER_ID },
+            channel: { id: '111111111111111111' },
+            interaction: { commandName: 'shop', type: 'APPLICATION_COMMAND', user: { id: client.user.id } },
+            content: '',
+            embeds: [
+                {
+                    title: 'Shop Categories',
+                    description: '/shop rods - Shop for different rods.\n/shop bait - Purchase bait for various buffs.',
+                },
+            ],
+            components: [],
+        });
+
+        // 2. User runs /shop bait and interacts with it multiple times (including raw MESSAGE_UPDATE edits without interaction metadata)
+        const baitShopMsg = {
+            id: 'shop-bait-1',
+            author: { id: VIRTUAL_FISHER_ID },
+            channel: { id: '111111111111111111' },
+            interaction: { commandName: 'shop bait', type: 'APPLICATION_COMMAND', user: { id: client.user.id } },
+            content: '',
+            embeds: [
+                {
+                    title: 'Bait Shop',
+                    description: 'Bait is consumed per cast so make sure to stock up.\nYour balance: $2,797\nNo bait selected',
+                },
+            ],
+            components: [
+                {
+                    type: 1,
+                    components: [
+                        { type: 3, custom_id: 'bait_select', placeholder: 'Select a bait', options: [{ label: 'Worms' }] },
+                    ],
+                },
+            ],
+        };
+        mgr.handleMessage(client, acc, baitShopMsg);
+        // Simulate repeated component edits on that same shop message without interaction field
+        for (let i = 1; i <= 5; i++) {
+            mgr.handleMessage(client, acc, {
+                id: 'shop-bait-1',
+                author: { id: VIRTUAL_FISHER_ID },
+                channel: { id: '111111111111111111' },
+                editedTimestamp: 1700000000000 + i * 1000,
+                content: '',
+                embeds: [
+                    {
+                        title: 'Custom Menu Page ' + i,
+                        description: 'Some dynamic shop item view.',
+                        image: { url: `https://cdn.example.com/item-${i}.png` },
+                    },
+                ],
+                components: [],
+            });
+        }
+
+        // 3. Non-CAPTCHA modal from manual interaction (e.g. Buy Custom Amount)
+        mgr.handleModal(client, acc, {
+            id: 'modal-shop-1',
+            applicationId: VIRTUAL_FISHER_ID,
+            title: 'Buy Custom Amount',
+            customId: 'shop_buy_qty',
+        });
+
+        assert.equal(mgr.getStatus(acc, client).runtime.status, 'RUNNING');
+        assert.equal(state.nonCatchRepliesInRow, 0);
+
+        // 4. Duplicate delivery of the exact same unrecognized message must only count once
+        const dupUnknown = {
+            id: 'unknown-dup-1',
+            author: { id: VIRTUAL_FISHER_ID },
+            channel: { id: '111111111111111111' },
+            editedTimestamp: 1700000010000,
+            content: 'Unexpected notice from bot',
+            embeds: [],
+            components: [],
+        };
+        mgr.handleMessage(client, acc, dupUnknown);
+        mgr.handleMessage(client, acc, dupUnknown);
+        assert.equal(state.nonCatchRepliesInRow, 1);
+        assert.equal(mgr.getStatus(acc, client).runtime.status, 'RUNNING');
+
+        mgr.stop(acc);
+    });
+
+    it('handles Component validation failed on Fish Again click without unhandled rejection and falls back to /fish', async () => {
+        const mgr = new FisherManager();
+        createdManagers.push(mgr);
+        const acc = 9119;
+        const client = makeMockClient();
+
+        mgr.saveConfig(acc, {
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            breakConfig: { enabled: false },
+        });
+        mgr.start(acc, client);
+        const state = mgr._getState(acc);
+        mgr._clearTimers(state);
+
+        let postCalls = 0;
+        const fakeMessage = {
+            id: 'stale-fish-msg-1',
+            guildId: '900000000000000002',
+            channelId: '111111111111111111',
+            applicationId: VIRTUAL_FISHER_ID,
+            flags: { bitfield: 32768 },
+            client: {
+                sessionId: 'sess-1',
+                api: {
+                    interactions: {
+                        async post() {
+                            postCalls += 1;
+                            const err = new Error('Invalid Form Body\ndata: Component validation failed');
+                            err.code = 50035;
+                            err.httpStatus = 400;
+                            throw err;
+                        },
+                    },
+                },
+                on() {},
+                removeListener() {},
+                incrementMaxListeners() {},
+                decrementMaxListeners() {},
+            },
+            resolveComponent(cid) {
+                return { type: 'BUTTON', customId: cid, disabled: false };
+            },
+            clickButton() {
+                throw new Error('should not call unsafe clickButton when api.interactions.post exists');
+            },
+        };
+
+        state.lastMessageRef = fakeMessage;
+        state.lastButtonCustomId = 'fish_again_stale';
+
+        await mgr._sendFishAction(acc, state, client._textChannel);
+
+        assert.equal(postCalls, 1);
+        assert.equal(state.lastMessageRef, null);
+        assert.equal(state.lastButtonCustomId, null);
+        assert.equal(client._slashCalls.length, 1);
+        assert.equal(client._slashCalls[0].cmd, 'fish');
+
         mgr.stop(acc);
     });
 });
