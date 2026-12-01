@@ -86,7 +86,6 @@ function extractCaptchaCodeFromText(text) {
     const isCode = (value) => {
         const code = normalizeCaptchaCode(value);
         if (!code) return null;
-        if (code.length < MIN_CODE_LEN) return null;
         if (NON_CODE_VERIFY_ARGS.has(code.toLowerCase())) return null;
         return code;
     };
@@ -139,9 +138,9 @@ function voteCaptchaCodes(candidates) {
 }
 
 /**
- * Tambahkan variasi kode dengan mengganti kelompok karakter ambigu
- * (0/O, 1/I/l, 5/S, ...). Berguna karena captcha Virtual Fisher
- * case-insensitive: salah baca 0<->O masih bisa lolos bila ditebak.
+ * Tambahkan variasi kode dengan mengganti kelompok karakter yang sering
+ * tertukar saat OCR gambar (0/O, 1/I/l, 5/S, ...) sebagai kandidat cadangan
+ * apabila pembacaan awal kurang tepat.
  * @param {string} code
  * @returns {string[]} variasi (tanpa kode asli)
  */
@@ -259,9 +258,6 @@ function parseOcrPayload(payload) {
         if (typeof result.ParsedText === 'string' && result.ParsedText.trim()) {
             texts.push(result.ParsedText);
         }
-        if (typeof result.ErrorMessage === 'string' && result.ErrorMessage.trim()) {
-            // ErrorMessage sering berisi info berguna saat FileParseExitCode != 1
-        }
     }
 
     const ok = payload.OCRExitCode === 1 || texts.length > 0;
@@ -272,15 +268,14 @@ function isRateLimited(reason) {
     return typeof reason === 'string' && (reason.includes('E552') || reason.includes('E500') || /rate limit/i.test(reason));
 }
 
-async function postOcrUpload({ buffer, mime, apiKey, engine, fetchImpl, timeoutMs }) {
+async function postOcrForm({ apiKey, engine, fetchImpl, timeoutMs, appendPayload }) {
     const form = new FormData();
     form.append('apikey', apiKey);
     form.append('language', 'eng');
     form.append('isOverlayRequired', 'false');
     form.append('scale', 'true');
     form.append('OCREngine', String(engine));
-    form.append('filetype', mime === 'image/jpeg' ? 'JPG' : 'PNG');
-    form.append('file', new Blob([buffer], { type: mime || 'image/png' }), 'captcha.png');
+    appendPayload(form);
 
     const response = await fetchWithTimeout(fetchImpl, OCR_ENDPOINT, { method: 'POST', body: form }, timeoutMs);
     const raw = await response.text();
@@ -296,27 +291,29 @@ async function postOcrUpload({ buffer, mime, apiKey, engine, fetchImpl, timeoutM
     return parseOcrPayload(payload);
 }
 
-async function postOcrUrl({ imageUrl, apiKey, engine, fetchImpl, timeoutMs }) {
-    const form = new FormData();
-    form.append('apikey', apiKey);
-    form.append('language', 'eng');
-    form.append('isOverlayRequired', 'false');
-    form.append('scale', 'true');
-    form.append('OCREngine', String(engine));
-    form.append('url', imageUrl);
+function postOcrUpload({ buffer, mime, apiKey, engine, fetchImpl, timeoutMs }) {
+    return postOcrForm({
+        apiKey,
+        engine,
+        fetchImpl,
+        timeoutMs,
+        appendPayload: (form) => {
+            form.append('filetype', mime === 'image/jpeg' ? 'JPG' : 'PNG');
+            form.append('file', new Blob([buffer], { type: mime || 'image/png' }), 'captcha.png');
+        },
+    });
+}
 
-    const response = await fetchWithTimeout(fetchImpl, OCR_ENDPOINT, { method: 'POST', body: form }, timeoutMs);
-    const raw = await response.text();
-    let payload = null;
-    try {
-        payload = JSON.parse(raw);
-    } catch {
-        payload = null;
-    }
-    if (!payload) {
-        return { ok: false, reason: `HTTP ${response.status}: non-JSON response`, texts: [] };
-    }
-    return parseOcrPayload(payload);
+function postOcrUrl({ imageUrl, apiKey, engine, fetchImpl, timeoutMs }) {
+    return postOcrForm({
+        apiKey,
+        engine,
+        fetchImpl,
+        timeoutMs,
+        appendPayload: (form) => {
+            form.append('url', imageUrl);
+        },
+    });
 }
 
 async function downloadImage(imageUrl, fetchImpl, timeoutMs) {

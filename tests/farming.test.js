@@ -36,7 +36,7 @@ const {
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -1018,6 +1018,7 @@ describe('FisherManager', () => {
             );
             assert.equal(state.captcha.phase, 'awaiting-image');
             assert.equal(state.captcha.regens, 1);
+            assert.equal(mgr.getStatus(acc, client).runtime.captchaSolving, true);
 
             // Captcha baru dari regen (masih versi teks) -> langsung dijawab.
             mgr.handleMessage(client, acc, {
@@ -1296,7 +1297,7 @@ describe('FisherManager', () => {
     it('inspects sendSlash/clickButton return values (ephemeral CAPTCHA & Modal) and pauses DM CAPTCHA', async () => {
         const mgr = new FisherManager();
         createdManagers.push(mgr);
-        const acc = 9111;
+        const acc = 9117;
         const client = makeMockClient();
 
         // Make sendSlash return an ephemeral CAPTCHA message directly

@@ -9,12 +9,14 @@
  *   CAPTCHA or anti-bot prompt is detected, automation immediately pauses into
  *   CAPTCHA_PAUSED and emits console.error so the user handles it manually.
  *
- *   Opt-in (`captchaAutoSolve` + OCR.SPACE key): the CAPTCHA image is OCR'd by
- *   farming/captchaSolver.js (port of autofishbot's solver), the best candidate
- *   code is submitted with `/verify <code>`, wrong answers fall back to the next
- *   candidate, and exhausted candidates trigger `/verify regen` up to
- *   MAX_CAPTCHA_REGENS times. If everything fails, it falls back to the same
- *   manual CAPTCHA_PAUSED state. Fishing stays paused for the whole attempt.
+ *   Opt-in (`captchaAutoSolve`): text-based CAPTCHA codes are extracted
+ *   directly from the prompt without OCR, while image CAPTCHAs are OCR'd by
+ *   farming/captchaSolver.js (requires an OCR.SPACE API key). The best
+ *   candidate code is submitted with `/verify <code>`, wrong answers fall back
+ *   to the next candidate, and exhausted candidates trigger `/verify regen` up
+ *   to MAX_CAPTCHA_REGENS times. If everything fails, it falls back to the
+ *   same manual CAPTCHA_PAUSED state. Fishing stays paused for the whole
+ *   attempt.
  */
 
 const path = require('path');
@@ -1022,7 +1024,6 @@ class FisherManager {
             return;
         }
 
-
         captcha.autoSolve = true;
         captcha.dedupeKey = dedupeKey || (textCode ? `code:${textCode.toLowerCase()}` : null);
         captcha.messageId = message.id || null;
@@ -1797,11 +1798,13 @@ class FisherManager {
                 message,
                 info.imageUrls[0] || null,
                 extractCaptchaCodeFromText(info.fullText)
-            );
+            ).catch((err) => {
+                this._log(state, `[!] CAPTCHA handler error: ${err?.message || err}`);
+            });
             return;
         }
 
-        // Manual verification done but Virtual Fisher used wording we do not track
+        // Regenerated CAPTCHA arrived as an image-only message while waiting for the next prompt
         if (
             state.captcha &&
             state.captcha.autoSolve &&
@@ -1810,7 +1813,16 @@ class FisherManager {
             state.captcha.phase === 'awaiting-image' &&
             info.hasImage
         ) {
-            this._handleCaptchaDetected(accNum, state, cfg, message, info.imageUrls[0] || null, extractCaptchaCodeFromText(info.fullText));
+            this._handleCaptchaDetected(
+                accNum,
+                state,
+                cfg,
+                message,
+                info.imageUrls[0] || null,
+                extractCaptchaCodeFromText(info.fullText)
+            ).catch((err) => {
+                this._log(state, `[!] CAPTCHA handler error: ${err?.message || err}`);
+            });
             return;
         }
 
@@ -2010,7 +2022,11 @@ class FisherManager {
                 captchaSolving: Boolean(
                     state.status === 'CAPTCHA_PAUSED' &&
                     state.captcha.autoSolve &&
-                    (state.captcha.phase === 'ocr' || state.captcha.phase === 'awaiting-code')
+                    (
+                        state.captcha.phase === 'ocr' ||
+                        state.captcha.phase === 'awaiting-code' ||
+                        state.captcha.phase === 'awaiting-image'
+                    )
                 ),
                 captchaRegens: state.captcha.regens,
                 captchaLastError: state.captcha.lastError,

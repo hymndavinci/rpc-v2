@@ -369,7 +369,7 @@ function CaptchaWarningBanner({
   lastError?: string | null
 }) {
   return (
-    <Alert variant="destructive" role="alert">
+    <Alert variant="destructive" role="alert" className="flex-wrap gap-y-3 sm:flex-nowrap">
       <ShieldAlertIcon aria-hidden="true" className="size-4" />
       <AlertTitle>
         CAPTCHA Detected — {botName} {solving ? 'Auto-Solving' : 'Paused Automatically'}
@@ -378,9 +378,9 @@ function CaptchaWarningBanner({
         {solving ? (
           <>
             The CAPTCHA is being solved automatically — the code is read from the message text, or
-            from the image with OCR, then submitted with <code>/verify</code>. Fishing stays paused
-            until verification succeeds. If auto-solve fails, solve it manually in Discord and click{' '}
-            <strong>Resume</strong>.
+            from the image with OCR, then submitted with <code>/verify</code>. {botName} stays
+            paused until verification succeeds. If auto-solve fails, solve it manually in Discord
+            and click <strong>Resume</strong>.
           </>
         ) : (
           <>
@@ -394,10 +394,10 @@ function CaptchaWarningBanner({
           </span>
         ) : null}
         {lastError ? (
-          <span className="mt-1 block text-xs opacity-80">Last OCR error: {lastError}</span>
+          <span className="mt-1 block text-xs opacity-80">Last error: {lastError}</span>
         ) : null}
       </AlertDescription>
-      <AlertAction>
+      <AlertAction className="flex w-full justify-end sm:w-auto">
         <Button
           type="button"
           size="sm"
@@ -963,6 +963,7 @@ function FisherTabSection({
       guildId: form.guildId.trim(),
       channelId: form.channelId.trim(),
       bait: form.bait.trim(),
+      ocrApiKey: form.ocrApiKey.trim(),
       breakConfig: {
         ...form.breakConfig,
         quietStart: form.breakConfig.quietStart.trim(),
@@ -1232,7 +1233,7 @@ function FisherTabSection({
 
             <Separator />
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <ToggleRow
                 id="fisher-auto-start"
                 label="Auto Start"
@@ -1286,8 +1287,8 @@ function FisherTabSection({
               />
               <ToggleRow
                 id="fisher-captcha-auto-solve"
-                label="Auto Solve CAPTCHA (OCR)"
-                description="Read the captcha image with OCR and submit /verify automatically."
+                label="Auto Solve CAPTCHA"
+                description="Submit /verify automatically from message text or image OCR."
                 checked={form.captchaAutoSolve}
                 onCheckedChange={(checked) =>
                   updateForm((p) => ({ ...p, captchaAutoSolve: checked }))

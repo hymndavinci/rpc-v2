@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils'
  * shadcn children are flat (<Icon/><AlertTitle/><AlertDescription/>) while
  * HeroUI wants Indicator + Content(Title, Description), so Alert splits its
  * children: the first non-Title/Description/Action element becomes the
- * Indicator, Title/Description go into Content, AlertAction stays a plain
- * absolutely-positioned div.
+ * Indicator, Title/Description go into Content, and AlertAction renders as a
+ * non-shrinking trailing flex slot so actions never overlap alert text.
  */
 
 type AlertVariant = 'default' | 'destructive'
@@ -46,14 +46,15 @@ function Alert({
   return (
     <HeroAlert
       status={variant === 'destructive' ? 'danger' : 'default'}
-      className={cn(
-        'relative has-data-[slot=alert-action]:pr-18',
-        className,
-      )}
+      className={cn('relative', className)}
       {...props}
     >
-      {indicator !== null && <HeroAlert.Indicator>{indicator}</HeroAlert.Indicator>}
-      {content.length > 0 && <HeroAlert.Content>{content}</HeroAlert.Content>}
+      {indicator !== null && (
+        <HeroAlert.Indicator className="shrink-0">{indicator}</HeroAlert.Indicator>
+      )}
+      {content.length > 0 && (
+        <HeroAlert.Content className="min-w-0 flex-1">{content}</HeroAlert.Content>
+      )}
       {actions}
     </HeroAlert>
   )
@@ -87,7 +88,7 @@ function AlertAction({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="alert-action"
-      className={cn('absolute top-2 right-2', className)}
+      className={cn('ml-auto shrink-0 self-start', className)}
       {...props}
     />
   )
