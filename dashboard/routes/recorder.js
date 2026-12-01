@@ -80,8 +80,18 @@ module.exports = (app, ctx = {}) => {
             ? recManager.getVoiceChannelMembers(req.client, activeGuildId, channelId)
             : [];
 
+        let isMuted = false;
+        if (activeGuildId) {
+            try {
+                const { getVoiceConnection } = require('@discordjs/voice');
+                const conn = getVoiceConnection(activeGuildId, userId);
+                isMuted = Boolean(conn?.joinConfig?.selfMute);
+            } catch (_) {}
+        }
+
         res.json({
             isConnectedToVoice: !!activeGuildId,
+            isMuted,
             isPlayingRecording: Boolean(
                 activeGuildId && (
                     recManager.playbackPlayers.has(`${userId}:${activeGuildId}`) ||
@@ -100,6 +110,24 @@ module.exports = (app, ctx = {}) => {
             voiceMembers,
             recordings: recManager.loadMeta()
         });
+    });
+
+    app.post('/api/recorder/mute', (req, res) => {
+        if (!ensureClientReady(req, res)) return;
+        try {
+            if (typeof recManager.setSelfMuteDirect !== 'function') {
+                return res.status(501).json({ success: false, error: 'Recorder mute unavailable' });
+            }
+            const body = req.body && typeof req.body === 'object' ? req.body : {};
+            const result = recManager.setSelfMuteDirect(
+                req.client,
+                body.guildId,
+                typeof body.muted === 'boolean' ? body.muted : undefined,
+            );
+            res.json({ success: true, isMuted: result.isMuted });
+        } catch (e) {
+            res.status(e.statusCode || 500).json({ success: false, error: e.message });
+        }
     });
 
     app.post('/api/recorder/filter', (req, res) => {

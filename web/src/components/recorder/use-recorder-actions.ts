@@ -136,5 +136,16 @@ export function useRecorderActions(accountIndex: number | null) {
       toast.danger(errorMessage(error, 'Could not update recorder audio filter.')),
   })
 
-  return { join, leave, start, stop, play, stopPlay, remove, updateFilter }
+  const toggleMute = useMutation({
+    mutationFn: (guildId: string) => recorderAction('mute', { guildId }),
+    onMutate: () => ({ targetAccount: accountIndex }),
+    onSuccess: (_data, _vars, context) => {
+      const targetAccount = context?.targetAccount ?? accountIndex
+      refresh(targetAccount)
+    },
+    onError: (error) =>
+      toast.danger(errorMessage(error, 'Could not toggle recorder mute state.')),
+  })
+
+  return { join, leave, start, stop, play, stopPlay, remove, updateFilter, toggleMute }
 }

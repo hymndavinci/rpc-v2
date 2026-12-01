@@ -1171,6 +1171,47 @@ function deleteRecordingDirect(filename) {
     if (stat && stat.isFile()) fs.unlinkSync(filePath);
 }
 
+function setSelfMuteDirect(client, guildId, muted = undefined) {
+    const gid = String(guildId || '').trim();
+    if (!gid) {
+        const err = new Error('guildId is required');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (voiceOwnership.getOwner(client, gid) === 'tts') {
+        const err = new Error('Voice connection is owned by TTS, not Recorder');
+        err.statusCode = 400;
+        throw err;
+    }
+    const { getVoiceConnection, VoiceConnectionStatus } = getVoice();
+    const conn = getVoiceConnection(gid, client.user.id);
+    const st = conn?.state?.status;
+    if (!conn || !st || st === VoiceConnectionStatus.Destroyed || st === VoiceConnectionStatus.Disconnected) {
+        const err = new Error('Recorder is not connected to a voice channel in this server');
+        err.statusCode = 400;
+        throw err;
+    }
+    const nextMuted = typeof muted === 'boolean' ? muted : !Boolean(conn.joinConfig?.selfMute);
+    const ok = typeof conn.rejoin === 'function'
+        ? conn.rejoin({ selfMute: nextMuted, selfDeaf: false })
+        : false;
+    if (!ok) {
+        // Fallback: update joinConfig & send OP 4 directly if adapter rejected rejoin
+        if (conn.joinConfig) {
+            conn.joinConfig.selfMute = nextMuted;
+            conn.joinConfig.selfDeaf = false;
+        }
+        const chId = conn.joinConfig?.channelId || voiceOwnership.getEntry(client, gid)?.channelId || null;
+        if (!chId) {
+            const err = new Error('Voice channel not found for mute toggle');
+            err.statusCode = 400;
+            throw err;
+        }
+        voiceOwnership.sendVoiceState(client, gid, chId, { selfMute: nextMuted, selfDeaf: false });
+    }
+    return { isMuted: nextMuted };
+}
+
 module.exports = {
     activeSessions,
     playbackPlayers,
@@ -1184,6 +1225,7 @@ module.exports = {
     isUserBot,
     shouldIgnoreUser,
     joinTargetVC,
+    setSelfMuteDirect,
     startRecordingDirect,
     stopRecordingDirect,
     playRecordingDirect,

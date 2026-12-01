@@ -421,3 +421,90 @@ test('isUserBot and getVoiceChannelMembers retain bot/user info after cache evic
     assert.equal(botEntry.username, 'jockie');
 });
 
+test('POST /api/recorder/mute toggles selfMute (keeping selfDeaf false) and GET /api/recorder/status reports isMuted', (t) => {
+    const voice = require('@discordjs/voice');
+    const registerRecorderRoutes = require('../dashboard/routes/recorder');
+    const handlers = {};
+    const fakeApp = {
+        get(route, fn) { handlers[`GET ${route}`] = fn; },
+        post(route, fn) { handlers[`POST ${route}`] = fn; },
+    };
+    registerRecorderRoutes(fakeApp, {});
+
+    const selfId = '777000000000000077';
+    const guildId = '888000000000000077';
+    const channelId = '999000000000000077';
+
+    const fakeAdapter = { sendPayload: () => true, destroy: () => {} };
+    const conn = voice.joinVoiceChannel({
+        channelId,
+        guildId,
+        group: selfId,
+        adapterCreator: () => fakeAdapter,
+        selfDeaf: false,
+        selfMute: false,
+    });
+    const rejoinCalls = [];
+    const origRejoin = conn.rejoin.bind(conn);
+    conn.rejoin = (cfg) => {
+        rejoinCalls.push(cfg);
+        return origRejoin(cfg);
+    };
+
+    t.after(() => {
+        try { conn.destroy(); } catch (_) {}
+    });
+
+    const fakeGuild = {
+        id: guildId,
+        name: 'Mute Test Server',
+        iconURL: () => '',
+        members: { cache: new Map() },
+        channels: { cache: new Map([[channelId, { id: channelId, name: 'Voice 1' }]]) },
+        voiceStates: { cache: new Map() },
+    };
+    const reqBase = {
+        client: {
+            user: { id: selfId },
+            guilds: { cache: new Map([[guildId, fakeGuild]]) },
+            users: { cache: new Map() },
+        },
+    };
+
+    const callRoute = (methodKey, body = {}) => {
+        let statusCode = 200;
+        let payload = null;
+        const res = {
+            status(code) { statusCode = code; return this; },
+            json(data) { payload = data; },
+        };
+        handlers[methodKey]({ ...reqBase, body }, res);
+        return { statusCode, payload };
+    };
+
+    // Initial status: connected, not muted
+    let st = callRoute('GET /api/recorder/status');
+    assert.equal(st.payload.isConnectedToVoice, true);
+    assert.equal(st.payload.isMuted, false);
+
+    // Toggle mute ON
+    let res = callRoute('POST /api/recorder/mute', { guildId });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.success, true);
+    assert.equal(res.payload.isMuted, true);
+    assert.deepEqual(rejoinCalls[0], { selfMute: true, selfDeaf: false });
+
+    st = callRoute('GET /api/recorder/status');
+    assert.equal(st.payload.isMuted, true);
+
+    // Toggle mute OFF
+    res = callRoute('POST /api/recorder/mute', { guildId });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.isMuted, false);
+    assert.deepEqual(rejoinCalls[1], { selfMute: false, selfDeaf: false });
+
+    st = callRoute('GET /api/recorder/status');
+    assert.equal(st.payload.isMuted, false);
+});
+
+

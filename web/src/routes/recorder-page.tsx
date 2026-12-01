@@ -107,6 +107,8 @@ export function RecorderPage() {
         selectedChannelId={selectedChannelId}
         joinPending={actions.join.isPending}
         leavePending={actions.leave.isPending}
+        isMuted={status?.isMuted ?? false}
+        mutePending={actions.toggleMute.isPending}
         joinError={
           actions.join.error ? apiMessage(actions.join.error, 'Could not join voice.') : null
         }
@@ -125,6 +127,9 @@ export function RecorderPage() {
         onLeave={() => {
           const guildId = activeGuildId ?? selectedGuildId
           if (guildId !== '') actions.leave.mutate(guildId)
+        }}
+        onToggleMute={() => {
+          if (activeGuildId) actions.toggleMute.mutate(activeGuildId)
         }}
       />
 

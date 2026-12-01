@@ -106,6 +106,7 @@ module.exports = {
     isUserBot: service.isUserBot,
     shouldIgnoreUser: service.shouldIgnoreUser,
     joinTargetVC: service.joinTargetVC,
+    setSelfMuteDirect: service.setSelfMuteDirect,
     startRecordingDirect: service.startRecordingDirect,
     stopRecordingDirect: service.stopRecordingDirect,
     playRecordingDirect: service.playRecordingDirect,

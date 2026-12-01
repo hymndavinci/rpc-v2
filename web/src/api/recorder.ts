@@ -35,6 +35,7 @@ export interface VoiceMember {
 
 export interface RecorderStatus {
   isConnectedToVoice: boolean
+  isMuted: boolean
   isPlayingRecording: boolean
   isRecording: boolean
   activeGuildId: string | null
@@ -104,6 +105,7 @@ function normalizeStatus(raw: unknown): RecorderStatus {
   const rec = asRecord(raw)
   return {
     isConnectedToVoice: rec.isConnectedToVoice === true,
+    isMuted: rec.isMuted === true,
     isPlayingRecording: rec.isPlayingRecording === true,
     isRecording: rec.isRecording === true,
     activeGuildId: optionalString(rec.activeGuildId),
@@ -136,6 +138,7 @@ export function downloadRecordingUrl(filename: string): string {
 export type RecorderActionPath =
   | 'join'
   | 'leave'
+  | 'mute'
   | 'start'
   | 'stop'
   | 'play'
