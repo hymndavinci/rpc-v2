@@ -28,6 +28,25 @@ function sendWorkerNotConfigured(res) {
     return res.status(503).json({ success: false, error: 'WORKER_URL / WORKER_SECRET belum dikonfigurasi di .env' });
 }
 
+function sendWorkerError(res, error) {
+    const upstreamCode = Number(error?.statusCode || error?.status || 0);
+    // Jangan pernah meneruskan 401/403 dari worker upstream ke browser dashboard:
+    // SPA menganggap HTTP 401 berarti sesi login dashboard habis ("Session expired").
+    if (upstreamCode === 401 || upstreamCode === 403) {
+        return res.status(502).json({
+            success: false,
+            error: 'Autentikasi ke worker ditolak (periksa WORKER_SECRET / SLIM_MODE di .env).',
+        });
+    }
+    if (upstreamCode === 503) {
+        return res.status(503).json({
+            success: false,
+            error: error?.message || 'Worker tidak tersedia saat ini.',
+        });
+    }
+    return sendError(res, error, error?.statusCode || 502);
+}
+
 function bindPost(app, route, handler) {
     app.post(route, asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
@@ -35,7 +54,7 @@ function bindPost(app, route, handler) {
             const data = await handler(req.body || {}, req);
             res.json(data);
         } catch (error) {
-            sendError(res, error, error.statusCode || 502);
+            sendWorkerError(res, error);
         }
     }));
 }
@@ -61,7 +80,7 @@ module.exports = function registerWorkerProxyRoutes(app) {
             workerHealthCacheAt = Date.now();
             res.json(workerHealthCache);
         } catch (error) {
-            sendError(res, error, error.statusCode || 502);
+            sendWorkerError(res, error);
         }
     }));
 
@@ -71,7 +90,7 @@ module.exports = function registerWorkerProxyRoutes(app) {
             const data = await worker.listJobs({ status: req.query.status, type: req.query.type, limit: req.query.limit });
             res.json(data);
         } catch (error) {
-            sendError(res, error, error.statusCode || 502);
+            sendWorkerError(res, error);
         }
     }));
 
@@ -79,27 +98,27 @@ module.exports = function registerWorkerProxyRoutes(app) {
         if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.getJob(encodeURIComponent(req.params.id))); }
-        catch (error) { sendError(res, error, error.statusCode || 502); }
+        catch (error) { sendWorkerError(res, error); }
     }));
 
     app.post('/api/worker/jobs/:id/cancel', asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.cancelJob(encodeURIComponent(req.params.id))); }
-        catch (error) { sendError(res, error, error.statusCode || 502); }
+        catch (error) { sendWorkerError(res, error); }
     }));
 
     app.delete('/api/worker/jobs/:id', asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.deleteJob(encodeURIComponent(req.params.id))); }
-        catch (error) { sendError(res, error, error.statusCode || 502); }
+        catch (error) { sendWorkerError(res, error); }
     }));
 
     app.delete('/api/worker/jobs', asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         try { res.json(await worker.cleanupJobs()); }
-        catch (error) { sendError(res, error, error.statusCode || 502); }
+        catch (error) { sendWorkerError(res, error); }
     }));
 
     bindPost(app, '/api/worker/audio', (body) => {

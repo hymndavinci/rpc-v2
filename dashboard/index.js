@@ -119,8 +119,16 @@ function createRpcUploader() {
 function mountEmbeddedWorker(app) {
     // SLIM_MODE: worker lokal tidak dipasang agar Chromium/sharp tidak pernah
     // di-load; job tetap bisa lewat WORKER_PUBLIC_URL (workerProxy).
+    // Pasang stub 503 di /worker-api agar panggilan lokal tidak jatuh ke
+    // mountAuth() yang mengembalikan 401 (dan memicu "Session expired" di SPA).
     if (config.SLIM_MODE) {
         console.log('[embedded-worker] skipped (SLIM_MODE=1). Jobs use external worker if configured.');
+        app.use('/worker-api', (req, res) => {
+            res.status(503).json({
+                success: false,
+                error: 'Embedded worker nonaktif karena SLIM_MODE=1. Set SLIM_MODE=0 di .env (atau start via node boot.js), atau gunakan WORKER_MODE=remote.',
+            });
+        });
         return null;
     }
     try {
