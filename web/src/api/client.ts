@@ -12,6 +12,10 @@ export class ApiError extends Error {
 
 type RequestOptions = Omit<RequestInit, 'body'> & { json?: unknown }
 
+export interface ApiRequestOptions {
+  signal?: AbortSignal
+}
+
 /**
  * Every request aborts after 30s: without a timeout, polling + React Query
  * retries pile up requests while the backend stalls.
@@ -43,44 +47,90 @@ function extractMessage(body: unknown, fallback: string): string {
   return fallback
 }
 
+function combineSignals(
+  timeoutMs: number,
+  callerSignal?: AbortSignal | null,
+): { signal: AbortSignal; cleanup: () => void } {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  if (!callerSignal) {
+    return { signal: timeoutSignal, cleanup: () => {} }
+  }
+
+  if (typeof AbortSignal.any === 'function') {
+    return {
+      signal: AbortSignal.any([timeoutSignal, callerSignal]),
+      cleanup: () => {},
+    }
+  }
+
+  const controller = new AbortController()
+  const onAbort = () =>
+    controller.abort(callerSignal.aborted ? callerSignal.reason : timeoutSignal.reason)
+
+  if (callerSignal.aborted || timeoutSignal.aborted) {
+    onAbort()
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+
+  callerSignal.addEventListener('abort', onAbort, { once: true })
+  timeoutSignal.addEventListener('abort', onAbort, { once: true })
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      callerSignal.removeEventListener('abort', onAbort)
+      timeoutSignal.removeEventListener('abort', onAbort)
+    },
+  }
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { json, headers, ...rest } = options
+  const { json, headers, signal: callerSignal, ...rest } = options
   const method = (rest.method ?? 'GET').toUpperCase()
   const isMutation = method !== 'GET' && method !== 'HEAD'
   const csrfToken = isMutation ? readCsrfToken() : null
+  const { signal, cleanup } = combineSignals(REQUEST_TIMEOUT_MS, callerSignal)
 
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    // Callers may still pass their own signal; it overrides this default.
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    ...rest,
-    headers: {
-      // The legacy server content-negotiates (e.g. POST /update-status
-      // redirects to HTML unless JSON is explicitly accepted).
-      Accept: 'application/json',
-      ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(csrfToken ? { [CSRF_HEADER]: csrfToken } : {}),
-      ...headers,
-    },
-    body: json !== undefined ? JSON.stringify(json) : undefined,
-  })
-
-  const text = await response.text()
-  let body: unknown
   try {
-    body = text === '' ? undefined : (JSON.parse(text) as unknown)
-  } catch {
-    body = undefined
-  }
+    const response = await fetch(path, {
+      credentials: 'same-origin',
+      ...rest,
+      signal,
+      headers: {
+        // The legacy server content-negotiates (e.g. POST /update-status
+        // redirects to HTML unless JSON is explicitly accepted).
+        Accept: 'application/json',
+        ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(csrfToken ? { [CSRF_HEADER]: csrfToken } : {}),
+        ...headers,
+      },
+      body: json !== undefined ? JSON.stringify(json) : undefined,
+    })
 
-  if (!response.ok || (body !== null && typeof body === 'object' && (body as Record<string, unknown>).success === false)) {
-    throw new ApiError(
-      response.status,
-      extractMessage(body, `Request failed with status ${response.status}`),
-    )
-  }
+    const text = await response.text()
+    let body: unknown
+    try {
+      body = text === '' ? undefined : (JSON.parse(text) as unknown)
+    } catch {
+      body = undefined
+    }
 
-  return body as T
+    if (
+      !response.ok ||
+      (body !== null &&
+        typeof body === 'object' &&
+        (body as Record<string, unknown>).success === false)
+    ) {
+      throw new ApiError(
+        response.status,
+        extractMessage(body, `Request failed with status ${response.status}`),
+      )
+    }
+
+    return body as T
+  } finally {
+    cleanup()
+  }
 }
 
 /**
@@ -88,10 +138,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
  * timeout: a user-initiated file download may legitimately take longer, and
  * aborting it mid-stream would corrupt the file. On failure the server's
  * JSON error is parsed and thrown as ApiError, so callers get the backend's
- * message (e.g. 410 for plaintext backups that are no longer served).
+ * error message.
  */
-async function download(path: string): Promise<Blob> {
-  const response = await fetch(path, { credentials: 'same-origin' })
+async function download(path: string, options?: ApiRequestOptions): Promise<Blob> {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    signal: options?.signal,
+  })
   if (!response.ok) {
     const text = await response.text()
     let body: unknown
@@ -109,11 +162,16 @@ async function download(path: string): Promise<Blob> {
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, json?: unknown) => request<T>(path, { method: 'POST', json }),
-  put: <T>(path: string, json?: unknown) => request<T>(path, { method: 'PUT', json }),
-  patch: <T>(path: string, json?: unknown) => request<T>(path, { method: 'PATCH', json }),
-  delete: <T>(path: string, json?: unknown) => request<T>(path, { method: 'DELETE', json }),
+  get: <T>(path: string, options?: ApiRequestOptions) =>
+    request<T>(path, { signal: options?.signal }),
+  post: <T>(path: string, json?: unknown, options?: ApiRequestOptions) =>
+    request<T>(path, { method: 'POST', json, signal: options?.signal }),
+  put: <T>(path: string, json?: unknown, options?: ApiRequestOptions) =>
+    request<T>(path, { method: 'PUT', json, signal: options?.signal }),
+  patch: <T>(path: string, json?: unknown, options?: ApiRequestOptions) =>
+    request<T>(path, { method: 'PATCH', json, signal: options?.signal }),
+  delete: <T>(path: string, json?: unknown, options?: ApiRequestOptions) =>
+    request<T>(path, { method: 'DELETE', json, signal: options?.signal }),
   download,
 }
 

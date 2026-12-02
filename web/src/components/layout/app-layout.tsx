@@ -5,6 +5,7 @@ import { Drawer, useOverlayState } from '@heroui/react'
 import { SidebarNav, BrandMark } from './sidebar-nav'
 import { Topbar } from './topbar'
 import { CommandPalette } from './command-palette'
+import { PageErrorBoundary } from './page-error-boundary'
 
 /**
  * Private route shell: fixed sidebar on md+ screens, slide-over drawer with
@@ -54,7 +55,9 @@ export function AppLayout() {
           tabIndex={-1}
           className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none md:px-6 lg:px-8"
         >
-          <Outlet />
+          <PageErrorBoundary key={location.pathname}>
+            <Outlet />
+          </PageErrorBoundary>
         </main>
       </div>
 

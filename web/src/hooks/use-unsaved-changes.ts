@@ -17,7 +17,7 @@ export function useUnsavedChanges(isDirty: boolean): void {
   useEffect(() => {
     if (blocker.state !== 'blocked') return
     const shouldLeave = window.confirm(
-      'Perubahan belum disimpan. Tetap tinggalkan halaman ini?',
+      'You have unsaved changes. Leave this page anyway?',
     )
     if (shouldLeave) {
       blocker.proceed()

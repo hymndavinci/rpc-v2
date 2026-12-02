@@ -52,6 +52,7 @@ function useFormField() {
   return {
     name: fieldContext.name,
     formItemId: `${id}-form-item`,
+    formDescriptionId: `${id}-form-item-description`,
     formMessageId: `${id}-form-item-message`,
     ...fieldState,
   }
@@ -89,7 +90,7 @@ function FormLabel({
 }
 
 function FormControl({ children }: { children: React.ReactNode }) {
-  const { error, formItemId, formMessageId } = useFormField()
+  const { error, formItemId, formDescriptionId, formMessageId } = useFormField()
 
   const child = React.Children.only(children)
   if (!React.isValidElement(child)) {
@@ -99,18 +100,20 @@ function FormControl({ children }: { children: React.ReactNode }) {
   return React.cloneElement(child as React.ReactElement<Record<string, unknown>>, {
     'data-slot': 'form-control',
     id: formItemId,
-    'aria-describedby': formMessageId,
+    'aria-describedby': error
+      ? `${formDescriptionId} ${formMessageId}`
+      : formDescriptionId,
     'aria-invalid': !!error,
   })
 }
 
 function FormDescription({ className, ...props }: React.ComponentProps<'p'>) {
-  const { formMessageId } = useFormField()
+  const { formDescriptionId } = useFormField()
 
   return (
     <p
       data-slot="form-description"
-      id={formMessageId}
+      id={formDescriptionId}
       className={cn('text-xs leading-snug text-muted-foreground', className)}
       {...props}
     />

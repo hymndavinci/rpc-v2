@@ -80,8 +80,13 @@ function Button({
   if (asChild && React.isValidElement(children)) {
     // No Radix Slot anymore: style the child element directly with the
     // HeroUI button classes (used for <a> / router <Link> children).
-    const child = children as React.ReactElement<{ className?: string }>
+    const child = children as React.ReactElement<
+      Record<string, unknown> & { className?: string }
+    >
     return React.cloneElement(child, {
+      ...props,
+      ...(type !== undefined ? { type } : {}),
+      ...(disabled !== undefined ? { disabled } : {}),
       className: cn(
         buttonVariants({
           variant: heroVariant,

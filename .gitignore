@@ -11,8 +11,9 @@ web/node_modules/
 data/*
 !data/.gitkeep
 
-# Backup (bisa berisi .env terenkripsi + data)
+# Backup (bisa berisi .env + data)
 backups/
+hymnplus-restore-*/
 
 # Build frontend
 web/dist/
@@ -24,12 +25,18 @@ worker/data/
 # Upload media RPC user
 dashboard/public/uploads/
 
-# Binary yt-dlp (terlalu besar untuk repo; unduh otomatis / manual)
-bin/yt-dlp
-bin/yt-dlp.exe
+# Binary lokal (tidak disimpan di repo)
+bin/
 
-# Arsip zip lokal
+# Arsip lokal
 *.zip
+*.tar.gz
+*.tgz
+
+# Coverage & metadata OS
+coverage/
+.DS_Store
+Thumbs.db
 
 # Runtime state (lock boot, pid lavalink)
 .runtime/

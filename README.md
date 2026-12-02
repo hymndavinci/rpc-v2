@@ -63,11 +63,11 @@ Discord Gateway ──► index.js ──► commands/ (134 modules: commands, m
 - **Modern Web Dashboard**: Built with React 19, Vite 8, TypeScript, Tailwind CSS v4, HeroUI, and TanStack Query — includes live status monitoring, account switching, command palette, uptime monitors, and live log streaming.
 - **Rich Presence (RPC) Studio**: Live preview, preset management, uploaded asset hosting, and dynamic placeholders (`{ping}`, `{uptime}`, `{memory}`, `{worker_status}`, `{wib}`, `{guilds}`, and more).
 - **Dashboard Automation**: Configure AFK responses, auto-reactions, recurring Auto-Messages, timezone-aware Timed Messages, message mirroring, clipboard snippets, and guild welcomers directly from the UI.
-- **Embedded Media & Web Worker**: Powered by `yt-dlp`, `ffmpeg-static`, `playwright`, `sharp`, and `tesseract.js` (lazy-loaded on demand to keep startup fast and RAM low) with SSRF URL guards (`worker/src/urlGuard.js`), external screenshot fallbacks when Chromium is unavailable, concurrency caps, and automatic job cleanup.
+- **Embedded Media & Web Worker**: Powered by `@distube/ytdl-core`, `ffmpeg-static`, `playwright`, `sharp`, and `tesseract.js` (lazy-loaded on demand to keep startup fast and RAM low) with SSRF URL guards (`worker/src/urlGuard.js`), external screenshot fallbacks when Chromium is unavailable, concurrency caps, and automatic job cleanup.
 - **Music, Voice Recorder & Go Live Streaming**:
   - Full Lavalink v4 music controls (`!play`, `!pause`, `!resume`, `!queue`, `!skip`, `!loop`, `!seek`, `!volume`, `!autoplay`, `!fav`) with mute/deafen sync and single-request loop mode selection.
   - Multi-track **Voice Recorder** (`!rec` + dashboard UI) with per-account **Ignore Bots** filtering (enabled by default), live **per-member mute** toggles, MP3 mixing, in-browser playback/download, and UDP receive priming for containerized hosts.
-  - **Go Live Stream Badge** (`streaming/` + `!stream` / `!unstream`) with built-in default video, custom video upload gallery (up to 100 MB), direct/YouTube URL resolution (`yt-dlp` + local VOD caching + optional `data/yt-cookies.txt`), quality presets, and auto-reconnect.
+  - **Go Live Stream Badge** (`streaming/` + `!stream` / `!unstream`) with **Solid Color**, **built-in default video**, and **uploaded video gallery** (up to 100 MB), quality presets (`ultra-light`, `low`, `standard`), and auto-reconnect.
   - **Multi-Device Voice Isolation & Ownership Coordination** (`utils/voiceOwnership.js`): Keeps bot voice connections isolated from your own PC/mobile Discord sessions and coordinates Music, Recorder, Stream Badge, and TTS to prevent silent voice-channel conflicts.
 - **Specialized Automation Modules**:
   - **Discord Quests Watcher** (`quests/`): Background quest catalog monitoring and tracking with persistent run logs.
@@ -100,7 +100,7 @@ The React 19 SPA (`web/src/routes/`) exposes dedicated control surfaces per acti
 | **Discord Client** | `discord.js-selfbot-v13`, `@discordjs/voice`, `@dank074/discord-video-stream` |
 | **Backend API** | Express 5, Helmet, `express-rate-limit`, `cookie-parser`, `compression`, `multer`, `ws` |
 | **Frontend SPA** | React 19, TypeScript 6, Vite 8, Tailwind CSS v4, HeroUI v3, TanStack Query, React Router 7, Recharts, Zod |
-| **Media & Browser** | Playwright (Chromium), `yt-dlp`, `ffmpeg-static`, `sharp`, `canvas`, `tesseract.js`, `cheerio` |
+| **Media & Browser** | Playwright (Chromium), `@distube/ytdl-core`, `ffmpeg-static`, `sharp`, `canvas`, `tesseract.js`, `cheerio` |
 | **Testing & Linting** | Native `node:test`, Oxlint |
 
 ---
@@ -132,7 +132,7 @@ Generate a cryptographically secure `WORKER_SECRET`:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Edit `.env` and fill in at minimum `TOKEN_1`, `WORKER_SECRET`, and `APP_PASS`.
+Edit `.env` and fill in at minimum `TOKEN_1`, `WORKER_SECRET`, `APP_USER`, and `APP_PASS`.
 
 ### 2. Install & Launch
 
@@ -147,7 +147,7 @@ npm start
 
 On a fresh installation, `data/allowed.json` is empty — **no Discord commands will respond to anyone** until at least one user ID is authorized.
 
-1. Start Hymn+ and sign in to the web dashboard using your `APP_PASS`.
+1. Start Hymn+ and sign in to the web dashboard using your `APP_USER` and `APP_PASS`.
 2. Navigate to **Allowed Users** and add your Discord User ID (or edit `data/allowed.json` manually).
 3. Test in Discord by sending `!help`.
 
@@ -177,10 +177,11 @@ All cross-module environment variables are centralized, validated, and defaulted
 | :--- | :---: | :--- | :--- |
 | `TOKEN_1` (or `TOKEN`) | Yes | — | Primary Discord selfbot token. Add `TOKEN_2..TOKEN_N` for multi-account mode. |
 | `WORKER_SECRET` | Yes | — | Shared secret for `/worker-api` (fail-closed when unset). |
+| `APP_USER` | Yes | — | Login username for the web dashboard. |
 | `APP_PASS` | Yes | — | Login password for the web dashboard. |
-| `APP_USER` | No | *(empty)* | Optional dashboard login username. |
 | `PORT` | No | `2105` | HTTP port shared by the dashboard and embedded worker. |
 | `HOST` | No | `0.0.0.0` | Network interface to bind. Set `127.0.0.1` when behind a reverse proxy or tunnel. |
+| `TRUST_PROXY` | No | `1` | Express `trust proxy` setting (hop count, boolean, or subnet) for accurate client IP and protocol behind a reverse proxy/tunnel. |
 | `PREFIX` | No | `!` | Default command prefix (overridable per account via `PREFIX_1`, `PREFIX_2`, ...). |
 | `MAX_ACCOUNTS` | No | `10` | Maximum number of `TOKEN_1..TOKEN_N` accounts loaded at startup. |
 | `OWNER_ID` / `OWNER_IDS` | No | — | Operator Discord user ID(s) for privileged administrative commands. |
@@ -190,7 +191,6 @@ All cross-module environment variables are centralized, validated, and defaulted
 | `SKIP_PLAYWRIGHT_INSTALL` | No | `false` | Set `true` on disk-constrained containers (e.g., Pterodactyl) to skip downloading Chromium (~115 MB) while keeping `boot.js` & the embedded worker active. |
 | `WORKER_MODE` / `WORKER_URL` / `WORKER_PUBLIC_URL` | No | `embedded` | Use `embedded` (default) or `remote` to point jobs at an external worker server. |
 | `WORKER_ALLOW_PRIVATE_URLS` | No | `false` | Keep `false` in production so SSRF guards block localhost/private IP targets. |
-| `YTDLP_PATH` / `YT_COOKIES_PATH` | No | `bin/yt-dlp(.exe)` / `data/yt-cookies.txt` | Optional custom path overrides for the `yt-dlp` binary and Netscape-format YouTube cookies file. |
 | `BACKUP_DIR` / `BACKUP_SEND_LIMIT_MB` | No | `backups` / `25` | Backup storage folder and max archive size sent directly as a Discord attachment. |
 | `WEBHOOK` | No | — | Discord webhook URL for forwarding application and error logs (`logger.js`). |
 | `LAVALINK_REST` / `LAVALINK_WS` / `LAVALINK_PASSWORD` | Music only | `127.0.0.1:2333` | Lavalink v4 REST endpoint, WebSocket URL, and server password. |
@@ -209,6 +209,8 @@ Disable specific modules on selected account indices using comma-separated lists
 - `DISABLE_AUTOMSG_ACCOUNTS`
 - `DISABLE_TIMEDMSG_ACCOUNTS`
 - `DISABLE_QUEST_WATCHER_ACCOUNTS`
+- `DISABLE_STREAM_ACCOUNTS`
+- `DISABLE_FARMING_ACCOUNTS`
 
 ---
 
@@ -247,9 +249,8 @@ Music playback requires a Lavalink v4 server. Place your Lavalink `.jar` and `ap
 
 Stream video into any standard voice channel (`GUILD_VOICE`) directly from the dashboard or via `!stream` / `!unstream`:
 
-- **Video Sources**: Built-in default video (`data/stream-default.mp4`), **uploaded video gallery** (`POST /api/stream/upload-video` — MP4/WebM/MKV/MOV/GIF/PNG/JPG/WEBP up to 100 MB saved in `data/stream-videos/`), direct media URLs, or YouTube/external links resolved via `yt-dlp` (with local VOD caching for 24/7 looping).
-- **YouTube Extraction**: Place an optional Netscape-format cookie file at `data/yt-cookies.txt` (or set `YT_COOKIES_PATH`). Both `streaming/manager.js` and the worker pass Node JS challenge solver flags (`--js-runtimes node:... --remote-components ejs:github`) to `yt-dlp`.
-- **Presets & Reliability**: Configurable presets (`ultra-light`, `low`, `balanced`, `hd`), auto-start, auto-reconnect, abortable FFmpeg/yt-dlp helpers, and total stream time stats.
+- **Video Sources**: **Solid Color** (configurable hex color), **Built-in default video** (`data/stream-default.mp4`), and **Uploaded video gallery** (`POST /api/stream/upload-video` — MP4/WebM/MKV/MOV/GIF/PNG/JPG/WEBP up to 100 MB saved in `data/stream-videos/`).
+- **Presets & Reliability**: Configurable presets (`ultra-light`, `low`, `standard`), auto-start, auto-reconnect, abortable FFmpeg helpers, and total stream time stats.
 
 ### Voice Recorder & Multi-Device Isolation
 
@@ -283,17 +284,17 @@ Create runtime backups from Discord (`!backup`) or via **Dashboard → Ops → B
 !backup check           # Preview included and excluded paths
 ```
 
-Backups include runtime code, `farming/`, `src/`, the built frontend (`web/dist`), `.env`, and `data/yt-cookies.txt`, while automatically excluding heavy/transient artifacts (`node_modules`, `.cache`, `bin/yt-dlp`, `bin/yt-dlp.exe`, `data/runtime-cache`, `data/stream-cache`, `worker/outputs`, logs) and `data/activity_log.json`. Always store backup archives securely and run `!backup` only in private channels.
+Backups include runtime code, `farming/`, `src/`, the built frontend (`web/dist`), and `.env`, while automatically excluding heavy/transient artifacts (`node_modules`, `.cache`, `data/runtime-cache`, `worker/outputs`, logs) and `data/activity_log.json`. Always store backup archives securely and run `!backup` only in private channels.
 
 ### Restoring a Backup
 
-Use the included cross-platform restore utility (supports `.tar.gz`, `.zip` on both Linux & Windows, and legacy `.enc` AES-256-GCM archives, with built-in zip-slip validation and `.env` overwrite protection):
+Use the included cross-platform restore utility (supports `.tar.gz` and `.zip` on both Linux & Windows, with built-in zip-slip validation and `.env` overwrite protection):
 
 ```bash
 node scripts/restore-backup.js <backup-file> [dest-dir] [--list] [--force]
 ```
 
-> By default, the restore script extracts into a fresh target directory and refuses to overwrite the live repository root or an existing `.env` unless `--force` is passed. See [`docs/backup-encryption.md`](./docs/backup-encryption.md) for details on the `.enc` encryption specification.
+> By default, the restore script extracts into a fresh target directory and refuses to overwrite the live repository root or an existing `.env` unless `--force` is passed.
 
 ---
 
@@ -302,8 +303,9 @@ node scripts/restore-backup.js <backup-file> [dest-dir] [--list] [--force]
 ### Backend
 
 ```bash
-npm test          # Runs the built-in Node test suite (tests/**/*.test.js)
+npm test          # Runs the built-in Node test suite (node --test tests)
 npm run lint      # Runs Oxlint across the backend workspace
+npm run check     # Runs backend lint + tests + frontend lint + frontend build
 ```
 
 Tests run against isolated mock environment variables ([`tests/helpers/env.js`](./tests/helpers/env.js)) and never touch your live `.env` file or connect to Discord.
@@ -329,12 +331,11 @@ npm run lint      # Lint frontend sources with Oxlint
 ├── index.js               # Main multi-account Discord selfbot entry point
 ├── logger.js              # Console + Discord webhook logger
 ├── uptimeMonitor.js       # Endpoint uptime monitoring service
-├── bin/                   # yt-dlp binaries and SHA-256 checksum (bin/yt-dlp.sha256)
 ├── cloner/                # Discord server cloning engine
 ├── commands/              # Modular commands, managers, auto-handlers, and CONTRACT.md
 ├── dashboard/             # Express 5 API, auth/CSRF middleware, and route handlers
 ├── data/                  # Runtime JSON data stores (auto-managed via utils/jsonStore.js)
-├── docs/                  # Security notes and backup encryption documentation
+├── docs/                  # Security notes and operational documentation
 ├── events/                # Discord gateway event handlers
 ├── farming/               # Virtual Fisher & OwO managers + anti-24/7 break scheduler
 ├── music/                 # Lavalink v4 client, event bindings, and per-guild queue
@@ -354,11 +355,9 @@ npm run lint      # Lint frontend sources with Oxlint
 
 - **Garbage Collection Hook**: Explicit `global.gc()` calls in the memory monitor, `!panic`, and cache cleaner only execute when Node.js is launched with `--expose-gc` (e.g., `NODE_OPTIONS=--expose-gc node start.js`). Otherwise, they safely no-op.
 - **Reverse Proxy / Tunnel Binding**: If the dashboard is accessed exclusively through Cloudflare Tunnel (`cloudflared`) or a local reverse proxy, set `HOST=127.0.0.1` and configure `DASHBOARD_ALLOWED_HOSTS` in `.env` so the port is not directly exposed on the host network.
-- **Binary Integrity**: `yt-dlp` binaries in `bin/` are updated manually from official GitHub releases; recorded checksums are stored in `bin/yt-dlp.sha256`.
 - **Single Instance**: Avoid launching multiple instances against the same workspace (`boot.js` enforces a `.runtime/boot.pid` lock automatically).
 - **Further Documentation**:
   - [`docs/security-notes.md`](./docs/security-notes.md) — Runtime security posture, CSRF, sessions, and CVE mitigations.
-  - [`docs/backup-encryption.md`](./docs/backup-encryption.md) — AES-256-GCM backup encryption specification.
   - [`commands/CONTRACT.md`](./commands/CONTRACT.md) — Command architecture and development rules.
   - [`MIGRATION-GUIDE.md`](./MIGRATION-GUIDE.md) — Upgrade and migration notes.
 

@@ -165,8 +165,8 @@ export function LoginPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Password</FormLabel>
-                      <FormControl>
-                        <div className="relative">
+                      <div className="relative">
+                        <FormControl>
                           <Input
                             type={showPassword ? 'text' : 'password'}
                             placeholder="Enter password"
@@ -174,20 +174,20 @@ export function LoginPage() {
                             className="pr-9"
                             {...field}
                           />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            aria-label={showPassword ? 'Hide password' : 'Show password'}
-                            className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
-                          >
-                            {showPassword ? (
-                              <EyeOffIcon aria-hidden="true" className="size-4" />
-                            ) : (
-                              <EyeIcon aria-hidden="true" className="size-4" />
-                            )}
-                          </button>
-                        </div>
-                      </FormControl>
+                        </FormControl>
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
+                        >
+                          {showPassword ? (
+                            <EyeOffIcon aria-hidden="true" className="size-4" />
+                          ) : (
+                            <EyeIcon aria-hidden="true" className="size-4" />
+                          )}
+                        </button>
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}

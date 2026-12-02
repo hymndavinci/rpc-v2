@@ -82,18 +82,34 @@ function OpsStatusSection({ status }: { status: ReturnType<typeof useOpsStatus> 
   )
 }
 
-export function OpsPage() {
-  const sysinfo = useSysinfo()
-  const status = useOpsStatus()
+function UpdatedAgoLabel({ updatedAt }: { updatedAt: number }) {
   const [now, setNow] = useState(() => Date.now())
-
-  const lastUpdatedAt = Math.max(sysinfo.dataUpdatedAt, status.dataUpdatedAt)
-  const isRefreshing = sysinfo.isFetching || status.isFetching
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+      aria-live="off"
+    >
+      <span className="relative flex size-2" aria-hidden="true">
+        <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
+        <span className="relative inline-flex size-2 rounded-full bg-success" />
+      </span>
+      {formatUpdatedAgo(updatedAt, now)}
+    </span>
+  )
+}
+
+export function OpsPage() {
+  const sysinfo = useSysinfo()
+  const status = useOpsStatus()
+
+  const lastUpdatedAt = Math.max(sysinfo.dataUpdatedAt, status.dataUpdatedAt)
+  const isRefreshing = sysinfo.isFetching || status.isFetching
 
   function handleRefresh() {
     void Promise.all([sysinfo.refetch(), status.refetch()])
@@ -106,16 +122,7 @@ export function OpsPage() {
         description="Runtime health, storage, backups, and maintenance tools. Secrets are never shown here."
         actions={
           <>
-            <span
-              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-              aria-live="off"
-            >
-              <span className="relative flex size-2" aria-hidden="true">
-                <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
-                <span className="relative inline-flex size-2 rounded-full bg-success" />
-              </span>
-              {formatUpdatedAgo(lastUpdatedAt, now)}
-            </span>
+            <UpdatedAgoLabel updatedAt={lastUpdatedAt} />
             <Button
               type="button"
               variant="outline"

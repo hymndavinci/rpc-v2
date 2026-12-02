@@ -36,7 +36,7 @@ const {
 const farmingRoutes = require('../dashboard/farming.routes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117, 9118, 9119];
+const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117, 9118, 9119, 9120];
 
 const createdManagers = [fisherSingleton, owoSingleton];
 
@@ -1362,7 +1362,7 @@ describe('FisherManager', () => {
     it('triggers safety pause on repeated unrecognized image/blocking responses from Virtual Fisher', () => {
         const mgr = new FisherManager();
         createdManagers.push(mgr);
-        const acc = 9112;
+        const acc = 9120;
         const client = makeMockClient();
 
         mgr.saveConfig(acc, {

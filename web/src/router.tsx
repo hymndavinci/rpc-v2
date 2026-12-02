@@ -29,11 +29,7 @@ function PageFallback() {
 }
 
 function Page({ children }: { children: ReactNode }) {
-  return (
-    <PageErrorBoundary>
-      <Suspense fallback={<PageFallback />}>{children}</Suspense>
-    </PageErrorBoundary>
-  )
+  return <Suspense fallback={<PageFallback />}>{children}</Suspense>
 }
 
 const RequireSession = lazy(() =>
@@ -129,17 +125,21 @@ const router = createBrowserRouter([
   {
     path: '/login',
     element: (
-      <Page>
-        <LoginPage />
-      </Page>
+      <PageErrorBoundary>
+        <Page>
+          <LoginPage />
+        </Page>
+      </PageErrorBoundary>
     ),
   },
   {
     path: '/',
     element: (
-      <Page>
-        <RequireSession />
-      </Page>
+      <PageErrorBoundary>
+        <Page>
+          <RequireSession />
+        </Page>
+      </PageErrorBoundary>
     ),
     children: [
       { index: true, element: <Page><HomePage /></Page> },
