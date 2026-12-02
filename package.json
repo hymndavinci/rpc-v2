@@ -28,7 +28,7 @@
     "@dank074/discord-video-stream": "^6.0.0",
     "@discordjs/core": "^2.4.0",
     "@discordjs/opus": "^0.10.0",
-    "@discordjs/rest": "^2.6.0",
+    "@discordjs/rest": "^2.6.3",
     "@discordjs/voice": "^0.19.0",
     "@discordjs/ws": "^2.0.4",
     "@distube/ytdl-core": "^5.2.1",
