@@ -490,9 +490,31 @@ function getSession(client, guildId) {
     return activeSessions.get(sessionKey(client, guildId)) || null;
 }
 
-function mergeRawToMp3(tracks, outputPath) {
+const FFMPEG_ENV_ALLOWLIST = ['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT'];
+const FFMPEG_MERGE_TIMEOUT_MS = 120_000;
+const FFMPEG_STDERR_TAIL_BYTES = 4096;
+
+function buildMinimalFfmpegEnv(srcEnv = process.env) {
+    const out = {};
+    for (const key of FFMPEG_ENV_ALLOWLIST) {
+        if (srcEnv && typeof srcEnv[key] === 'string' && srcEnv[key].length > 0) {
+            out[key] = srcEnv[key];
+        }
+    }
+    return out;
+}
+
+function unlinkQuietly(filePath) {
+    try {
+        if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch (_) {}
+}
+
+function mergeRawToMp3(tracks, outputPath, timeoutMs = FFMPEG_MERGE_TIMEOUT_MS) {
     return new Promise((resolve, reject) => {
-        if (tracks.length === 0) return reject(new Error('No tracks to merge'));
+        if (!Array.isArray(tracks) || tracks.length === 0) {
+            return reject(new Error('No tracks to merge'));
+        }
 
         const inputArgs = [];
         tracks.forEach(t => {
@@ -511,9 +533,78 @@ function mergeRawToMp3(tracks, outputPath) {
             ];
         }
 
-        const proc = spawn(ffmpegPath, args);
-        proc.on('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg failed ' + code)));
-        proc.on('error', reject);
+        let settled = false;
+        let killTimer = null;
+        let stderrTail = '';
+
+        const proc = spawn(ffmpegPath, args, {
+            stdio: ['ignore', 'ignore', 'pipe'],
+            shell: false,
+            windowsHide: true,
+            env: buildMinimalFfmpegEnv(),
+        });
+
+        const clearTimers = () => {
+            clearTimeout(timer);
+            if (killTimer) {
+                clearTimeout(killTimer);
+                killTimer = null;
+            }
+        };
+
+        const finishResolve = () => {
+            if (settled) return;
+            settled = true;
+            clearTimers();
+            resolve();
+        };
+
+        const finishReject = (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimers();
+            unlinkQuietly(outputPath);
+            reject(err);
+        };
+
+        if (proc.stderr) {
+            proc.stderr.on('data', (chunk) => {
+                stderrTail = (stderrTail + chunk.toString('utf8')).slice(-FFMPEG_STDERR_TAIL_BYTES);
+            });
+        }
+
+        const timer = setTimeout(() => {
+            try {
+                if (proc.exitCode === null && proc.signalCode === null) {
+                    proc.kill('SIGTERM');
+                }
+            } catch (_) {}
+            killTimer = setTimeout(() => {
+                try {
+                    if (proc.exitCode === null && proc.signalCode === null) {
+                        proc.kill('SIGKILL');
+                    }
+                } catch (_) {}
+            }, 3000);
+            if (typeof killTimer.unref === 'function') killTimer.unref();
+            const detail = stderrTail.trim().split(/\r?\n/).pop();
+            finishReject(new Error(`ffmpeg merge timeout after ${Math.round(timeoutMs / 1000)}s${detail ? `: ${detail}` : ''}`));
+        }, timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+
+        proc.on('error', (err) => {
+            finishReject(err);
+        });
+
+        proc.on('close', (code, signal) => {
+            if (code === 0) {
+                finishResolve();
+            } else {
+                const detail = stderrTail.trim().split(/\r?\n/).pop();
+                const reason = code !== null ? `code ${code}` : `signal ${signal}`;
+                finishReject(new Error(`ffmpeg failed (${reason})${detail ? `: ${detail}` : ''}`));
+            }
+        });
     });
 }
 
@@ -747,7 +838,9 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                     endSilence(userId);
                     return;
                 }
-                if (u.writeStream.writable) u.writeStream.write(SILENCE_FRAME);
+                const stream = u.writeStream;
+                if (!stream || !stream.writable || stream.writableNeedDrain) return;
+                stream.write(SILENCE_FRAME);
             }, 20);
         }
 

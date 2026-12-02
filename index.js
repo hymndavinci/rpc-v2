@@ -6,12 +6,16 @@ process.on('warning', (warning) => {
 });
 
 require('./logger').initLogger();
+const config = require('./utils/config');
+config.logValidation();
+
 const { Client, Options } = require('discord.js-selfbot-v13');
 const fs = require('fs');
 const path = require('path');
 
 const tokenEntries = [];
-const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS || 10);
+const parsedMaxAccounts = Number.parseInt(String(config.MAX_ACCOUNTS ?? 10), 10);
+const MAX_ACCOUNTS = Number.isFinite(parsedMaxAccounts) && parsedMaxAccounts > 0 ? parsedMaxAccounts : 10;
 
 for (let i = 1; i <= MAX_ACCOUNTS; i++) {
     const raw = process.env[`TOKEN_${i}`];
@@ -40,6 +44,7 @@ const { attachLavalinkHandlers } = require('./music/lavalinkEvents');
 
 const clients = [];
 let dashboardStarted = false;
+let dashboardServer = null;
 
 const allowedManager = require('./commands/allowedManager');
 
@@ -83,7 +88,7 @@ const { manager: owoManager, OWO_BOT_ID } = require('./farming/owoManager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
 
-// Mode resource ditentukan entry point:
+// Mode resource ditentukan lewat utils/config.js:
 //   node boot.js  -> boot.js memaksa SLIM_MODE=0 (FULL RESOURCE)
 //   node index.js -> default SLIM MODE (hemat RAM/storage untuk host kecil)
 // Override manual: set SLIM_MODE=0 di .env untuk full walau start via index.js.
@@ -91,10 +96,7 @@ const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
 //   - LOW_MEMORY_MODE dipaksa aktif (cache limits + sweeper agresif)
 //   - boot.js tidak mengunduh browser Chromium (~280MB storage)
 //   - dashboard tidak memasang embedded worker lokal (job SS via worker eksternal)
-const SLIM_MODE = !['0', 'false', 'no', 'off'].includes(
-    String(process.env.SLIM_MODE == null ? '1' : process.env.SLIM_MODE).toLowerCase()
-);
-const LOW_MEMORY_MODE = SLIM_MODE || process.env.LOW_MEMORY_MODE !== '0';
+const { SLIM_MODE, LOW_MEMORY_MODE } = config;
 
 function envList(name) {
     return String(process.env[name] || '')
@@ -184,6 +186,13 @@ function startClient(token, index) {
     client.accountIndex = index;
     client._accountIndex = index;
 
+    client.on('error', (err) => {
+        console.error(`[Akun ${index}] Client error:`, err?.message || err);
+    });
+    client.on('shardError', (err, shardId) => {
+        console.error(`[Akun ${index}] Shard ${shardId} error:`, err?.message || err);
+    });
+
     const voiceStates = {};
     const clientQueue = new Queue();
     clientQueue.client = client;
@@ -267,94 +276,113 @@ function startClient(token, index) {
         console.log(`[Akun ${index}] Loaded ${client.commands.size} commands`);
         console.log(`[Akun ${index}] Prefix: ${client.prefix}`);
 
+        client._startTime = Date.now();
+        clients[index - 1] = client;
+
+        const safeInit = (label, fn) => {
+            Promise.resolve()
+                .then(fn)
+                .catch((err) => {
+                    console.error(`[Akun ${index}] ${label} init error:`, err?.message || err);
+                });
+        };
+
         if (client.lavalink) {
-            client.lavalink.connect(client.user.id);
-            console.log(`[Akun ${index}] Connecting to Lavalink...`);
+            safeInit('Lavalink', () => {
+                client.lavalink.connect(client.user.id);
+                console.log(`[Akun ${index}] Connecting to Lavalink...`);
+            });
         } else {
             console.log(`[Akun ${index}] Lavalink disabled.`);
         }
 
         if (!disabledFor('DISABLE_RPC_ACCOUNTS', index)) {
-            rpcManager.initialize(client, index);
+            safeInit('RPC', () => {
+                const res = rpcManager.initialize(client, index);
 
-            if (client._rpcHeartbeat) clearInterval(client._rpcHeartbeat);
+                if (client._rpcHeartbeat) clearInterval(client._rpcHeartbeat);
 
-            const rpcHeartbeatMs = Math.max(15_000, Number.parseInt(process.env.RPC_HEARTBEAT_MS || '30000', 10) || 30_000);
-            client._rpcHeartbeat = setInterval(async () => {
-                try {
-                    const data = rpcManager.loadData(index);
-                    await rpcManager.setPresence(client, data, index);
-                } catch (e) {
-                    console.error(`[Akun ${index}] RPC heartbeat error:`, e.message);
-                }
-            }, rpcHeartbeatMs);
-            if (typeof client._rpcHeartbeat.unref === 'function') client._rpcHeartbeat.unref();
+                const rpcHeartbeatMs = Math.max(15_000, Number.parseInt(process.env.RPC_HEARTBEAT_MS || '30000', 10) || 30_000);
+                client._rpcHeartbeat = setInterval(async () => {
+                    try {
+                        const data = rpcManager.loadData(index);
+                        await rpcManager.setPresence(client, data, index);
+                    } catch (e) {
+                        console.error(`[Akun ${index}] RPC heartbeat error:`, e.message);
+                    }
+                }, rpcHeartbeatMs);
+                if (typeof client._rpcHeartbeat.unref === 'function') client._rpcHeartbeat.unref();
+
+                return res;
+            });
         } else {
             console.log(`[Akun ${index}] RPC disabled.`);
         }
 
         if (!disabledFor('DISABLE_REACTION_ACCOUNTS', index)) {
-            reactionManager.initialize(client);
+            safeInit('AutoReaction', () => reactionManager.initialize(client));
         } else {
             console.log(`[Akun ${index}] AutoReaction disabled.`);
         }
 
         if (!disabledFor('DISABLE_AI_ACCOUNTS', index)) {
-            aiManager.initialize(client);
+            safeInit('AI', () => aiManager.initialize(client));
         } else {
             console.log(`[Akun ${index}] AI disabled.`);
         }
 
         if (!disabledFor('DISABLE_MIRROR_ACCOUNTS', index)) {
-            mirrorManager.initialize(client);
+            safeInit('Mirror', () => mirrorManager.initialize(client));
         } else {
             console.log(`[Akun ${index}] Mirror disabled.`);
         }
 
         if (!disabledFor('DISABLE_AUTOMSG_ACCOUNTS', index)) {
-            autoMsg.initialize(client);
+            safeInit('AutoMsg', () => autoMsg.initialize(client));
         } else {
             console.log(`[Akun ${index}] AutoMsg disabled.`);
         }
 
         if (!disabledFor('DISABLE_TIMEDMSG_ACCOUNTS', index)) {
-            timedMsg.initialize(client);
+            safeInit('TimedMsg', () => timedMsg.initialize(client));
         } else {
             console.log(`[Akun ${index}] TimedMsg disabled.`);
         }
 
-        waifuManager.initialize(client);
-
-        client._startTime = Date.now();
-        clients[index - 1] = client;
+        safeInit('Waifu', () => waifuManager.initialize(client));
 
         if (!disabledFor('DISABLE_QUEST_WATCHER_ACCOUNTS', index)) {
-            startQuestCatalogWatcher({
+            safeInit('QuestWatcher', () => startQuestCatalogWatcher({
                 token,
                 accountIndex: index,
                 logger: (msg) => console.log(`[Akun ${index}] ${msg}`),
-            });
+            }));
         } else {
             console.log(`[Akun ${index}] QuestWatcher disabled.`);
         }
 
         if (!disabledFor('DISABLE_STREAM_ACCOUNTS', index)) {
-            streamBadgeManager.maybeAutoStart(client, index);
+            safeInit('StreamBadge', () => streamBadgeManager.maybeAutoStart(client, index));
         } else {
             console.log(`[Akun ${index}] StreamBadge disabled.`);
         }
 
         if (!disabledFor('DISABLE_FARMING_ACCOUNTS', index)) {
-            fisherManager.initAccount(index, client);
-            owoManager.initAccount(index, client);
+            safeInit('Fisher', () => fisherManager.initAccount(index, client));
+            safeInit('OwO', () => owoManager.initAccount(index, client));
         } else {
             console.log(`[Akun ${index}] Farming disabled.`);
         }
 
         if (!dashboardStarted) {
-            dashboard(clients);
             dashboardStarted = true;
-            console.log(`[Akun ${index}] Dashboard started (Multi-Account Ready)`);
+            try {
+                dashboardServer = dashboard(clients) || null;
+                console.log(`[Akun ${index}] Dashboard started (Multi-Account Ready)`);
+            } catch (err) {
+                dashboardStarted = false;
+                console.error(`[Akun ${index}] Dashboard start error:`, err?.message || err);
+            }
         }
     });
 
@@ -516,7 +544,7 @@ function handleFatal(kind, error) {
     const forceTimer = setTimeout(() => {
         console.error('[Anti-Crash] Graceful shutdown menggantung, paksa exit(1).');
         process.exit(1);
-    }, 2500);
+    }, 4000);
     if (typeof forceTimer.unref === 'function') forceTimer.unref();
 
     cleanupBeforeExit()
@@ -542,24 +570,14 @@ function withTimeout(promise, ms) {
 
 async function cleanupBeforeExit() {
     try { streamBadgeManager.stopAll({ forceImmediate: true }); } catch (_) {}
-    try { fisherManager.stopAll(); } catch {}
-    try { owoManager.stopAll(); } catch {}
+    try { fisherManager.stopAll(); } catch (_) {}
+    try { owoManager.stopAll(); } catch (_) {}
     for (const c of clients) {
         if (c?._rpcHeartbeat) {
             clearInterval(c._rpcHeartbeat);
             c._rpcHeartbeat = null;
         }
     }
-    // Hanya tutup shared browser bila modul worker benar-benar sudah pernah di-load;
-    // jangan require('./worker/src/runner/base') saat shutdown karena memicu load
-    // playwright/sharp/tesseract secara sinkron dan bikin Ctrl+C macet berdetik-detik.
-    try {
-        const basePath = require.resolve('./worker/src/runner/base');
-        const cachedBase = require.cache[basePath];
-        if (cachedBase && cachedBase.exports && typeof cachedBase.exports.closeSharedBrowser === 'function') {
-            await withTimeout(cachedBase.exports.closeSharedBrowser(), 800);
-        }
-    } catch (_) {}
     try {
         const jobStorePath = require.resolve('./worker/src/jobStore');
         require.cache[jobStorePath]?.exports?.flushSnapshot?.();
@@ -569,34 +587,72 @@ async function cleanupBeforeExit() {
         require.cache[msgCreatePath]?.exports?.flushActivityLog?.();
     } catch (_) {}
     try { require('./utils/jsonStore').flushAll(); } catch (_) {}
+
+    const teardownTasks = [];
+
+    // Hanya tutup shared browser bila modul worker benar-benar sudah pernah di-load;
+    // jangan require('./worker/src/runner/base') saat shutdown karena memicu load
+    // playwright/sharp/tesseract secara sinkron dan bikin Ctrl+C macet berdetik-detik.
+    try {
+        const basePath = require.resolve('./worker/src/runner/base');
+        const cachedBase = require.cache[basePath];
+        if (cachedBase && cachedBase.exports && typeof cachedBase.exports.closeSharedBrowser === 'function') {
+            teardownTasks.push(withTimeout(cachedBase.exports.closeSharedBrowser(), 2500));
+        }
+    } catch (_) {}
+
+    if (dashboardServer && typeof dashboardServer.close === 'function') {
+        teardownTasks.push(
+            withTimeout(
+                new Promise((resolve) => {
+                    try {
+                        dashboardServer.close(() => resolve());
+                    } catch (_) {
+                        resolve();
+                    }
+                }),
+                2500
+            )
+        );
+    }
+
     try {
         const logger = require('./logger');
         if (typeof logger.flushLogQueue === 'function') {
-            await withTimeout(logger.flushLogQueue(), 800);
+            teardownTasks.push(withTimeout(logger.flushLogQueue(), 2500));
         }
     } catch (_) {}
-    await Promise.allSettled(
-        clients.map((c) =>
+
+    for (const c of clients) {
+        if (!c) continue;
+        teardownTasks.push(
             withTimeout(
                 (async () => {
-                    if (c?.lavalink && typeof c.lavalink.destroy === 'function') c.lavalink.destroy();
-                    if (c && typeof c.destroy === 'function') await c.destroy();
+                    if (c.lavalink && typeof c.lavalink.destroy === 'function') c.lavalink.destroy();
+                    if (typeof c.destroy === 'function') await c.destroy();
                 })(),
-                800
+                2500
             )
-        )
-    );
+        );
+    }
+
+    await Promise.allSettled(teardownTasks);
 }
 
+const SHUTDOWN_DUPLICATE_GRACE_MS = 500;
 let _signalShuttingDown = false;
+let _shutdownStartedAt = 0;
 function handleSignalShutdown(signal) {
+    const now = Date.now();
     if (_signalShuttingDown) {
+        if (now - _shutdownStartedAt < SHUTDOWN_DUPLICATE_GRACE_MS) return;
         process.exit(0);
         return;
     }
     _signalShuttingDown = true;
+    _shutdownStartedAt = now;
     console.log(`[Shutdown] Menerima ${signal} — menghentikan stream, flush data, dan menutup client...`);
-    const forceTimer = setTimeout(() => process.exit(0), 1500);
+    const forceTimer = setTimeout(() => process.exit(0), 4000);
     if (typeof forceTimer.unref === 'function') forceTimer.unref();
 
     cleanupBeforeExit()

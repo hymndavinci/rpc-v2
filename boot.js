@@ -87,8 +87,8 @@ function pidAlive(pid) {
   }
   if (alive && process.platform === 'linux') {
     try {
-      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-      if (!cmdline.includes('boot.js')) return false;
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
+      if (!/\bboot(?:\.js)?\b/.test(cmdline)) return false;
     } catch (err) {
       if (err && err.code === 'ENOENT') return false;
     }
@@ -114,10 +114,20 @@ function acquireBootLock() {
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const tmpLockPath = path.join(RUNTIME_DIR, `boot.pid.${process.pid}.${attempt}.tmp`);
     try {
-      lockFd = fs.openSync(LOCK_PATH, 'wx');
-      fs.writeFileSync(lockFd, String(process.pid));
-      return;
+      fs.writeFileSync(tmpLockPath, `${process.pid}\n`, { mode: 0o600 });
+      try {
+        fs.linkSync(tmpLockPath, LOCK_PATH);
+        return;
+      } catch (linkErr) {
+        if (linkErr && ['EPERM', 'EXDEV', 'ENOSYS', 'ENOTSUP'].includes(linkErr.code)) {
+          lockFd = fs.openSync(LOCK_PATH, 'wx');
+          fs.writeFileSync(lockFd, `${process.pid}\n`);
+          return;
+        }
+        throw linkErr;
+      }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
 
@@ -129,6 +139,8 @@ function acquireBootLock() {
 
       warn('stale boot lock found. removing.');
       try { fs.unlinkSync(LOCK_PATH); } catch (_) {}
+    } finally {
+      try { if (fs.existsSync(tmpLockPath)) fs.unlinkSync(tmpLockPath); } catch (_) {}
     }
   }
 
@@ -147,21 +159,6 @@ function releaseBootLock() {
   try {
     if (readPid(LOCK_PATH) === process.pid) fs.unlinkSync(LOCK_PATH);
   } catch (_) {}
-}
-
-function run(cmd, args) {
-  log(`running: ${cmd} ${args.join(' ')}`);
-
-  const result = spawnSync(cmd, args, {
-    stdio: 'inherit',
-    shell: false,
-    cwd: WORK_DIR,
-    env: process.env,
-  });
-
-  if (result.status !== 0) {
-    fail(`failed: ${cmd} ${args.join(' ')}`, result.status || 1);
-  }
 }
 
 function hasChromium(dir) {
@@ -253,9 +250,13 @@ const BOOT_WATCHDOG = ['1', 'true', 'yes', 'on'].includes(
   String(process.env.BOOT_WATCHDOG || '').toLowerCase()
 );
 const BOOT_MAX_RESTARTS = Math.max(0, Number.parseInt(process.env.BOOT_MAX_RESTARTS || '5', 10) || 0);
+const SHUTDOWN_GRACE_MS = 500;
+const KILL_ESCALATION_MS = 8000;
 let restartCount = 0;
 let restartTimer = null;
 let shuttingDown = false;
+let shutdownStartedAt = 0;
+let killEscalationTimer = null;
 
 function stopChild(signal) {
   if (!child || child.killed) return;
@@ -271,8 +272,60 @@ function cancelPendingRestart() {
   }
 }
 
-process.on('SIGINT', () => { shuttingDown = true; cancelPendingRestart(); stopChild('SIGINT'); });
-process.on('SIGTERM', () => { shuttingDown = true; cancelPendingRestart(); stopChild('SIGTERM'); });
+function clearKillEscalation() {
+  if (killEscalationTimer) {
+    clearTimeout(killEscalationTimer);
+    killEscalationTimer = null;
+  }
+}
+
+function scheduleKillEscalation() {
+  if (killEscalationTimer) return;
+  killEscalationTimer = setTimeout(() => {
+    killEscalationTimer = null;
+    if (child && !child.killed) {
+      warn(`child did not exit within ${KILL_ESCALATION_MS / 1000}s after shutdown signal; escalating to SIGKILL.`);
+      try { child.kill('SIGKILL'); } catch (_) {}
+    }
+  }, KILL_ESCALATION_MS);
+  if (typeof killEscalationTimer.unref === 'function') killEscalationTimer.unref();
+}
+
+function handleShutdownSignal(signal) {
+  const now = Date.now();
+  if (shuttingDown) {
+    if (now - shutdownStartedAt < SHUTDOWN_GRACE_MS) return;
+    if (child && !child.killed) {
+      warn(`received second ${signal}; escalating child termination to SIGKILL.`);
+      try { child.kill('SIGKILL'); } catch (_) {}
+    } else {
+      releaseBootLock();
+      process.exit(0);
+    }
+    return;
+  }
+
+  shuttingDown = true;
+  shutdownStartedAt = now;
+  cancelPendingRestart();
+
+  if (!child) {
+    releaseBootLock();
+    process.exit(0);
+  }
+
+  // In a foreground TTY, Ctrl+C (SIGINT) is delivered by the OS to the whole
+  // process group, so the child already receives SIGINT directly; avoid sending
+  // a duplicate SIGINT that would abort the child's graceful shutdown.
+  const childSignaledByTty = signal === 'SIGINT' && Boolean(process.stdin && process.stdin.isTTY);
+  if (!childSignaledByTty) {
+    stopChild(signal);
+  }
+  scheduleKillEscalation();
+}
+
+process.on('SIGINT', () => handleShutdownSignal('SIGINT'));
+process.on('SIGTERM', () => handleShutdownSignal('SIGTERM'));
 process.on('exit', releaseBootLock);
 
 acquireBootLock();
@@ -338,11 +391,13 @@ function startChild() {
 
   child.on('error', (error) => {
     clearTimeout(stableResetTimer);
+    clearKillEscalation();
     fail(`failed to start app: ${error.message}`);
   });
 
   child.on('exit', (code, signal) => {
     clearTimeout(stableResetTimer);
+    clearKillEscalation();
     child = null;
     if (Date.now() - startedAt > 5 * 60 * 1000) {
       restartCount = 0;

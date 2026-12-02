@@ -26,7 +26,8 @@ const { manager: owoManager, OWO_BOT_ID } = require('../farming/owoManager');
 
 const MUSIC_COMMANDS = new Set([
     'play', 'skip', 'stop', 'join', 'left', 'leave', 'queue', 'volume',
-    'seek', 'loop', 'autoplay', 'fav', 'pause', 'resume', 'nowplaying', 'np'
+    'seek', 'loop', 'autoplay', 'fav', 'pause', 'resume', 'nowplaying', 'np',
+    'tts', 'rec'
 ]);
 
 const STREAM_COMMANDS = new Set([
@@ -165,7 +166,8 @@ async function handleMessageCreate(message, ctx) {
             }
         }
 
-        mimicManager.handle(message, client);
+        Promise.resolve(mimicManager.handle(message, client))
+            .catch((err) => console.error('[Mimic] Error:', err?.message || err));
 
         const mentionsMe = message.mentions.users.has(client.user.id);
         const isDm = message.channel.type === 'DM';

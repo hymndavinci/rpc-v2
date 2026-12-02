@@ -26,9 +26,13 @@ const THUMBNAIL_MAX_BYTES = 5 * 1024 * 1024;
 // umum yt-dlp yang aman. Validasi sisi worker tetap ada (defense in depth).
 const AUDIO_FORMATS = ['mp3', 'opus', 'm4a', 'wav', 'flac', 'ogg', 'aac'];
 const VIDEO_FORMATS = ['mp4', 'webm', 'mkv', 'mov', 'avi'];
+const CONVERT_FORMATS = [
+  '3gp', 'aac', 'aiff', 'avi', 'flac', 'gif', 'm4a', 'm4v', 'mkv', 'mov',
+  'mp3', 'mp4', 'oga', 'ogg', 'ogv', 'opus', 'wav', 'webm', 'wma',
+];
 
 function codeBlock(text = '') {
-  const safe = String(text).replace(/```/g, "''' ").slice(0, 3900);
+  const safe = String(text).replace(/```/g, "''' ").slice(0, 1900);
   return `\`\`\`\n${safe}\n\`\`\``;
 }
 
@@ -88,13 +92,18 @@ function clampJobOpts(opts = {}) {
   if (out.height !== undefined) out.height = clampInt(out.height, 240, 3000, 768);
   if (out.crf !== undefined) out.crf = clampInt(out.crf, 0, 51, 23);
   if (out.fps !== undefined) out.fps = clampInt(out.fps, 1, 60, 30);
+  if (out.duration !== undefined) out.duration = clampInt(out.duration, 1, 30, 5);
   if (out.imageCacheTtl !== undefined) out.imageCacheTtl = clampInt(out.imageCacheTtl, 0, 3600000, 60000);
   return out;
 }
 
 function validateMediaFormat(kind, format) {
   const fmt = String(format || '').toLowerCase().trim();
-  const allowed = kind === 'audio' ? AUDIO_FORMATS : VIDEO_FORMATS;
+  const allowed = kind === 'audio'
+    ? AUDIO_FORMATS
+    : kind === 'convert'
+      ? CONVERT_FORMATS
+      : VIDEO_FORMATS;
   if (!allowed.includes(fmt)) {
     return { ok: false, error: `Format tidak didukung: ${format}. Pilihan ${kind}: ${allowed.join(', ')}` };
   }
@@ -308,6 +317,7 @@ async function submitAndPoll(message, label, submitter, onDone, timeoutMs = 9000
   }
 
   const statusMsg = await message.channel.send(codeBlock(`⏳ Submitting ${label}...`));
+  let jobId = null;
 
   try {
     const submitted = await submitter(worker);
@@ -315,18 +325,23 @@ async function submitAndPoll(message, label, submitter, onDone, timeoutMs = 9000
       throw new Error(submitted?.error || 'Worker tidak mengembalikan jobId');
     }
 
-    const jobId = submitted.jobId;
+    jobId = submitted.jobId;
     await statusMsg.edit(codeBlock(`⏳ ${label} queued\nJob ID: ${jobId}`));
 
     const job = await worker.pollJob(jobId, { intervalMs: 2500, timeoutMs });
     const result = job.result || {};
 
     if (typeof onDone === 'function') {
-      return onDone(result, statusMsg, worker, jobId, job);
+      return await onDone(result, statusMsg, worker, jobId, job);
     }
 
-    return statusMsg.edit(codeBlock(JSON.stringify(result, null, 2)));
+    const edited = await statusMsg.edit(codeBlock(JSON.stringify(result, null, 2)));
+    try { await worker.deleteJob(jobId); } catch {}
+    return edited;
   } catch (err) {
+    if (jobId) {
+      try { await worker.deleteJob(jobId); } catch {}
+    }
     console.error(`[WorkerJobUtils] ${label} error:`, err);
     return statusMsg.edit(codeBlock(`❌ ${label} error: ${err.message}`));
   }
@@ -395,6 +410,8 @@ async function runDownloadJob(message, url, type, opts = {}) {
     `\`\`\`\n⏳ Submitting ${type}...\n   ${url.slice(0, 60)}${url.length > 60 ? '…' : ''}\n\`\`\``
   );
 
+  let jobId = null;
+
   try {
     let submitResult;
     if (type === 'audio')      submitResult = await worker.submitAudio(url, jobOpts);
@@ -405,7 +422,7 @@ async function runDownloadJob(message, url, type, opts = {}) {
     if (!submitResult.success)
       return statusMsg.edit(`\`\`\`❌ Gagal submit: ${submitResult.error || 'Unknown'}\`\`\``);
 
-    const jobId = submitResult.jobId;
+    jobId = submitResult.jobId;
     await statusMsg.edit(`\`\`\`\n⏳ Job queued — ID: ${jobId}\n   Waiting..\n\`\`\``);
 
     const job = await pollAndReport(jobId, statusMsg, type.toUpperCase());
@@ -460,6 +477,9 @@ async function runDownloadJob(message, url, type, opts = {}) {
     try { await worker.deleteJob(jobId); } catch {}
 
   } catch (err) {
+    if (jobId) {
+      try { await worker.deleteJob(jobId); } catch {}
+    }
     console.error('[Worker Command] Error:', err);
     try { await statusMsg.edit(`\`\`\`❌ Error: ${err.message}\`\`\``); } catch {}
   }
@@ -483,6 +503,7 @@ module.exports = {
   validateMediaFormat,
   AUDIO_FORMATS,
   VIDEO_FORMATS,
+  CONVERT_FORMATS,
   DEFAULT_MAX_DOWNLOAD_BYTES,
   THUMBNAIL_MAX_BYTES,
 };

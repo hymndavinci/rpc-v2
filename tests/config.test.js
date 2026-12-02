@@ -42,15 +42,36 @@ test('validate() tanpa error dengan env dummy, tapi tidak throw', () => {
     assert.deepEqual(errors, []);
 });
 
-test('validate() melaporkan secret yang hilang (tanpa throw)', () => {
+test('validate() melaporkan secret & APP_USER yang hilang (tanpa throw)', () => {
     const { errors, warnings } = config.validate({
         ...config.config,
         WORKER_SECRET: '',
+        APP_USER: '',
         APP_PASS: '',
         LAVALINK_REST: '',
         LAVALINK_WS: '',
     });
     assert.ok(errors.some((e) => e.includes('WORKER_SECRET')), errors.join('; '));
+    assert.ok(warnings.some((w) => w.includes('APP_USER')), warnings.join('; '));
     assert.ok(warnings.some((w) => w.includes('APP_PASS')), warnings.join('; '));
     assert.ok(warnings.some((w) => w.includes('LAVALINK')), warnings.join('; '));
+});
+
+test('parseTrustProxyEnv memparsing nilai TRUST_PROXY dengan aman', () => {
+    const prev = process.env.TRUST_PROXY;
+    try {
+        delete process.env.TRUST_PROXY;
+        assert.equal(config.parseTrustProxyEnv('TRUST_PROXY', false), false);
+        process.env.TRUST_PROXY = '1';
+        assert.equal(config.parseTrustProxyEnv('TRUST_PROXY', false), 1);
+        process.env.TRUST_PROXY = 'true';
+        assert.equal(config.parseTrustProxyEnv('TRUST_PROXY', false), 1);
+        process.env.TRUST_PROXY = 'loopback';
+        assert.equal(config.parseTrustProxyEnv('TRUST_PROXY', false), 'loopback');
+        process.env.TRUST_PROXY = 'false';
+        assert.equal(config.parseTrustProxyEnv('TRUST_PROXY', false), false);
+    } finally {
+        if (prev === undefined) delete process.env.TRUST_PROXY;
+        else process.env.TRUST_PROXY = prev;
+    }
 });

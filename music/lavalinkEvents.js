@@ -25,9 +25,48 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
         }
     };
 
-    const advanceAfterTrackEvent = async (guildId, { reason = 'finished', skipLoop = false, failedTrackEncoded = null } = {}) => {
+    const guildTransitionLocks = new Map();
+
+    const withGuildTransitionLock = (guildId, fn) => {
+        const gid = String(guildId || '');
+        const prev = guildTransitionLocks.get(gid) || Promise.resolve();
+        const run = prev.then(() => fn(), () => fn());
+        const tail = run.then(() => {}, () => {});
+        guildTransitionLocks.set(gid, tail);
+        tail.finally(() => {
+            if (guildTransitionLocks.get(gid) === tail) {
+                guildTransitionLocks.delete(gid);
+            }
+        });
+        return run;
+    };
+
+    const _advanceAfterTrackEventUnlocked = async (
+        guildId,
+        { reason = 'finished', skipLoop = false, failedTrackEncoded = null, expectedTrackEncoded = null } = {}
+    ) => {
         const queue = clientQueue.get(guildId);
         if (!queue) return;
+
+        // Guard inside the per-guild transition lock so stale or duplicate events never skip newly started tracks
+        if (
+            expectedTrackEncoded
+            && queue.nowPlaying?.encoded
+            && expectedTrackEncoded !== queue.nowPlaying.encoded
+        ) {
+            return;
+        }
+        if (
+            reason === 'loadFailed'
+            && expectedTrackEncoded
+            && !failedTrackEncoded
+            && queue._lastFailedTrackEncoded === expectedTrackEncoded
+            && (Date.now() - (queue._lastFailedAt || 0)) < 10000
+        ) {
+            queue._lastFailedTrackEncoded = null;
+            queue._lastFailedAt = 0;
+            return;
+        }
 
         if (queue.nowPlaying) {
             if (reason === 'loadFailed' || skipLoop) {
@@ -103,6 +142,9 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
             queue.nowPlaying = null;
         }
     };
+
+    const advanceAfterTrackEvent = (guildId, options = {}) =>
+        withGuildTransitionLock(guildId, () => _advanceAfterTrackEventUnlocked(guildId, options));
 
     client.ws.on('VOICE_STATE_UPDATE', (packet) => {
         if (!packet || !client.user || packet.user_id !== client.user.id) return;
@@ -239,6 +281,7 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
                     reason: 'loadFailed',
                     skipLoop: true,
                     failedTrackEncoded: failedEncoded || queue.nowPlaying?.encoded || null,
+                    expectedTrackEncoded: failedEncoded,
                 });
             } catch (err) {
                 console.error(`[Akun ${index}] [TrackException Handler Error]:`, err);
@@ -259,6 +302,7 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
                     reason: 'loadFailed',
                     skipLoop: true,
                     failedTrackEncoded: stuckEncoded || queue.nowPlaying?.encoded || null,
+                    expectedTrackEncoded: stuckEncoded,
                 });
             } catch (err) {
                 console.error(`[Akun ${index}] [TrackStuck Handler Error]:`, err);
@@ -272,8 +316,12 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
                     const queue = clientQueue.get(evt.guildId);
                     if (!queue) return;
 
-                    // Prevent double-skipping when TrackExceptionEvent/TrackStuckEvent already advanced this track
                     const endedEncoded = evt.track?.encoded || null;
+                    if (evt.reason === 'finished' && evt.track?.encoded && queue.nowPlaying?.encoded && evt.track.encoded !== queue.nowPlaying.encoded) {
+                        return;
+                    }
+
+                    // Prevent double-skipping when TrackExceptionEvent/TrackStuckEvent already advanced this track
                     if (
                         evt.reason === 'loadFailed'
                         && endedEncoded
@@ -285,7 +333,10 @@ function attachLavalinkHandlers(client, { index, clientQueue, voiceStates }) {
                         return;
                     }
 
-                    await advanceAfterTrackEvent(evt.guildId, { reason: evt.reason });
+                    await advanceAfterTrackEvent(evt.guildId, {
+                        reason: evt.reason,
+                        expectedTrackEncoded: endedEncoded,
+                    });
                 }
             } catch (err) {
                 console.error(`[Akun ${index}] [TrackEnd Error]:`, err);

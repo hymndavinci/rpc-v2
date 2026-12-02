@@ -281,7 +281,7 @@ async function buildCompact(message, client) {
   const guilds = client?.guilds?.cache?.size ?? 0;
   const users = client?.users?.cache?.size ?? 0;
   const ping = client?.ws?.ping;
-  const queueSize = client?.queueManager?.get?.(message.guild?.id)?.tracks?.length ?? 0;
+  const queueSize = client?.queueManager?.get?.(message.guild?.id)?.songs?.length ?? 0;
 
   const lines = [
     '╭─ HYMN+ STATS',

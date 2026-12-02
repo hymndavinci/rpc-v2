@@ -1,6 +1,7 @@
 const gTTS = require('gtts');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { manager: streamBadgeManager } = require('../streaming/manager');
 const recService = require('./recService');
 const voiceOwnership = require('../utils/voiceOwnership');
@@ -37,8 +38,12 @@ if (!process.env.FFMPEG_PATH) {
 
 const audioPlayers = new Map();
 
+function playerKey(client, guildId) {
+    return `${client?.user?.id || 'default'}:${guildId}`;
+}
+
 function getAudioPlayer(client, guildId) {
-    const key = `${client?.user?.id || 'default'}:${guildId}`;
+    const key = playerKey(client, guildId);
     if (!audioPlayers.has(key)) {
         const { createAudioPlayer, NoSubscriberBehavior } = getVoice();
         const player = createAudioPlayer({
@@ -55,10 +60,25 @@ function getAudioPlayer(client, guildId) {
     return audioPlayers.get(key);
 }
 
+function cleanupAudioPlayer(client, guildId) {
+    const key = playerKey(client, guildId);
+    const player = audioPlayers.get(key);
+    if (player) {
+        audioPlayers.delete(key);
+        try { player.stop(true); } catch {}
+        try {
+            if (typeof player.removeAllListeners === 'function') {
+                player.removeAllListeners();
+            }
+        } catch {}
+    }
+}
+
 async function speak(message, client) {
     if (!message.content) return;
 
-    const tempFileName = `tts_${message.guild.id}_${Date.now()}.mp3`;
+    const suffix = crypto.randomBytes(4).toString('hex');
+    const tempFileName = `tts_${message.guild.id}_${Date.now()}_${suffix}.mp3`;
     const tempPath = path.join(__dirname, '..', 'data', 'temp', tempFileName);
 
     const tempDir = path.dirname(tempPath);
@@ -66,58 +86,85 @@ async function speak(message, client) {
         fs.mkdirSync(tempDir, { recursive: true });
     }
 
+    const unlinkTemp = () => {
+        try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (_) {}
+    };
+
     try {
         const text = message.content;
         const gtts = new gTTS(text, 'en');
 
-        gtts.save(tempPath, async (err, result) => {
-            if (err) {
-                console.error('[TTS] Save Error:', err);
-                try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
-                return;
-            }
-
-            try {
-                const { getVoiceConnection, createAudioResource, AudioPlayerStatus } = getVoice();
-                const connection = getVoiceConnection(message.guild.id, client.user.id);
-                if (!connection) {
-                    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
-                    if (client.ttsMap) client.ttsMap.delete(message.guild.id);
-                    voiceOwnership.release(client, message.guild.id, 'tts');
-                    return;
-                }
-
-                const player = getAudioPlayer(client, message.guild.id);
-                connection.subscribe(player);
-
-                const resource = createAudioResource(tempPath, {
-                    inlineVolume: true
-                });
-                resource.volume.setVolume(1);
-
-                player.play(resource);
-
-                const MAX_TTS_DURATION = 60000;
-                const safetyCleanup = setTimeout(() => {
-                    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
-                }, MAX_TTS_DURATION);
-
-                const cleanup = () => {
-                    clearTimeout(safetyCleanup);
-                    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) {}
-                };
-
-                player.once(AudioPlayerStatus.Idle, cleanup);
-                player.once('error', cleanup);
-
-            } catch (playError) {
-                console.error('[TTS] Play Error:', playError);
-                try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) { }
-            }
+        await new Promise((resolve, reject) => {
+            gtts.save(tempPath, (err) => {
+                if (err) reject(err);
+                else resolve();
+            });
         });
 
+        const { getVoiceConnection, createAudioResource, AudioPlayerStatus, VoiceConnectionStatus } = getVoice();
+        const connection = getVoiceConnection(message.guild.id, client.user.id);
+        const connStatus = connection?.state?.status;
+        const connClosed = Boolean(
+            VoiceConnectionStatus && (
+                connStatus === VoiceConnectionStatus.Destroyed ||
+                connStatus === VoiceConnectionStatus.Disconnected
+            )
+        );
+        if (!connection || connClosed) {
+            unlinkTemp();
+            cleanupAudioPlayer(client, message.guild.id);
+            if (client.ttsMap) client.ttsMap.delete(message.guild.id);
+            voiceOwnership.release(client, message.guild.id, 'tts');
+            return;
+        }
+
+        const player = getAudioPlayer(client, message.guild.id);
+        connection.subscribe(player);
+
+        const resource = createAudioResource(tempPath, {
+            inlineVolume: true
+        });
+        resource.volume.setVolume(1);
+
+        const MAX_TTS_DURATION = 60000;
+        let cleaned = false;
+        let safetyCleanup = null;
+
+        const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            if (safetyCleanup) {
+                clearTimeout(safetyCleanup);
+                safetyCleanup = null;
+            }
+            try {
+                if (typeof player.off === 'function') {
+                    player.off(AudioPlayerStatus.Idle, cleanup);
+                    player.off('error', cleanup);
+                } else if (typeof player.removeListener === 'function') {
+                    player.removeListener(AudioPlayerStatus.Idle, cleanup);
+                    player.removeListener('error', cleanup);
+                }
+            } catch (_) {}
+            unlinkTemp();
+        };
+
+        safetyCleanup = setTimeout(cleanup, MAX_TTS_DURATION);
+        if (typeof safetyCleanup.unref === 'function') safetyCleanup.unref();
+
+        player.once(AudioPlayerStatus.Idle, cleanup);
+        player.once('error', cleanup);
+
+        try {
+            player.play(resource);
+        } catch (playErr) {
+            cleanup();
+            throw playErr;
+        }
     } catch (error) {
+        unlinkTemp();
         console.error('[TTS] Execution Error:', error);
+        throw error;
     }
 }
 
@@ -216,13 +263,30 @@ module.exports = {
 
             try {
                 const targetGuild = targetVC.guild || message.guild;
-                joinVoiceChannel({
+                const connection = joinVoiceChannel({
                     channelId: targetVC.id,
                     guildId: targetGuild.id,
                     group: client.user.id,
                     adapterCreator: targetGuild.voiceAdapterCreator,
                     selfDeaf: false,
                 });
+
+                const { VoiceConnectionStatus } = getVoice();
+                if (connection && typeof connection.on === 'function' && VoiceConnectionStatus) {
+                    const onVoiceDisconnect = () => {
+                        cleanupAudioPlayer(client, guildId);
+                        if (voiceOwnership.getOwner(client, guildId) === 'tts') {
+                            if (client.ttsMap) client.ttsMap.delete(guildId);
+                            voiceOwnership.release(client, guildId, 'tts');
+                        }
+                    };
+                    if (VoiceConnectionStatus.Destroyed && typeof connection.once === 'function') {
+                        connection.once(VoiceConnectionStatus.Destroyed, onVoiceDisconnect);
+                    }
+                    if (VoiceConnectionStatus.Disconnected) {
+                        connection.on(VoiceConnectionStatus.Disconnected, onVoiceDisconnect);
+                    }
+                }
 
                 voiceOwnership.claim(client, guildId, 'tts', targetVC.id);
 
@@ -239,6 +303,7 @@ module.exports = {
 
         } else if (mode === 'off') {
             if (client.ttsMap) client.ttsMap.delete(guildId);
+            cleanupAudioPlayer(client, guildId);
 
             if (voiceOwnership.getOwner(client, guildId) === 'tts') {
                 try {

@@ -32,6 +32,10 @@ class Queue {
         this._autoplayInFlight = new Set();
     }
 
+    has(guildId) {
+        return this.queues.has(guildId);
+    }
+
     get(guildId) {
         return this.queues.get(guildId);
     }

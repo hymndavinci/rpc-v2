@@ -47,8 +47,9 @@ function removeAllowedUser(userId) {
 }
 
 function isAllowed(userId) {
-    // Pakai cache — ga baca disk sama sekali
-    return loadData().allowedUsers.includes(userId);
+    // Pakai cache read-only — ga baca disk & ga deep-clone setiap pesan
+    const data = typeof store.peek === 'function' ? store.peek() : store.get();
+    return Array.isArray(data?.allowedUsers) && data.allowedUsers.includes(userId);
 }
 
 module.exports = {

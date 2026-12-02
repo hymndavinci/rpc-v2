@@ -76,6 +76,23 @@ function createStore(filePath, options = {}) {
         }
     }
 
+    function backupCorruptFile() {
+        try {
+            if (!fs.existsSync(file)) return null;
+            const backupPath = `${file}.corrupt.${Date.now()}`;
+            try {
+                fs.renameSync(file, backupPath);
+            } catch (_) {
+                fs.copyFileSync(file, backupPath);
+            }
+            console.warn(`[jsonStore] Preserved corrupt ${path.basename(file)} as ${path.basename(backupPath)}`);
+            return backupPath;
+        } catch (backupErr) {
+            console.error(`[jsonStore] Failed to preserve corrupt ${path.basename(file)}:`, backupErr && backupErr.message ? backupErr.message : backupErr);
+            return null;
+        }
+    }
+
     function loadFromDisk() {
         try {
             if (!fs.existsSync(file)) {
@@ -83,12 +100,24 @@ function createStore(filePath, options = {}) {
             } else {
                 fileExisted = true;
                 const raw = fs.readFileSync(file, 'utf8');
-                cache = raw.trim() ? JSON.parse(raw) : freshDefault(options.defaultValue);
+                if (raw.trim()) {
+                    try {
+                        cache = JSON.parse(raw);
+                    } catch (parseErr) {
+                        backupCorruptFile();
+                        throw parseErr;
+                    }
+                } else {
+                    cache = freshDefault(options.defaultValue);
+                }
             }
             if (normalize) cache = normalize(cache);
         } catch (err) {
             report(err);
             cache = freshDefault(options.defaultValue);
+            if (normalize) {
+                try { cache = normalize(cache); } catch (_) {}
+            }
         }
         loaded = true;
         return cache;
@@ -141,6 +170,11 @@ function createStore(filePath, options = {}) {
         /** Deep clone dari nilai tersimpan (aman dimutasi pemanggil). */
         get() {
             return clone(ensureLoaded());
+        },
+
+        /** Referensi langsung ke cache internal (READ-ONLY — jangan dimutasi). */
+        peek() {
+            return ensureLoaded();
         },
 
         /** Ganti nilai tersimpan (di-clone), flush di-debounce. */

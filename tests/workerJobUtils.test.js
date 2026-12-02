@@ -21,7 +21,7 @@ const {
 
 test('codeBlock membungkus + memotong + menetralkan backtick', () => {
     assert.equal(codeBlock('hi'), '```\nhi\n```');
-    assert.ok(codeBlock('a'.repeat(5000)).length <= 3900 + 10);
+    assert.ok(codeBlock('a'.repeat(5000)).length <= 1900 + 10);
     assert.ok(!codeBlock('x```y').includes('```y'));
 });
 

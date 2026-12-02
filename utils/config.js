@@ -43,21 +43,36 @@ function parseStringEnv(name, fallback = '') {
     return String(raw).trim();
 }
 
+function parseTrustProxyEnv(name = 'TRUST_PROXY') {
+    const raw = process.env[name];
+    if (raw == null || String(raw).trim() === '') return false;
+    const trimmed = String(raw).trim();
+    const lower = trimmed.toLowerCase();
+    if (lower === 'false' || lower === '0' || lower === 'no' || lower === 'off') return false;
+    if (lower === 'true' || lower === '1' || lower === 'yes' || lower === 'on') return 1;
+    if (/^\d+$/.test(trimmed)) return Number.parseInt(trimmed, 10);
+    return trimmed;
+}
+
 // ── Port ────────────────────────────────────────────────────────────────────
 // SATU default untuk seluruh backend: 2105. Jangan tulis `|| 2105` / `|| 3000`
 // di tempat lain — pakai `config.PORT`.
-// (dashboard/index.js masih punya default sendiri 3000 — lihat laporan Area 4;
-//  perlu diubah ke config.PORT oleh koordinator karena file itu milik Area 2.)
 const PORT = parseIntEnv('PORT', 2105);
 
 const LOCAL_WORKER_URL = (parseStringEnv('LOCAL_WORKER_URL') ||
     `http://127.0.0.1:${PORT}/worker-api`).replace(/\/$/, '');
+
+const SLIM_MODE = !['0', 'false', 'no', 'off'].includes(
+    String(process.env.SLIM_MODE == null ? '1' : process.env.SLIM_MODE).toLowerCase()
+);
+const LOW_MEMORY_MODE = SLIM_MODE || parseBoolEnv('LOW_MEMORY_MODE', true);
 
 const config = {
     // Server / dashboard
     PORT,
     HOST: parseStringEnv('HOST', '0.0.0.0'),
     NODE_ENV: parseStringEnv('NODE_ENV', 'production'),
+    TRUST_PROXY: parseTrustProxyEnv('TRUST_PROXY'),
 
     // Dashboard auth
     APP_USER: parseStringEnv('APP_USER', ''),
@@ -115,10 +130,8 @@ const config = {
     SS_IMAGE_CACHE_TTL_MS: parseIntEnv('SS_IMAGE_CACHE_TTL_MS', 60000),
 
     // Resource mode
-    SLIM_MODE: !['0', 'false', 'no', 'off'].includes(
-        String(process.env.SLIM_MODE == null ? '1' : process.env.SLIM_MODE).toLowerCase()
-    ),
-    LOW_MEMORY_MODE: parseBoolEnv('LOW_MEMORY_MODE', true),
+    SLIM_MODE,
+    LOW_MEMORY_MODE,
 };
 
 /**
@@ -140,6 +153,10 @@ function validate(cfg = config) {
 
     if (!cfg.WORKER_SECRET) {
         errors.push('WORKER_SECRET tidak diset — worker API tidak aman / command worker tidak jalan. Set nilai acak yang panjang di .env.');
+    }
+
+    if (!cfg.APP_USER) {
+        warnings.push('APP_USER tidak diset — dashboard tidak bisa login.');
     }
 
     if (!cfg.APP_PASS) {
@@ -180,6 +197,7 @@ module.exports = {
     parseBoolEnv,
     parseListEnv,
     parseStringEnv,
+    parseTrustProxyEnv,
     validate,
     logValidation,
 };

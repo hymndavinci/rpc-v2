@@ -1,12 +1,19 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 const axios = require('axios');
 const FormData = require('form-data');
-const crypto = require('crypto');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const TIMEOUT = Number(process.env.MIRROR_TIMEOUT_MS || 120000);
-const MAX_SIZE_MB = Number(process.env.MIRROR_MAX_SIZE_MB || 512);
+const parsedMaxMb = Number(process.env.MIRROR_MAX_SIZE_MB);
+const MAX_SIZE_MB = Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? parsedMaxMb : 150;
 const MAX_SIZE = MAX_SIZE_MB * 1024 * 1024;
 const MAX_REDIRECTS = 5;
+const MAX_UPLOAD_CONCURRENCY = 2;
+const MAX_UPLOAD_RESPONSE_BYTES = 1024 * 1024;
 
 let _urlGuard = null;
 function getUrlGuard() {
@@ -41,6 +48,15 @@ function filenameFromUrl(url) {
     if (last && last.includes('.')) return safeName(last);
   } catch {}
   return `mirror-${Date.now()}.bin`;
+}
+
+async function cleanupFile(file) {
+  if (!file) return;
+  if (typeof file.cleanup === 'function') {
+    await file.cleanup().catch(() => {});
+  } else if (file._managedTemp && file.filePath) {
+    await fs.promises.unlink(file.filePath).catch(() => {});
+  }
 }
 
 async function downloadUrl(url, filename) {
@@ -78,41 +94,45 @@ async function downloadUrl(url, filename) {
     throw new Error(`file kegedean (${sizeHuman(declared)}), limit ${MAX_SIZE_MB} MB`);
   }
 
-  const buffer = await new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    let settled = false;
-    const finishResolve = (val) => {
-      if (settled) return;
-      settled = true;
-      resolve(val);
-    };
-    const finishReject = (err) => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    };
+  const tmpPath = path.join(
+    os.tmpdir(),
+    `hymn-mirror-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tmp`
+  );
+  let total = 0;
 
-    res.data.on('data', (chunk) => {
-      if (settled) return;
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      total += buf.length;
+  const limiter = new Transform({
+    transform(chunk, _encoding, cb) {
+      total += chunk.length;
       if (total > MAX_SIZE) {
-        finishReject(new Error(`file kegedean (${sizeHuman(total)}), limit ${MAX_SIZE_MB} MB`));
-        res.data.destroy();
+        cb(new Error(`file kegedean (${sizeHuman(total)}), limit ${MAX_SIZE_MB} MB`));
         return;
       }
-      chunks.push(buf);
-    });
-    res.data.on('end', () => finishResolve(Buffer.concat(chunks)));
-    res.data.on('error', (err) => finishReject(err));
+      cb(null, chunk);
+    },
   });
 
+  try {
+    await pipeline(res.data, limiter, fs.createWriteStream(tmpPath));
+  } catch (err) {
+    try { res.data?.destroy?.(); } catch (_) {}
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    await fs.promises.unlink(tmpPath).catch(() => {});
+  };
+
   return {
-    buffer,
+    filePath: tmpPath,
     filename: safeName(filename || filenameFromUrl(currentUrl)),
     contentType: res.headers['content-type'] || 'application/octet-stream',
-    size: buffer.length,
+    size: total,
+    _managedTemp: true,
+    cleanup,
   };
 }
 
@@ -129,19 +149,46 @@ async function getInputFile(message, args = []) {
   return downloadUrl(att.url, att.name || filenameFromUrl(att.url));
 }
 
+function openFileUploadBody(file) {
+  if (file?.filePath) {
+    const stream = fs.createReadStream(file.filePath);
+    const knownLength = Number.isFinite(file.size) ? file.size : fs.statSync(file.filePath).size;
+    return {
+      body: stream,
+      knownLength,
+      close: () => {
+        try { stream.destroy(); } catch (_) {}
+      },
+    };
+  }
+  if (Buffer.isBuffer(file?.buffer)) {
+    return {
+      body: file.buffer,
+      knownLength: file.buffer.length,
+      close: () => {},
+    };
+  }
+  throw new Error('file tidak valid');
+}
+
 async function postMultipart(url, fields, fileField, file, extraHeaders = {}) {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields || {})) form.append(k, v);
-  form.append(fileField, file.buffer, { filename: file.filename, contentType: file.contentType, knownLength: file.buffer.length });
-  const res = await axios.post(url, form, {
-    headers: { ...form.getHeaders(), 'User-Agent': UA, Accept: 'application/json,text/plain,*/*', ...extraHeaders },
-    timeout: TIMEOUT,
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-    validateStatus: () => true,
-  });
-  if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-  return res.data;
+  const { body, knownLength, close } = openFileUploadBody(file);
+  try {
+    form.append(fileField, body, { filename: file.filename, contentType: file.contentType, knownLength });
+    const res = await axios.post(url, form, {
+      headers: { ...form.getHeaders(), 'User-Agent': UA, Accept: 'application/json,text/plain,*/*', ...extraHeaders },
+      timeout: TIMEOUT,
+      maxBodyLength: Infinity,
+      maxContentLength: MAX_UPLOAD_RESPONSE_BYTES,
+      validateStatus: () => true,
+    });
+    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+    return res.data;
+  } finally {
+    close();
+  }
 }
 
 async function uploadTmpFiles(file) {
@@ -168,15 +215,23 @@ async function uploadGofile(file) {
 
 async function uploadPixeldrain(file) {
   const form = new FormData();
-  form.append('file', file.buffer, { filename: file.filename, contentType: file.contentType, knownLength: file.buffer.length });
-  const res = await axios.post('https://pixeldrain.com/api/file', form, {
-    headers: { ...form.getHeaders(), 'User-Agent': UA }, timeout: TIMEOUT,
-    maxBodyLength: Infinity, maxContentLength: Infinity, validateStatus: () => true,
-  });
-  if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-  const id = res.data?.id;
-  if (!id) throw new Error('no id');
-  return `https://pixeldrain.com/u/${id}`;
+  const { body, knownLength, close } = openFileUploadBody(file);
+  try {
+    form.append('file', body, { filename: file.filename, contentType: file.contentType, knownLength });
+    const res = await axios.post('https://pixeldrain.com/api/file', form, {
+      headers: { ...form.getHeaders(), 'User-Agent': UA },
+      timeout: TIMEOUT,
+      maxBodyLength: Infinity,
+      maxContentLength: MAX_UPLOAD_RESPONSE_BYTES,
+      validateStatus: () => true,
+    });
+    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+    const id = res.data?.id;
+    if (!id) throw new Error('no id');
+    return `https://pixeldrain.com/u/${id}`;
+  } finally {
+    close();
+  }
 }
 
 async function uploadTelegraph(file) {
@@ -186,7 +241,7 @@ async function uploadTelegraph(file) {
   throw new Error('no url');
 }
 
-const PROVIDERS = {
+const RAW_PROVIDERS = {
   gofile: uploadGofile,
   pixeldrain: uploadPixeldrain,
   catbox: uploadCatbox,
@@ -194,11 +249,45 @@ const PROVIDERS = {
   telegraph: uploadTelegraph,
 };
 
+const PROVIDERS = Object.fromEntries(
+  Object.entries(RAW_PROVIDERS).map(([name, fn]) => [
+    name,
+    async function uploadSingleProvider(file) {
+      try {
+        return await fn(file);
+      } finally {
+        await cleanupFile(file);
+      }
+    },
+  ])
+);
+
 async function uploadMany(file, names = ['gofile', 'pixeldrain', 'catbox', 'tmpfiles']) {
-  const results = await Promise.allSettled(names.map(async (name) => ({ name, url: await PROVIDERS[name](file) })));
-  return results.map((r, i) => r.status === 'fulfilled'
-    ? r.value
-    : { name: names[i], error: r.reason?.message || 'failed' });
+  const results = new Array(names.length);
+  let nextIdx = 0;
+
+  async function worker() {
+    while (nextIdx < names.length) {
+      const idx = nextIdx++;
+      const name = names[idx];
+      try {
+        const fn = RAW_PROVIDERS[name];
+        if (typeof fn !== 'function') throw new Error(`unknown provider: ${name}`);
+        const url = await fn(file);
+        results[idx] = { name, url };
+      } catch (err) {
+        results[idx] = { name, error: err?.message || 'failed' };
+      }
+    }
+  }
+
+  try {
+    const workerCount = Math.min(MAX_UPLOAD_CONCURRENCY, Math.max(1, names.length));
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    return results;
+  } finally {
+    await cleanupFile(file);
+  }
 }
 
 function providerLabel(name = '') {
@@ -233,6 +322,7 @@ module.exports = {
   getInputFile,
   downloadUrl,
   uploadMany,
+  cleanupFile,
   formatMirrorResult,
   sizeHuman,
   safeName,

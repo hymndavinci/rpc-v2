@@ -34,6 +34,12 @@ function redactSecrets(text) {
     return out;
 }
 
+function redactArg(arg) {
+    if (typeof arg === 'string') return redactSecrets(arg);
+    if (arg instanceof Error) return redactSecrets(arg.stack || arg.message || String(arg));
+    return arg;
+}
+
 function formatMessage(args) {
     return args.map(arg => {
         if (typeof arg === 'object') {
@@ -60,6 +66,7 @@ const MAX_QUEUE = 500; // batas darurat: log tertua dibuang bila antrean penuh
 
 const logQueue = []; // { type, content, count, firstAt }
 let flushTimer = null;
+let flushInFlight = null;
 
 function enqueueLog(type, content) {
     const clean = redactSecrets(content);
@@ -87,6 +94,7 @@ function sendToWebhook(content, type) {
 }
 
 function flushLogQueue() {
+    if (flushInFlight) return flushInFlight;
     if (logQueue.length === 0) return Promise.resolve();
     const webhookUrl = process.env.WEBHOOK;
     if (!webhookUrl) {
@@ -140,14 +148,17 @@ function flushLogQueue() {
 
     const payload = { embeds };
 
+    const http = require('http');
     const https = require('https');
     const { URL } = require('url');
 
-    return new Promise((resolve) => {
-        let settled = false;
+    let settled = false;
+    let currentPromise = null;
+    currentPromise = new Promise((resolve) => {
         const done = () => {
             if (!settled) {
                 settled = true;
+                if (flushInFlight && flushInFlight === currentPromise) flushInFlight = null;
                 resolve();
             }
         };
@@ -155,8 +166,14 @@ function flushLogQueue() {
         try {
             const payloadStr = JSON.stringify(payload);
             const parsedUrl = new URL(webhookUrl);
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+                throw new Error(`Unsupported webhook protocol: ${parsedUrl.protocol}`);
+            }
+            const isHttp = parsedUrl.protocol === 'http:';
+            const transport = isHttp ? http : https;
             const options = {
                 hostname: parsedUrl.hostname,
+                port: parsedUrl.port ? Number(parsedUrl.port) : (isHttp ? 80 : 443),
                 path: parsedUrl.pathname + parsedUrl.search,
                 method: 'POST',
                 headers: {
@@ -165,7 +182,7 @@ function flushLogQueue() {
                 }
             };
 
-            const req = https.request(options, (res) => {
+            const req = transport.request(options, (res) => {
                 // 429 dari Discord: jangan kirim ulang batch yang sama (log boleh
                 // hilang, socket churn tidak). Batch berikutnya jalan normal.
                 res.resume();
@@ -179,7 +196,7 @@ function flushLogQueue() {
             });
 
             req.on('error', (err) => {
-                originalError('Failed to send log to webhook:', err.message);
+                originalError('Failed to send log to webhook:', redactSecrets(err.message));
                 done();
             });
 
@@ -188,27 +205,30 @@ function flushLogQueue() {
             req.write(payloadStr);
             req.end();
         } catch (err) {
-            originalError('Failed to send log to webhook url error:', err.message);
+            originalError('Failed to send log to webhook url error:', redactSecrets(err.message));
             done();
         }
     });
+
+    if (!settled) flushInFlight = currentPromise;
+    return currentPromise;
 }
 
 function initLogger() {
     console.log = function (...args) {
-        originalLog.apply(console, args);
+        originalLog.apply(console, args.map(redactArg));
         if (!process.env.WEBHOOK) return;
         sendToWebhook(formatMessage(args), 'log');
     };
 
     console.error = function (...args) {
-        originalError.apply(console, args);
+        originalError.apply(console, args.map(redactArg));
         if (!process.env.WEBHOOK) return;
         sendToWebhook(formatMessage(args), 'error');
     };
 
     console.warn = function (...args) {
-        originalWarn.apply(console, args);
+        originalWarn.apply(console, args.map(redactArg));
         if (!process.env.WEBHOOK) return;
         sendToWebhook(formatMessage(args), 'warn');
     };
