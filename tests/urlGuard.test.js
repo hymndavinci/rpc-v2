@@ -33,9 +33,14 @@ test('isSafeHttpUrlSync: skema + host literal', () => {
     assert.equal(isSafeHttpUrlSync(''), false);
 });
 
-test('assertPublicHttpUrl menolak IP private tanpa DNS', async () => {
+test('assertPublicHttpUrl menolak IP private & rentang IPv6 khusus tanpa DNS', async () => {
     await assert.rejects(assertPublicHttpUrl('http://127.0.0.1/admin'), /private\/local/);
     await assert.rejects(assertPublicHttpUrl('http://10.1.2.3/x'), /private\/local/);
     await assert.rejects(assertPublicHttpUrl('http://169.254.169.254/'), /private\/local/);
+    await assert.rejects(assertPublicHttpUrl('http://[::7f00:1]/'), /private\/local/);
+    await assert.rejects(assertPublicHttpUrl('http://[64:ff9b::127.0.0.1]/'), /private\/local/);
+    await assert.rejects(assertPublicHttpUrl('http://[2002:7f00:1::]/'), /private\/local/);
+    await assert.rejects(assertPublicHttpUrl('http://[2001::1]/'), /private\/local/);
+    await assert.rejects(assertPublicHttpUrl('http://[fec0::1]/'), /private\/local/);
     await assert.rejects(assertPublicHttpUrl('gopher://example.com/'), /http\/https/);
 });

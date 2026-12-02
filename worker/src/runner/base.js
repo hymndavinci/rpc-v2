@@ -80,7 +80,7 @@ const Tesseract = makeLazyModuleProxy(getTesseract);
 
 const cfg   = require('../config');
 const store = require('../jobStore');
-const { isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname } = require('../urlGuard');
+const { isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup } = require('../urlGuard');
 const { signFileUrl } = require('../fileAuth');
 
 // URL file hasil job, bertanda tangan (#11): /worker-api/files kini butuh
@@ -105,57 +105,11 @@ function tempFile(ext) {
     return path.join(os.tmpdir(), `hymn_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`);
 }
 
-function resolveLocalYtDlp() {
-    const candidates = [
-        process.env.YTDLP_PATH,
-        path.join(PROJECT_ROOT, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'),
-    ].filter(Boolean);
-    for (const candidate of candidates) {
-        if (fs.existsSync(candidate)) return candidate;
-    }
-    return null;
-}
-
-function getYtDlpCommand() {
-    return resolveLocalYtDlp() || 'yt-dlp';
-}
-
-function ytDlpInstalled() {
-    return Boolean(resolveLocalYtDlp());
-}
-
-function isYtDlpMissing(err) {
-    const msg = err ? ([err.code, err.message, err.stack].filter(Boolean).join(' ') || String(err)) : '';
-    return /ENOENT|ENOEXEC|UNKNOWN|spawn yt-dlp|yt-dlp.*not found|not found/i.test(msg);
-}
-
-function resolveYtCookiesPath() {
-    const candidates = [
-        process.env.YT_COOKIES_PATH,
-        path.join(PROJECT_ROOT, 'data', 'yt-cookies.txt'),
-    ].filter(Boolean);
-    for (const candidate of candidates) {
-        try {
-            const st = fs.statSync(candidate);
-            if (st.isFile() && st.size > 0) return candidate;
-        } catch {}
-    }
-    return null;
-}
-
-function ytDlpBaseArgs() {
-    const args = [
-        '--js-runtimes', `node:${process.execPath}`,
-        '--remote-components', 'ejs:github',
-    ];
-    if (ffmpegStatic && fs.existsSync(ffmpegStatic)) {
-        args.push('--ffmpeg-location', ffmpegStatic);
-    }
-    const cookiesPath = resolveYtCookiesPath();
-    if (cookiesPath) {
-        args.push('--cookies', cookiesPath);
-    }
-    return args;
+function resolveFfmpegCommand() {
+    const envPath = process.env.FFMPEG_PATH && String(process.env.FFMPEG_PATH).trim();
+    if (envPath && fs.existsSync(envPath)) return envPath;
+    if (ffmpegStatic && fs.existsSync(ffmpegStatic)) return ffmpegStatic;
+    return 'ffmpeg';
 }
 
 function isYouTubeUrl(input) {
@@ -210,13 +164,13 @@ async function youtubeMetadata(url) {
         thumbnail: bestThumbnail(vd.thumbnails),
         url: vd.video_url || url,
         formats,
-        engine: 'ytdl-core-fallback',
+        engine: 'ytdl-core',
     };
 }
 
 async function youtubeVideoDownload(job, url, outputPath) {
     const yd = requireYtdlFallback();
-    store.addLog(job.id, 'yt-dlp unavailable; using pure JS YouTube video fallback...');
+    store.addLog(job.id, 'Downloading YouTube video via @distube/ytdl-core...');
     const stream = yd(url, {
         filter: (format) => format.hasVideo && format.hasAudio && (format.container === 'mp4' || !format.container),
         quality: 'highest',
@@ -227,7 +181,7 @@ async function youtubeVideoDownload(job, url, outputPath) {
 
 async function youtubeAudioDownload(job, url, outputPath, audioFormat) {
     const yd = requireYtdlFallback();
-    store.addLog(job.id, 'yt-dlp unavailable; using pure JS YouTube audio fallback...');
+    store.addLog(job.id, 'Downloading YouTube audio via @distube/ytdl-core...');
     const tmpAudio = tempFile('webm');
     try {
         const stream = yd(url, {
@@ -327,7 +281,7 @@ async function closeSharedBrowser() {
 }
 
 // Cap akumulasi stdout/stderr (#27): tanpa batas, output proses yang cerewet
-// (ffmpeg progress, yt-dlp) dibuffer ke RAM tanpa henti.
+// (ffmpeg progress) dibuffer ke RAM tanpa henti.
 const RUN_COMMAND_OUTPUT_CAP = 1024 * 1024; // 1 MB per stream
 function appendCapped(current, chunk, truncated) {
     if (truncated) return { text: current, truncated: true };
@@ -338,19 +292,39 @@ function appendCapped(current, chunk, truncated) {
     return { text: next, truncated: false };
 }
 
+const SAFE_SUBPROCESS_ENV_KEYS = [
+    'PATH',
+    'HOME',
+    'USERPROFILE',
+    'TMPDIR',
+    'TEMP',
+    'TMP',
+    'LANG',
+    'LC_ALL',
+    'SSL_CERT_FILE',
+    'SYSTEMROOT',
+];
+
+function buildSubprocessEnv() {
+    const env = {};
+    for (const key of SAFE_SUBPROCESS_ENV_KEYS) {
+        if (process.env[key] !== undefined) env[key] = process.env[key];
+    }
+    return env;
+}
+
 function runCommand(jobId, command, args, cwd) {
     cwd = cwd || cfg.OUTPUT_DIR;
-    if (command === 'ffmpeg' && ffmpegStatic && fs.existsSync(ffmpegStatic)) command = ffmpegStatic;
-    if (command === 'yt-dlp') command = getYtDlpCommand();
+    if (command === 'ffmpeg') command = resolveFfmpegCommand();
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, shell: false, env: process.env });
+        const child = spawn(command, args, { cwd, shell: false, env: buildSubprocessEnv() });
         store.registerProcess(jobId, child);
         let stdout = '', stderr = '';
         let stdoutTruncated = false, stderrTruncated = false;
         const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} reject(new Error('Job timeout')); }, cfg.JOB_TIMEOUT_MS);
         child.stdout.on('data', d => { const t = d.toString(); ({ text: stdout, truncated: stdoutTruncated } = appendCapped(stdout, t, stdoutTruncated)); store.addLog(jobId, t); });
         child.stderr.on('data', d => { const t = d.toString(); ({ text: stderr, truncated: stderrTruncated } = appendCapped(stderr, t, stderrTruncated)); store.addLog(jobId, t); });
-        child.on('error', err => { clearTimeout(timer); store.unregisterProcess(jobId); if ((command || '').includes('yt-dlp') && isYtDlpMissing(err)) err.message = 'yt-dlp tidak tersedia di container. Untuk YouTube, command utama pakai fallback JS; fitur playlist/compress/gif dari URL video tetap butuh yt-dlp binary atau custom Docker image.'; reject(err); });
+        child.on('error', err => { clearTimeout(timer); store.unregisterProcess(jobId); reject(err); });
         child.on('close', code => {
             clearTimeout(timer); store.unregisterProcess(jobId);
             if (code !== 0) return reject(new Error(stderr.trim() || `Exit code ${code}`));
@@ -359,4 +333,4 @@ function runCommand(jobId, command, args, cwd) {
     });
 }
 
-module.exports = { PROJECT_ROOT, spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, fileUrl, fileSizeMb, validHttpUrl, tempFile, getYtDlpCommand, ytDlpInstalled, isYtDlpMissing, ytDlpBaseArgs, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };
+module.exports = { PROJECT_ROOT, spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup, fileUrl, fileSizeMb, validHttpUrl, tempFile, resolveFfmpegCommand, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };

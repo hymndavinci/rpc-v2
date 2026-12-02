@@ -1,5 +1,5 @@
 module.exports = (ctx) => {
-    const { fs, path, os, crypto, sharp, getSharp, chromium, getChromium, cfg, store, validHttpUrl, assertPublicHttpUrl, guardPlaywrightRoute, fileUrl, fileSizeMb, downloadToFile, acquireBrowser } = ctx;
+    const { fs, path, os, crypto, sharp, getSharp, chromium, getChromium, cfg, store, validHttpUrl, assertPublicHttpUrl, fetchRouteWithSafeRedirects, fulfillRouteWithSafeRedirects, guardPlaywrightRoute, fileUrl, fileSizeMb, downloadToFile, acquireBrowser } = ctx;
     const resolveSharp = () => (typeof getSharp === 'function' ? getSharp() : sharp);
     const resolveChromium = () => (typeof getChromium === 'function' ? getChromium() : chromium);
     let imageCacheTmpCounter = 0;
@@ -194,14 +194,69 @@ function safeImageResponseHeaders(contentType, ttlMs) {
     };
 }
 
+async function safeFetchImageWithRedirects(route, jobId, opts = {}) {
+    const normalizedOpts = typeof opts === 'number' ? { timeout: opts } : (opts || {});
+    if (typeof fetchRouteWithSafeRedirects === 'function') {
+        return fetchRouteWithSafeRedirects(route, jobId, { maxRedirects: 5, timeout: 60_000, ...normalizedOpts });
+    }
+    // Standalone fallback if ctx did not supply fetchRouteWithSafeRedirects
+    const req = route.request();
+    const timeout = normalizedOpts.timeout ?? 60_000;
+    const maxRedirects = normalizedOpts.maxRedirects ?? 5;
+    let currentUrl = await assertPublicHttpUrl(normalizedOpts.url || req.url(), 'browser image request');
+    let isFirstHop = true;
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+        const fetchOpts = { timeout, maxRedirects: 0 };
+        if (!isFirstHop || normalizedOpts.url) fetchOpts.url = currentUrl;
+        if (isFirstHop && normalizedOpts.headers) fetchOpts.headers = normalizedOpts.headers;
+        const response = await route.fetch(fetchOpts);
+        const status = response.status();
+        const headers = typeof response.headers === 'function' ? response.headers() : {};
+        const loc = headers.location || headers.Location;
+        if (status >= 300 && status < 400 && loc) {
+            if (hop >= maxRedirects) {
+                const err = new Error(`Terlalu banyak redirect gambar (${maxRedirects})`);
+                err.blocked = true;
+                throw err;
+            }
+            const nextUrl = new URL(loc, currentUrl).toString();
+            try {
+                currentUrl = await assertPublicHttpUrl(nextUrl, 'browser image redirect');
+            } catch (err) {
+                err.blocked = true;
+                throw err;
+            }
+            isFirstHop = false;
+            continue;
+        }
+        return { response, finalUrl: currentUrl };
+    }
+    const err = new Error('Redirect loop gambar tidak valid');
+    err.blocked = true;
+    throw err;
+}
+
+async function safeFulfillRoute(route, jobId, opts = {}) {
+    if (typeof fulfillRouteWithSafeRedirects === 'function') {
+        return fulfillRouteWithSafeRedirects(route, jobId, opts);
+    }
+    try {
+        const { response } = await safeFetchImageWithRedirects(route, jobId, opts);
+        return route.fulfill({ response }).catch(() => {});
+    } catch (err) {
+        if (store && jobId) store.addLog(jobId, `Browser route ${err.blocked ? 'blocked' : 'failed'}: ${err.message}`);
+        return route.abort(err.blocked ? 'blockedbyclient' : 'failed').catch(() => {});
+    }
+}
+
 async function routeImageWithMinuteCache(route, jobId, ttlMs) {
     const req = route.request();
-    if (!ttlMs || req.method() !== 'GET' || req.resourceType() !== 'image') {
-        return route.continue().catch(() => {});
-    }
-
     const url = req.url();
-    if (/^(data|blob):/i.test(url)) return route.continue().catch(() => {});
+    if (/^(about|data|blob):/i.test(url)) return route.continue().catch(() => {});
+
+    if (!ttlMs || req.method() !== 'GET' || req.resourceType() !== 'image') {
+        return safeFulfillRoute(route, jobId);
+    }
 
     purgeExpiredImageCache(ttlMs);
     const paths = imageCachePaths(url);
@@ -227,16 +282,10 @@ async function routeImageWithMinuteCache(route, jobId, ttlMs) {
     } catch {}
 
     try {
-        const response = await route.fetch({ timeout: 60_000, maxRedirects: 0 });
+        const { response } = await safeFetchImageWithRedirects(route, jobId, 60_000);
         const status = response.status();
         const headers = response.headers();
         const contentType = String(headers['content-type'] || headers['Content-Type'] || '');
-
-        // Let the browser handle redirects so the redirected request is routed and URL-guarded again.
-        if (status >= 300 && status < 400 && headers.location) {
-            return route.continue().catch(() => {});
-        }
-
         const body = await response.body();
 
         if (status >= 200 && status < 300 && /^image\//i.test(contentType) && body.length > 0 && body.length <= 15 * 1024 * 1024) {
@@ -265,8 +314,8 @@ async function routeImageWithMinuteCache(route, jobId, ttlMs) {
             body,
         }).catch(() => {});
     } catch (err) {
-        store.addLog(jobId, `Image cache passthrough: ${err.message}`);
-        return route.continue().catch(() => {});
+        if (store && jobId) store.addLog(jobId, `Image route ${err.blocked ? 'blocked' : 'failed'}: ${err.message}`);
+        return route.abort(err.blocked ? 'blockedbyclient' : 'failed').catch(() => {});
     }
 }
 
@@ -443,6 +492,10 @@ async function handleScreenshot(job) {
             const resourceType = req.resourceType();
             const reqUrl = req.url();
 
+            if (/^(about|data|blob):/i.test(reqUrl)) {
+                return safeRoute.continue().catch(() => {});
+            }
+
             // For image resources: use local cache if TTL > 0, otherwise force fresh.
             if (resourceType === 'image') {
                 if (ttlMs > 0 && !noCache) {
@@ -454,19 +507,21 @@ async function handleScreenshot(job) {
                     const u = new URL(reqUrl);
                     u.searchParams.set('_cb', Date.now().toString(36));
                     freshUrl = await assertPublicHttpUrl(u.toString(), 'image cache-bust url');
-                } catch (_) {}
+                } catch (_) {
+                    return safeRoute.abort('blockedbyclient').catch(() => {});
+                }
 
-                return safeRoute.continue({
+                return safeFulfillRoute(safeRoute, job.id, {
                     url: freshUrl,
                     headers: {
                         ...req.headers(),
                         'Cache-Control': 'no-cache, no-store, must-revalidate',
                         'Pragma': 'no-cache',
-                    }
-                }).catch(() => safeRoute.continue().catch(() => {}));
+                    },
+                });
             }
 
-            return safeRoute.continue().catch(() => {});
+            return safeFulfillRoute(safeRoute, job.id);
         }));
 
         const page = await context.newPage();

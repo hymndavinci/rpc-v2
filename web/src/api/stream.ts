@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { api, createQueryRetry, readCsrfToken } from './client'
+import { api, ApiError, createQueryRetry, readCsrfToken } from './client'
 
 export const STREAM_POLL_ACTIVE_MS = 3_000
 export const STREAM_POLL_HIDDEN_MS = 8_000
@@ -372,6 +372,7 @@ export function uploadStreamVideo(
 
     const xhr = new XMLHttpRequest()
     xhr.open('POST', '/api/stream/upload-video', true)
+    xhr.withCredentials = true
     xhr.setRequestHeader('Accept', 'application/json')
     const csrf = readCsrfToken()
     if (csrf) xhr.setRequestHeader('x-csrf-token', csrf)
@@ -396,7 +397,7 @@ export function uploadStreamVideo(
           ? body.videos.map(normalizeVideo).filter((item): item is StreamVideoItem => item !== null)
           : []
         if (!video) {
-          reject(new Error('Server returned invalid upload metadata.'))
+          reject(new ApiError(xhr.status || 500, 'Server returned invalid upload metadata.'))
           return
         }
         resolve({ video, videos })
@@ -406,7 +407,7 @@ export function uploadStreamVideo(
         asString(body.error) ||
         asString(body.message) ||
         `Upload failed with status ${xhr.status}`
-      reject(new Error(message))
+      reject(new ApiError(xhr.status, message))
     }
 
     xhr.send(formData)

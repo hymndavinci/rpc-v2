@@ -4,13 +4,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
-const { manager } = require('../streaming/manager');
+const {
+    manager,
+    DEFAULT_VIDEO_REL,
+    STREAM_VIDEOS_DIR,
+    ALLOWED_MEDIA_EXTS,
+    STREAM_URL_UNSUPPORTED_ERROR,
+    validateCustomInput,
+} = require('../streaming/manager');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
-const STREAM_VIDEOS_DIR = path.join(PROJECT_ROOT, 'data', 'stream-videos');
-const DEFAULT_VIDEO_REL = 'data/stream-default.mp4';
 const DEFAULT_VIDEO_ABS = path.join(PROJECT_ROOT, DEFAULT_VIDEO_REL);
-const ALLOWED_MEDIA_EXTS = new Set(['.mp4', '.webm', '.mkv', '.mov', '.gif', '.png', '.jpg', '.jpeg', '.webp']);
 const MAX_UPLOAD_MB = Math.max(5, Math.min(250, Number(process.env.STREAM_UPLOAD_MAX_MB || 100) || 100));
 
 function sanitizeUploadBase(originalName) {
@@ -53,7 +57,7 @@ function listStreamVideos() {
     const items = [];
     try {
         if (fs.existsSync(DEFAULT_VIDEO_ABS)) {
-            const st = fs.statSync(DEFAULT_VIDEO_ABS);
+            const st = fs.lstatSync(DEFAULT_VIDEO_ABS);
             if (st.isFile()) {
                 items.push({
                     filename: 'stream-default.mp4',
@@ -75,7 +79,7 @@ function listStreamVideos() {
                     if (!ALLOWED_MEDIA_EXTS.has(ext)) return null;
                     const abs = path.join(STREAM_VIDEOS_DIR, filename);
                     try {
-                        const st = fs.statSync(abs);
+                        const st = fs.lstatSync(abs);
                         if (!st.isFile()) return null;
                         return {
                             filename,
@@ -186,6 +190,13 @@ module.exports = (app, _ctx = {}) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
         const accNum = getAccountNumber(req);
         const patch = pickConfigPatch(req.body);
+        if (Object.prototype.hasOwnProperty.call(patch, 'customInput')) {
+            const check = validateCustomInput(patch.customInput, { requireExists: false });
+            if (!check.ok) {
+                return res.status(400).json({ success: false, error: STREAM_URL_UNSUPPORTED_ERROR });
+            }
+            patch.customInput = check.value;
+        }
         manager.saveConfig(accNum, patch);
         res.json({ success: true, ...manager.getStatus(accNum, req.client) });
     });
@@ -194,6 +205,13 @@ module.exports = (app, _ctx = {}) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
         const accNum = getAccountNumber(req);
         const overrides = pickConfigPatch(req.body);
+        if (Object.prototype.hasOwnProperty.call(overrides, 'customInput')) {
+            const check = validateCustomInput(overrides.customInput, { requireExists: false });
+            if (!check.ok) {
+                return res.status(400).json({ success: false, error: STREAM_URL_UNSUPPORTED_ERROR });
+            }
+            overrides.customInput = check.value;
+        }
         try {
             const status = await manager.start(req.client, accNum, overrides);
             res.json({ success: true, ...status });

@@ -1,6 +1,7 @@
 const os = require('os');
 const path = require('path');
 const { dirSizeBytes, diskUsageForContainer } = require('../utils/storageStats');
+const { assertPublicHttpUrl } = require('../../worker/src/urlGuard');
 
 module.exports = function registerSystemRoutes(app, options = {}) {
     const dashboardDir = options.dashboardDir || path.resolve(__dirname, '..');
@@ -97,19 +98,23 @@ module.exports = function registerSystemRoutes(app, options = {}) {
         }
     });
 
-    app.post('/api/uptime', (req, res) => {
+    app.post('/api/uptime', async (req, res) => {
         const { name, url, interval } = req.body;
         if (!name || !url) return res.status(400).json({ success: false, error: 'name and url required' });
 
-        let parsed;
-        try { parsed = new URL(url); }
-        catch (_) { return res.status(400).json({ success: false, error: 'Invalid URL' }); }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            return res.status(400).json({ success: false, error: 'URL must use http or https protocol' });
+        let safeUrl;
+        try {
+            safeUrl = await assertPublicHttpUrl(url, 'url');
+        } catch (err) {
+            return res.status(400).json({ success: false, error: err.message || 'Invalid URL' });
         }
 
-        const id = uptimeMonitor.addMonitor(name, url, interval);
-        res.json({ success: true, id });
+        try {
+            const id = await uptimeMonitor.addMonitor(name, safeUrl, interval);
+            res.json({ success: true, id });
+        } catch (err) {
+            return res.status(400).json({ success: false, error: err.message || 'Failed to add monitor' });
+        }
     });
 
     app.delete('/api/uptime/:id', (req, res) => {

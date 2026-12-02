@@ -38,6 +38,11 @@ function mountEmbeddedWorker(app) {
         etag: false,
         lastModified: false,
         maxAge: 0,
+        setHeaders(res) {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+            res.setHeader('Content-Disposition', 'attachment');
+        },
     });
     const noCacheHeaders = (req, res, next) => {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

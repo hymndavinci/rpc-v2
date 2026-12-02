@@ -12,16 +12,30 @@ const { csrfProtection, issueCsrfToken, clearCsrfToken } = require('./middleware
 
 const SPA_SHELL_PATH = path.join(__dirname, '..', 'web', 'dist', 'index.html');
 
+function parseTrustProxy(raw = process.env.TRUST_PROXY) {
+    if (raw === undefined || raw === null || raw === '') return false;
+    const val = String(raw).trim().toLowerCase();
+    if (val === 'false' || val === '0' || val === 'no' || val === 'off') return false;
+    if (val === 'true') return 1;
+    if (val === 'loopback' || val === 'linklocal' || val === 'uniquelocal') return val;
+    if (/^\d+$/.test(val)) return Number(val);
+    return String(raw).trim();
+}
+
 function isSecureRequest(req) {
     return Boolean(
         req.secure ||
-        String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ||
+        req.protocol === 'https' ||
         process.env.COOKIE_SECURE === 'true'
     );
 }
 
 function sessionCookieOptions(req, maxAge = 24 * 60 * 60 * 1000) {
     return { httpOnly: true, sameSite: 'strict', secure: isSecureRequest(req), maxAge, path: '/' };
+}
+
+function clearSessionCookieOptions(req) {
+    return { httpOnly: true, sameSite: 'strict', secure: isSecureRequest(req), path: '/' };
 }
 
 function accountCookieOptions(req, maxAge = 24 * 60 * 60 * 1000) {
@@ -118,12 +132,11 @@ function mountEmbeddedWorker(app) {
     }
 }
 
-// HTTPS asli request (TLS langsung atau di belakang 1 lapis proxy). Dipakai
+// HTTPS asli request berdasarkan konfigurasi Express trust proxy. Dipakai
 // KHUSUS untuk memilih varian header keamanan — sengaja tidak memakai
 // COOKIE_SECURE, supaya salah-set env itu tidak memaksa upgrade aset ke https.
 function isHttpsRequest(req) {
-    if (req.secure) return true;
-    return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+    return Boolean(req.secure || req.protocol === 'https');
 }
 
 // Hash SHA-256 untuk setiap <script> inline di shell SPA (theme bootstrap).
@@ -222,6 +235,18 @@ function buildSessionPayload(req, clients, activeIndex) {
 function mountAuth(app, clients) {
     const failedLoginAttempts = new Map();
     const activeSessions = new Map();
+    const MAX_FAILED_LOGIN_ENTRIES = 5000;
+    const MAX_ACTIVE_SESSIONS = 1000;
+
+    function setCappedMapEntry(map, key, value, maxSize) {
+        if (map.has(key)) {
+            map.delete(key);
+        } else if (map.size >= maxSize) {
+            const oldestKey = map.keys().next().value;
+            if (oldestKey !== undefined) map.delete(oldestKey);
+        }
+        map.set(key, value);
+    }
 
     // Sesi sliding expiry (#28): sesi bertahan selama dipakai (idle timeout
     // 24 jam, dihitung dari lastSeenAt), dengan batas absolut 7 hari sejak
@@ -297,14 +322,17 @@ function mountAuth(app, clients) {
                 r.blockedUntil = Date.now() + 5 * 60 * 1000;
                 r.count = 0;
             }
-            failedLoginAttempts.set(ip, r);
+            setCappedMapEntry(failedLoginAttempts, ip, r, MAX_FAILED_LOGIN_ENTRIES);
             return res.json({ success: false, error: 'Invalid Credentials or Key.' });
         }
 
         console.log(`[dashboard] login success from ${ip}`);
         failedLoginAttempts.delete(ip);
+        const prevToken = req.cookies?.auth_token;
+        if (prevToken) activeSessions.delete(prevToken);
         const sessionToken = crypto.randomBytes(48).toString('hex');
-        activeSessions.set(sessionToken, { createdAt: Date.now(), lastSeenAt: Date.now() });
+        const now = Date.now();
+        setCappedMapEntry(activeSessions, sessionToken, { createdAt: now, lastSeenAt: now }, MAX_ACTIVE_SESSIONS);
         res.cookie('auth_token', sessionToken, sessionCookieOptions(req, SESSION_IDLE_TIMEOUT_MS));
         // Rotate token CSRF saat login (session fixation defense-in-depth).
         issueCsrfToken(req, res);
@@ -333,13 +361,13 @@ function mountAuth(app, clients) {
         req.client = clients[activeIndex];
         req.accountIndex = activeIndex;
 
-        // /uploads harus publik (GET) supaya server Discord bisa fetch gambar
+        // /uploads/rpc/ harus publik (GET/HEAD) supaya server Discord bisa fetch gambar
         // RPC yang diupload lewat RichPresence.getExternal.
         // Asset build SPA (/assets/*) juga publik — bundle hashed tidak sensitif,
         // dan HARUS terlayani sebelum guard agar tidak ketelan shell HTML.
         if (
             req.path === '/api/login' ||
-            req.path.startsWith('/uploads') ||
+            ((req.method === 'GET' || req.method === 'HEAD') && req.path.startsWith('/uploads/rpc/')) ||
             req.path.startsWith('/assets/') ||
             req.path === '/favicon.ico'
         ) return next();
@@ -377,7 +405,7 @@ function mountAuth(app, clients) {
     app.post('/api/logout', (req, res) => {
         const token = req.cookies.auth_token;
         if (token) activeSessions.delete(token);
-        res.clearCookie('auth_token', sessionCookieOptions(req, 0));
+        res.clearCookie('auth_token', clearSessionCookieOptions(req));
         clearCsrfToken(req, res);
         res.json({ success: true });
     });
@@ -387,7 +415,7 @@ function mountAuth(app, clients) {
     app.post('/api/logout-all', (req, res) => {
         const count = activeSessions.size;
         activeSessions.clear();
-        res.clearCookie('auth_token', sessionCookieOptions(req, 0));
+        res.clearCookie('auth_token', clearSessionCookieOptions(req));
         clearCsrfToken(req, res);
         console.log(`[dashboard] logout-all: ${count} session(s) revoked from ${req.ip}`);
         res.json({ success: true, revoked: count });
@@ -434,9 +462,9 @@ function startDashboard(clients) {
     const uploadCtx = createRpcUploader();
 
     app.disable('x-powered-by');
-    // Dipasang di belakang tunnel (localtunnel/cloudflared/ngrok) — percaya
-    // satu lapis proxy agar x-forwarded-proto/host & rate-limit akurat.
-    app.set('trust proxy', 1);
+    // Trust proxy dikonfigurasi lewat env TRUST_PROXY (default false).
+    // Set TRUST_PROXY=1 / true / loopback bila di belakang reverse proxy / tunnel.
+    app.set('trust proxy', parseTrustProxy());
     // Mitigasi Node2Shell (#1): matikan inflate body-parser supaya payload
     // Content-Encoding: br tidak pernah mencapai decoder Brotli Node.
     // Ini hanya menutup jalur body-parser — upgrade runtime Node ke versi
@@ -454,20 +482,21 @@ function startDashboard(clients) {
     // sebelum auth guard supaya monitor tidak butuh sesi.
     app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
-    const embeddedWorker = mountEmbeddedWorker(app);
+    // Security headers dipasang SEBELUM embedded worker agar /worker-api/*
+    // ikut menerima header Helmet.
     mountSecurityHeaders(app);
+    const embeddedWorker = mountEmbeddedWorker(app);
     // Kompresi gzip (#27c): CSS/JS SPA diserve mentah sebelumnya.
     app.use(compression());
-    // Proteksi CSRF double-submit (#22a) — berlaku untuk semua route
-    // dashboard di bawah ini; /worker-api/* sudah ter-mount di atas dan
-    // dikecualikan (auth x-worker-key, bukan cookie).
-    app.use(csrfProtection);
 
-    // Static asset SPA dipasang SEBELUM auth guard: file hashed bersifat publik
-    // dan harus dilayani express.static, bukan oleh shell fallback HTML.
+    // Static asset SPA dipasang SEBELUM CSRF & auth guard agar bundle hashed
+    // (/assets/*.js) tidak pernah menerima Set-Cookie: csrf-token=... dan
+    // tetap cacheable immutable. index: false memastikan GET / tetap lewat
+    // csrfProtection (menerbitkan cookie CSRF) lalu ke auth guard / SPA fallback.
     const webDist = path.join(__dirname, '..', 'web', 'dist');
     if (fs.existsSync(webDist)) {
         app.use(express.static(webDist, {
+            index: false,
             setHeaders(res, filePath) {
                 // Bundle hashed (/assets/*.hash.js) boleh cache permanen;
                 // index.html dan file lain tetap tanpa long-cache.
@@ -478,6 +507,11 @@ function startDashboard(clients) {
             },
         }));
     }
+
+    // Proteksi CSRF double-submit (#22a) — berlaku untuk semua route
+    // dashboard di bawah ini; /worker-api/* sudah ter-mount di atas dan
+    // dikecualikan (auth x-worker-key, bukan cookie).
+    app.use(csrfProtection);
 
     mountAuth(app, clients);
     if (embeddedWorker && typeof embeddedWorker.mountPostAuthFiles === 'function') {
@@ -545,10 +579,11 @@ function startDashboard(clients) {
     // HOST via env (#22d): default tetap 0.0.0.0 agar setup Pterodactyl
     // tidak rusak; bila dashboard hanya diakses lewat cloudflared, set
     // HOST=127.0.0.1 di .env (lihat docs/security-notes.md).
-    app.listen(port, host, () => console.log(`Dashboard is running on http://${host}:${port}`));
+    return app.listen(port, host, () => console.log(`Dashboard is running on http://${host}:${port}`));
 }
 
 startDashboard._security = {
+    parseTrustProxy,
     isHttpsRequest,
     inlineScriptHashes,
     createSecurityHeaders,

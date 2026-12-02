@@ -24,8 +24,13 @@ function pick(body, fields) {
     return out;
 }
 
+function sendWorkerNotConfigured(res) {
+    return res.status(503).json({ success: false, error: 'WORKER_URL / WORKER_SECRET belum dikonfigurasi di .env' });
+}
+
 function bindPost(app, route, handler) {
     app.post(route, asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         try {
             const data = await handler(req.body || {}, req);
             res.json(data);
@@ -45,7 +50,7 @@ module.exports = function registerWorkerProxyRoutes(app) {
 
     app.get('/api/worker/health', asyncRoute(async (req, res) => {
         if (!worker.isConfigured()) {
-            return res.json({ success: false, error: 'WORKER_URL / WORKER_SECRET belum dikonfigurasi di .env' });
+            return sendWorkerNotConfigured(res);
         }
         if (workerHealthCache && Date.now() - workerHealthCacheAt < WORKER_HEALTH_CACHE_TTL_MS) {
             return res.json(workerHealthCache);
@@ -56,40 +61,45 @@ module.exports = function registerWorkerProxyRoutes(app) {
             workerHealthCacheAt = Date.now();
             res.json(workerHealthCache);
         } catch (error) {
-            sendError(res, error, 502);
+            sendError(res, error, error.statusCode || 502);
         }
     }));
 
     app.get('/api/worker/jobs', asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         try {
             const data = await worker.listJobs({ status: req.query.status, type: req.query.type, limit: req.query.limit });
             res.json(data);
         } catch (error) {
-            sendError(res, error, 502);
+            sendError(res, error, error.statusCode || 502);
         }
     }));
 
     app.get('/api/worker/jobs/:id', asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.getJob(encodeURIComponent(req.params.id))); }
         catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.post('/api/worker/jobs/:id/cancel', asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.cancelJob(encodeURIComponent(req.params.id))); }
         catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.delete('/api/worker/jobs/:id', asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         if (!isValidJobId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid jobId' });
         try { res.json(await worker.deleteJob(encodeURIComponent(req.params.id))); }
         catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     app.delete('/api/worker/jobs', asyncRoute(async (req, res) => {
+        if (!worker.isConfigured()) return sendWorkerNotConfigured(res);
         try { res.json(await worker.cleanupJobs()); }
-        catch (error) { sendError(res, error, 502); }
+        catch (error) { sendError(res, error, error.statusCode || 502); }
     }));
 
     bindPost(app, '/api/worker/audio', (body) => {

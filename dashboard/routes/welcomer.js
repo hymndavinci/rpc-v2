@@ -1,5 +1,12 @@
 // Dipindah verbatim dari dashboard/commands.routes.js (#26b).
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DISCORD_SNOWFLAKE_RE = /^\d{15,21}$/;
+
+function isValidGuildId(guildId) {
+    return typeof guildId === 'string' && !FORBIDDEN_KEYS.has(guildId) && DISCORD_SNOWFLAKE_RE.test(guildId);
+}
+
 module.exports = (app, ctx = {}) => {
     app.get('/api/welcomer', async (req, res) => {
         try {
@@ -10,6 +17,7 @@ module.exports = (app, ctx = {}) => {
             // Enrich server info
             const enrichedList = [];
             for (const [guildId, val] of Object.entries(setups)) {
+                if (FORBIDDEN_KEYS.has(guildId) || !DISCORD_SNOWFLAKE_RE.test(guildId)) continue;
                 const guild = req.client.guilds.cache.get(guildId);
                 let channelName = "Unknown Channel";
                 if (guild) {
@@ -44,8 +52,14 @@ module.exports = (app, ctx = {}) => {
     
         try {
             if (action === 'add') {
+                if (!isValidGuildId(guildId)) {
+                    return res.status(400).json({ success: false, error: 'Invalid guildId' });
+                }
                 welcomerManager.addSetup(guildId, channelId, template, background, textcolor, welcomeType, textMessage, cardMessage);
             } else if (action === 'remove') {
+                if (!isValidGuildId(guildId)) {
+                    return res.status(400).json({ success: false, error: 'Invalid guildId' });
+                }
                 welcomerManager.removeSetup(guildId);
             } else if (action === 'saveConfig') {
                 const data = welcomerManager.loadData();
@@ -53,7 +67,9 @@ module.exports = (app, ctx = {}) => {
     
                 // Update all existing setups automatically
                 if (!data.welcomeSetups) data.welcomeSetups = {};
-                for (let gid of Object.keys(data.welcomeSetups)) {
+                for (const gid of Object.keys(data.welcomeSetups)) {
+                    if (FORBIDDEN_KEYS.has(gid) || !DISCORD_SNOWFLAKE_RE.test(gid)) continue;
+                    if (!Object.prototype.hasOwnProperty.call(data.welcomeSetups, gid)) continue;
                     data.welcomeSetups[gid].textcolor = textcolor;
                     data.welcomeSetups[gid].welcomeType = welcomeType;
                     data.welcomeSetups[gid].textMessage = textMessage;

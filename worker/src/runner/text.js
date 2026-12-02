@@ -21,6 +21,7 @@ function runRegexIsolated(pattern, flags, text, timeoutMs = REGEX_TIMEOUT_MS) {
         };
         const worker = new Worker(REGEX_WORKER_PATH, {
             workerData: { pattern, flags, text },
+            resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16 },
         });
         const timer = setTimeout(() => {
             done(reject, new Error(`Regex timeout (${timeoutMs / 1000} detik) — pola terlalu kompleks untuk teks ini`));
@@ -38,7 +39,7 @@ function runRegexIsolated(pattern, flags, text, timeoutMs = REGEX_TIMEOUT_MS) {
 }
 
 module.exports = (ctx) => {
-    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYtDlpMissing, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
+    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
 async function handleUuid(job) {
     const { count = 1 } = job.payload;
     const n = Math.max(1, Math.min(50, Number(count) || 1));
@@ -270,7 +271,8 @@ async function handleExtractEmails(job) {
     let content = text;
     if (!content && url) content = (await fetchTextLimited(url, 1024*1024*3)).data;
     if (!content) throw new Error('text atau url wajib diisi');
-    const emails = [...new Set(String(content).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])].slice(0,100);
+    const bounded = safeText(content, 200_000);
+    const emails = [...new Set(bounded.match(/[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,24}/gi) || [])].slice(0, 100);
     return { count: emails.length, emails };
 }
 

@@ -5,11 +5,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { fetch } = require('undici');
+const { fetch, Agent } = require('undici');
 const { getStore } = require('./utils/jsonStore');
+const { assertPublicHttpUrl, safeDnsLookup } = require('./worker/src/urlGuard');
 
 const DATA_PATH = path.join(__dirname, 'data', 'uptime-monitors.json');
 const MAX_HISTORY = 30; // keep last 30 checks per monitor
+const MAX_REDIRECTS = 5;
+const safeDispatcher = new Agent({ connect: { lookup: safeDnsLookup } });
 
 // ─── Persistence ─────────────────────────────────────────────────────────────
 // Cache in-memory + debounce flush via jsonStore (#21). Ping monitor yang
@@ -48,29 +51,47 @@ async function checkMonitor(monitor) {
     const timeout = setTimeout(() => controller.abort(), 10000);
     if (typeof timeout.unref === 'function') timeout.unref();
     try {
-        const res = await fetch(monitor.url, {
-            method: 'GET',
-            signal: controller.signal,
-            headers: { 'User-Agent': 'Hymn+/1.0 UptimeMonitor' }
-        });
+        let currentUrl = await assertPublicHttpUrl(monitor.url, 'url');
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            const res = await fetch(currentUrl, {
+                method: 'GET',
+                redirect: 'manual',
+                dispatcher: safeDispatcher,
+                signal: controller.signal,
+                headers: { 'User-Agent': 'Hymn+/1.0 UptimeMonitor' },
+            });
 
-        const ms = Date.now() - start;
-        const ok = res.status >= 200 && res.status < 400;
-        await res.body?.cancel?.().catch(() => {});
+            const location = res.headers.get('location');
+            const isRedirect = res.status >= 300 && res.status < 400 && location;
+            await res.body?.cancel?.().catch(() => {});
 
-        return {
-            ts: Date.now(),
-            status: ok ? 'up' : 'down',
-            ms,
-            code: res.status
-        };
+            if (!isRedirect) {
+                const ms = Date.now() - start;
+                const ok = res.status >= 200 && res.status < 400;
+                return {
+                    ts: Date.now(),
+                    status: ok ? 'up' : 'down',
+                    ms,
+                    code: res.status,
+                };
+            }
+
+            if (hop >= MAX_REDIRECTS) {
+                throw new Error(`Too many redirects (${MAX_REDIRECTS})`);
+            }
+
+            const nextUrl = new URL(location, currentUrl).toString();
+            currentUrl = await assertPublicHttpUrl(nextUrl, 'redirect location');
+        }
+
+        throw new Error('Invalid redirect loop');
     } catch (e) {
         return {
             ts: Date.now(),
             status: 'down',
             ms: Date.now() - start,
             code: 0,
-            error: e.message?.slice(0, 80)
+            error: e.message?.slice(0, 80),
         };
     } finally {
         clearTimeout(timeout);
@@ -83,13 +104,14 @@ function getMonitors() {
     return loadData().monitors;
 }
 
-function addMonitor(name, url, interval = 60) {
+async function addMonitor(name, url, interval = 60) {
+    const safeUrl = await assertPublicHttpUrl(url, 'url');
     const id = `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const monitor = {
         id,
         name: String(name).slice(0, 60),
-        url: String(url).slice(0, 300),
-        interval: Math.max(30, Math.min(3600, parseInt(interval) || 60)),
+        url: String(safeUrl).slice(0, 300),
+        interval: Math.max(30, Math.min(3600, parseInt(interval, 10) || 60)),
         history: [],
         createdAt: Date.now()
     };

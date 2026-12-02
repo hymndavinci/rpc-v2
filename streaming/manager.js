@@ -2,25 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const { getStore } = require('../utils/jsonStore');
-const { assertPublicHttpUrl } = require('../worker/src/urlGuard');
 const voiceOwnership = require('../utils/voiceOwnership');
-
-let ytdlCoreLoaded = false;
-let ytdlCore = null;
-function getYtdlCore() {
-    if (!ytdlCoreLoaded) {
-        ytdlCoreLoaded = true;
-        try {
-            ytdlCore = require('@distube/ytdl-core');
-        } catch {
-            ytdlCore = null;
-        }
-    }
-    return ytdlCore;
-}
 
 let ffmpegStaticPath = null;
 try {
@@ -31,6 +15,13 @@ try {
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DATA_PATH = path.join(PROJECT_ROOT, 'data', 'stream-badge.json');
+const DEFAULT_VIDEO_REL = 'data/stream-default.mp4';
+const DEFAULT_VIDEO_ABS = path.resolve(PROJECT_ROOT, DEFAULT_VIDEO_REL);
+const STREAM_VIDEOS_DIR = path.resolve(PROJECT_ROOT, 'data', 'stream-videos');
+const ALLOWED_MEDIA_EXTS = new Set(['.mp4', '.webm', '.mkv', '.mov', '.gif', '.png', '.jpg', '.jpeg', '.webp']);
+const STREAM_URL_UNSUPPORTED_ERROR = 'Stream URL tidak didukung; pilih Solid Color atau video lokal/upload.';
+const FFMPEG_ENV_ALLOWLIST = ['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT'];
+
 const MAX_LOG_LINES = 300;
 const STATS_FLUSH_INTERVAL_MS = 60_000;
 const CONNECT_TIMEOUT_MS = 25_000;
@@ -39,8 +30,6 @@ const STREAM_HANDSHAKE_POLL_MS = 1_000;
 const STREAM_HANDSHAKE_TIMEOUT_MS = 35_000;
 const STREAM_HEALTH_GRACE_MS = 20_000;
 const STABLE_RECONNECT_RESET_MS = 60_000;
-const MAX_YTDLP_JSON_STDOUT_BYTES = 2 * 1024 * 1024;
-const STREAM_CACHE_TEMP_GRACE_MS = 5 * 60 * 1000;
 
 const PRESETS = {
     'ultra-light': {
@@ -93,6 +82,16 @@ const store = getStore(DATA_PATH, {
         return { accounts };
     },
 });
+
+function buildMinimalFfmpegEnv(srcEnv = process.env) {
+    const out = {};
+    for (const key of FFMPEG_ENV_ALLOWLIST) {
+        if (srcEnv && typeof srcEnv[key] === 'string' && srcEnv[key].length > 0) {
+            out[key] = srcEnv[key];
+        }
+    }
+    return out;
+}
 
 function runNodeScript(scriptPath, args, cwd, timeoutMs = 120_000) {
     return new Promise((resolve, reject) => {
@@ -201,35 +200,67 @@ async function loadVideoStreamLib(logFn = () => {}) {
     return videoStreamLibPromise;
 }
 
+function isExecutableFile(filePath) {
+    if (!filePath) return false;
+    try {
+        const st = fs.statSync(filePath);
+        if (!st.isFile()) return false;
+        if (process.platform !== 'win32') {
+            fs.accessSync(filePath, fs.constants.X_OK);
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function findExecutableInPath(cmd) {
+    const envPath = process.env.PATH || '';
+    const dirs = envPath.split(path.delimiter).filter(Boolean);
+    const exts = process.platform === 'win32'
+        ? (process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';').filter(Boolean)
+        : [''];
+    for (const dir of dirs) {
+        for (const ext of exts) {
+            const name = (ext && !cmd.toLowerCase().endsWith(ext.toLowerCase())) ? `${cmd}${ext}` : cmd;
+            const full = path.join(dir, name);
+            if (isExecutableFile(full)) return full;
+        }
+    }
+    return null;
+}
+
+function resolveCandidateBinary(candidate) {
+    if (!candidate) return null;
+    const trimmed = String(candidate).trim();
+    if (!trimmed) return null;
+    if (path.isAbsolute(trimmed) || trimmed.includes('/') || trimmed.includes('\\')) {
+        return isExecutableFile(trimmed) ? trimmed : null;
+    }
+    return findExecutableInPath(trimmed);
+}
+
 let cachedFfmpegInfo = null;
 function resolveFfmpeg() {
-    // Once confirmed available, cache indefinitely to avoid blocking event loop on dashboard polls.
+    // Cached lightweight fs check so getStatus() never stalls the event loop with spawnSync.
     if (cachedFfmpegInfo && (cachedFfmpegInfo.available || cachedFfmpegInfo.checkedAt > Date.now() - 60_000)) {
         return cachedFfmpegInfo;
     }
 
     const candidates = [];
     if (process.env.FFMPEG_PATH) candidates.push(process.env.FFMPEG_PATH);
-    if (ffmpegStaticPath && fs.existsSync(ffmpegStaticPath)) candidates.push(ffmpegStaticPath);
+    if (ffmpegStaticPath) candidates.push(ffmpegStaticPath);
     candidates.push('ffmpeg');
 
     for (const candidate of candidates) {
-        try {
-            const res = spawnSync(candidate, ['-version'], {
-                encoding: 'utf8',
-                timeout: 4000,
-                windowsHide: true,
-            });
-            if (res.status === 0) {
-                cachedFfmpegInfo = {
-                    available: true,
-                    path: candidate,
-                    checkedAt: Date.now(),
-                };
-                return cachedFfmpegInfo;
-            }
-        } catch {
-            // try next candidate
+        const resolved = resolveCandidateBinary(candidate);
+        if (resolved) {
+            cachedFfmpegInfo = {
+                available: true,
+                path: resolved,
+                checkedAt: Date.now(),
+            };
+            return cachedFfmpegInfo;
         }
     }
 
@@ -262,12 +293,98 @@ function sanitizeStreamType(raw) {
     return raw === 'camera' ? 'camera' : 'go-live';
 }
 
+function validateCustomInput(raw, { requireExists = false } = {}) {
+    if (raw === undefined || raw === null || raw === '') {
+        return { ok: true, value: '', absPath: '' };
+    }
+    if (typeof raw !== 'string') {
+        return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+    }
+    const str = raw.trim();
+    if (!str) {
+        return { ok: true, value: '', absPath: '' };
+    }
+    if (str.length > 500 || /[\0\r\n]/.test(str)) {
+        return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+    }
+
+    // Reject URLs, FFmpeg protocols (http://, https://, rtsp://, rtmp://, file://, tcp://, concat:, etc.),
+    // Windows drive paths, and any absolute path.
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(str) || str.startsWith('/') || str.startsWith('\\')) {
+        return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+    }
+
+    const normalized = str.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (normalized.includes('..')) {
+        return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+    }
+
+    let absPath = '';
+    let parentDir = '';
+
+    if (normalized === DEFAULT_VIDEO_REL) {
+        absPath = DEFAULT_VIDEO_ABS;
+        parentDir = path.dirname(DEFAULT_VIDEO_ABS);
+    } else if (normalized.startsWith('data/stream-videos/')) {
+        const basename = normalized.slice('data/stream-videos/'.length);
+        if (
+            !basename
+            || basename.includes('/')
+            || basename.includes('\\')
+            || basename.includes('..')
+            || basename.startsWith('.')
+            || basename !== path.basename(basename)
+        ) {
+            return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+        }
+        const ext = path.extname(basename).toLowerCase();
+        if (!ALLOWED_MEDIA_EXTS.has(ext)) {
+            return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+        }
+        absPath = path.resolve(STREAM_VIDEOS_DIR, basename);
+        if (path.dirname(absPath) !== STREAM_VIDEOS_DIR) {
+            return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+        }
+        parentDir = STREAM_VIDEOS_DIR;
+    } else {
+        return { ok: false, error: STREAM_URL_UNSUPPORTED_ERROR };
+    }
+
+    let st = null;
+    try {
+        st = fs.lstatSync(absPath);
+    } catch (err) {
+        if (err && err.code === 'ENOENT') {
+            if (requireExists) {
+                return { ok: false, error: 'File video lokal tidak ditemukan.' };
+            }
+            return { ok: true, value: normalized, absPath };
+        }
+        return { ok: false, error: 'Gagal memeriksa file video lokal.' };
+    }
+
+    // Reject symlinks, directories, FIFOs, etc.
+    if (!st.isFile()) {
+        return { ok: false, error: 'Target video lokal tidak valid (symlink atau bukan file biasa).' };
+    }
+
+    try {
+        const realFile = fs.realpathSync(absPath);
+        const realParent = fs.realpathSync(parentDir);
+        const rel = path.relative(realParent, realFile);
+        if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) || rel.includes(path.sep)) {
+            return { ok: false, error: 'Target video lokal berada di luar direktori yang diizinkan.' };
+        }
+    } catch {
+        return { ok: false, error: 'Gagal memverifikasi jalur file video lokal.' };
+    }
+
+    return { ok: true, value: normalized, absPath };
+}
+
 function sanitizeCustomInput(raw) {
-    const str = String(raw || '').trim();
-    if (!str) return '';
-    if (str.length > 1000) return str.slice(0, 1000);
-    if (/[\0\r\n]/.test(str)) return '';
-    return str;
+    const checked = validateCustomInput(raw, { requireExists: false });
+    return checked.ok ? checked.value : '';
 }
 
 function normalizeAccountConfig(raw = {}) {
@@ -304,95 +421,9 @@ function withTimeout(promise, ms, label) {
     });
 }
 
-function resolveCustomInput(input) {
-    if (!input) return '';
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(input)) return input;
-    if (path.isAbsolute(input)) return input;
-    const candidate = path.join(PROJECT_ROOT, input);
-    return fs.existsSync(candidate) ? candidate : input;
-}
-
-function isLiveStreamUrl(input) {
-    return /^(rtmp|rtmps|rtsp|srt):\/\//i.test(input)
-        || /\.m3u8(\?|$)/i.test(input)
-        || /\/manifest\/hls_variant\//i.test(input);
-}
-
 function isStaticImageInput(input) {
-    const clean = input.split('?')[0].split('#')[0];
-    return /\.(png|jpe?g|webp|bmp)$/i.test(clean);
+    return /\.(png|jpe?g|webp|bmp)$/i.test(String(input || ''));
 }
-
-function isHttpUrl(input) {
-    return /^https?:\/\//i.test(String(input || '').trim());
-}
-
-function isDirectMediaUrl(input) {
-    const clean = String(input || '').split('?')[0].split('#')[0];
-    return /\.(mp4|mkv|webm|mov|avi|flv|m4v|ts|m3u8|mpd|png|jpe?g|webp|bmp|gif)$/i.test(clean);
-}
-
-function isYouTubeUrl(input) {
-    try {
-        const u = new URL(String(input || '').trim());
-        const host = u.hostname.toLowerCase().replace(/^www\./, '');
-        return host === 'youtu.be'
-            || host === 'youtube.com'
-            || host.endsWith('.youtube.com')
-            || host === 'youtube-nocookie.com'
-            || host.endsWith('.youtube-nocookie.com');
-    } catch {
-        return false;
-    }
-}
-
-const YTDLP_PLATFORM_HOSTS = [
-    'twitch.tv',
-    'tiktok.com',
-    'kick.com',
-    'vimeo.com',
-    'dailymotion.com',
-    'facebook.com',
-    'fb.watch',
-    'instagram.com',
-    'x.com',
-    'twitter.com',
-    'bilibili.com',
-];
-
-function needsExternalUrlResolve(input) {
-    const raw = String(input || '').trim();
-    if (!isHttpUrl(raw)) return false;
-    if (isDirectMediaUrl(raw)) return false;
-    if (isYouTubeUrl(raw)) return true;
-    try {
-        const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
-        return YTDLP_PLATFORM_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
-    } catch {
-        return false;
-    }
-}
-
-function resolveYtDlpCandidates() {
-    const list = [];
-    if (process.env.YTDLP_PATH && fs.existsSync(process.env.YTDLP_PATH)) {
-        list.push(process.env.YTDLP_PATH);
-    }
-    if (process.platform === 'win32') {
-        const winLocal = path.join(PROJECT_ROOT, 'bin', 'yt-dlp.exe');
-        if (fs.existsSync(winLocal)) list.push(winLocal);
-    } else {
-        const unixLocal = path.join(PROJECT_ROOT, 'bin', 'yt-dlp');
-        if (fs.existsSync(unixLocal)) list.push(unixLocal);
-    }
-    list.push('yt-dlp');
-    return list;
-}
-
-const STREAM_CACHE_DIR = path.join(PROJECT_ROOT, 'tmp', 'stream-cache');
-const STREAM_CACHE_MAX_FILES = 3;
-const STREAM_CACHE_MAX_MB = 80;
-const inFlightDownloads = new Map();
 
 function createAbortError(message = 'Stream dibatalkan') {
     const err = new Error(message);
@@ -418,604 +449,22 @@ function killChildProcess(proc, { forceImmediate = false } = {}) {
     if (typeof timer.unref === 'function') timer.unref();
 }
 
-function getActiveCacheFiles() {
-    const active = new Set();
-    if (typeof manager !== 'undefined' && manager && manager.sessions) {
-        for (const s of manager.sessions.values()) {
-            if (s.activeCacheFile) {
-                active.add(path.resolve(s.activeCacheFile));
-            }
-        }
-    }
-    return active;
-}
-
-function isTempCacheFileName(name) {
-    return name.endsWith('.part')
-        || name.endsWith('.tmp')
-        || /^[a-f0-9]{16}\.\d+\.\d+\.[a-z0-9]{4}\./i.test(name);
-}
-
-function pruneStreamCache(keepFile = '') {
-    try {
-        if (!fs.existsSync(STREAM_CACHE_DIR)) return;
-        const now = Date.now();
-        const keepResolved = keepFile ? path.resolve(keepFile) : '';
-        const activeFiles = getActiveCacheFiles();
-
-        const entries = fs.readdirSync(STREAM_CACHE_DIR)
-            .map((name) => {
-                const full = path.join(STREAM_CACHE_DIR, name);
-                try {
-                    const st = fs.statSync(full);
-                    return st.isFile() ? { full, resolved: path.resolve(full), name, mtimeMs: st.mtimeMs } : null;
-                } catch {
-                    return null;
-                }
-            })
-            .filter(Boolean)
-            .sort((a, b) => b.mtimeMs - a.mtimeMs);
-
-        let finalizedCount = 0;
-        for (const e of entries) {
-            if (e.resolved === keepResolved || activeFiles.has(e.resolved)) {
-                if (!isTempCacheFileName(e.name)) finalizedCount += 1;
-                continue;
-            }
-            if (isTempCacheFileName(e.name)) {
-                if (now - e.mtimeMs >= STREAM_CACHE_TEMP_GRACE_MS) {
-                    try { fs.unlinkSync(e.full); } catch {}
-                }
-                continue;
-            }
-            if (finalizedCount >= STREAM_CACHE_MAX_FILES) {
-                try { fs.unlinkSync(e.full); } catch {}
-            } else {
-                finalizedCount += 1;
-            }
-        }
-    } catch {}
-}
-
-function cleanupTempPrefixFiles(dir, tempBaseName) {
-    try {
-        if (!fs.existsSync(dir)) return;
-        const prefix = `${tempBaseName}.`;
-        for (const name of fs.readdirSync(dir)) {
-            if (name.startsWith(prefix)) {
-                try { fs.unlinkSync(path.join(dir, name)); } catch {}
-            }
-        }
-    } catch {}
-}
-
-function resolveYtCookiesPath() {
-    const candidates = [
-        process.env.YT_COOKIES_PATH,
-        path.join(PROJECT_ROOT, 'data', 'yt-cookies.txt'),
-    ].filter(Boolean);
-    for (const c of candidates) {
-        try {
-            const st = fs.statSync(c);
-            if (!st.isFile() || st.size <= 0) continue;
-            fs.accessSync(c, fs.constants.R_OK);
-            return c;
-        } catch {}
-    }
-    return null;
-}
-
-function buildYtDlpBaseArgs() {
-    const cookiesPath = resolveYtCookiesPath();
-    const ffmpeg = resolveFfmpeg();
-    return [
-        '--no-playlist',
-        '--playlist-items', '1',
-        '--no-warnings',
-        '--no-check-certificates',
-        '--js-runtimes', `node:${process.execPath}`,
-        '--remote-components', 'ejs:github',
-        ...(ffmpeg.available && ffmpeg.path ? ['--ffmpeg-location', ffmpeg.path] : []),
-        ...(cookiesPath ? ['--cookies', cookiesPath] : []),
-    ];
-}
-
-function runYtDlpJson(bin, url, maxHeight, timeoutMs = 35_000, options = {}) {
-    const { signal, onSpawn } = options || {};
-    if (signal?.aborted) {
-        return Promise.reject(createAbortError());
-    }
-    return new Promise((resolve, reject) => {
-        const h = Math.max(360, Number(maxHeight) || 360);
-        const formatExpr = `bestvideo[height<=${h}][ext=mp4][protocol^=http]/best[height<=${h}][ext=mp4][protocol^=http]/bestvideo[height<=${h}][ext=mp4]/best[height<=${h}][ext=mp4]/bestvideo[height<=${h}]/best[height<=${h}]/best`;
-        const args = [
-            ...buildYtDlpBaseArgs(),
-            '-f', formatExpr,
-            '-j',
-            url,
-        ];
-        const child = spawn(bin, args, {
-            cwd: PROJECT_ROOT,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
-        if (typeof onSpawn === 'function') {
-            try { onSpawn(child); } catch {}
-        }
-
-        let settled = false;
-        let stdout = '';
-        let stdoutBytes = 0;
-        let stderr = '';
-
-        const cleanup = () => {
-            clearTimeout(timer);
-            if (signal) signal.removeEventListener('abort', onAbort);
-        };
-        const finishResolve = (val) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            resolve(val);
-        };
-        const finishReject = (err) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            reject(err);
-        };
-        const onAbort = () => {
-            killChildProcess(child);
-            finishReject(createAbortError());
-        };
-        if (signal) {
-            if (signal.aborted) {
-                onAbort();
-                return;
-            }
-            signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        child.stdout.on('data', (d) => {
-            if (settled) return;
-            stdoutBytes += d.length;
-            if (stdoutBytes > MAX_YTDLP_JSON_STDOUT_BYTES) {
-                killChildProcess(child);
-                finishReject(new Error('Output metadata yt-dlp melebihi batas 2 MB'));
-                return;
-            }
-            stdout += d.toString('utf8');
-        });
-        child.stderr.on('data', (d) => { stderr = (stderr + d.toString('utf8')).slice(-600); });
-        const timer = setTimeout(() => {
-            killChildProcess(child);
-            finishReject(new Error(`yt-dlp timeout setelah ${Math.round(timeoutMs / 1000)} dtk`));
-        }, timeoutMs);
-        timer.unref();
-        child.on('error', (err) => {
-            finishReject(err);
-        });
-        child.on('close', (code) => {
-            if (settled) return;
-            if (code !== 0) {
-                return finishReject(new Error(stderr.trim() || `yt-dlp exit ${code}`));
-            }
-            const firstJson = stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('{'));
-            if (!firstJson) {
-                return finishReject(new Error('yt-dlp tidak mengembalikan metadata JSON'));
-            }
-            try {
-                finishResolve(JSON.parse(firstJson));
-            } catch (err) {
-                finishReject(new Error(`Metadata yt-dlp invalid: ${err.message}`));
-            }
-        });
-    });
-}
-
-function runYtDlpDownloadVod(bin, url, maxHeight, outBasePath, timeoutMs = 90_000, options = {}) {
-    const { signal, onSpawn } = options || {};
-    if (signal?.aborted) {
-        return Promise.reject(createAbortError());
-    }
-    return new Promise((resolve, reject) => {
-        const h = Math.max(360, Number(maxHeight) || 360);
-        // Prefer direct HTTPS single-file MP4 (audio muted via -an anyway, so zero muxing overhead)
-        const formatExpr = `bestvideo[height<=${h}][ext=mp4][protocol^=http]/best[height<=${h}][ext=mp4][protocol^=http]/bestvideo[height<=${h}][ext=mp4]/best[height<=${h}][ext=mp4]/bestvideo[height<=${h}]/best[height<=${h}]/best`;
-        const outTemplate = `${outBasePath}.%(ext)s`;
-        const args = [
-            ...buildYtDlpBaseArgs(),
-            '--max-filesize', `${STREAM_CACHE_MAX_MB}M`,
-            '-f', formatExpr,
-            '-o', outTemplate,
-            '--print', 'after_move:filepath',
-            url,
-        ];
-        const child = spawn(bin, args, {
-            cwd: PROJECT_ROOT,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
-        if (typeof onSpawn === 'function') {
-            try { onSpawn(child); } catch {}
-        }
-
-        let settled = false;
-        let stdout = '';
-        let stderr = '';
-
-        const cleanup = () => {
-            clearTimeout(timer);
-            if (signal) signal.removeEventListener('abort', onAbort);
-        };
-        const finishResolve = (val) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            resolve(val);
-        };
-        const finishReject = (err) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            reject(err);
-        };
-        const onAbort = () => {
-            killChildProcess(child);
-            finishReject(createAbortError());
-        };
-        if (signal) {
-            if (signal.aborted) {
-                onAbort();
-                return;
-            }
-            signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        child.stdout.on('data', (d) => { stdout = (stdout + d.toString('utf8')).slice(-8192); });
-        child.stderr.on('data', (d) => { stderr = (stderr + d.toString('utf8')).slice(-2048); });
-        const timer = setTimeout(() => {
-            killChildProcess(child);
-            finishReject(new Error(`Download video timeout setelah ${Math.round(timeoutMs / 1000)} dtk`));
-        }, timeoutMs);
-        timer.unref();
-        child.on('error', (err) => {
-            finishReject(err);
-        });
-        child.on('close', (code) => {
-            if (settled) return;
-            const combinedOut = `${stdout}\n${stderr}`;
-            const hitMaxFilesize = /larger than max-filesize|exceeds? max-filesize|File is larger than/i.test(combinedOut);
-            if (hitMaxFilesize) {
-                return finishReject(new Error(`Video melebihi batas ukuran ${STREAM_CACHE_MAX_MB} MB`));
-            }
-            if (code !== 0) {
-                return finishReject(new Error(stderr.trim() || `yt-dlp download exit ${code}`));
-            }
-            const printedPath = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop();
-            if (printedPath && fs.existsSync(printedPath)) {
-                return finishResolve(printedPath);
-            }
-            // Fallback: scan directory for outBasePath.*
-            const dir = path.dirname(outBasePath);
-            const prefix = `${path.basename(outBasePath)}.`;
-            if (fs.existsSync(dir)) {
-                const found = fs.readdirSync(dir).find((n) => n.startsWith(prefix) && !n.endsWith('.part') && !n.endsWith('.tmp'));
-                if (found) return finishResolve(path.join(dir, found));
-            }
-            finishReject(new Error('File video hasil download yt-dlp tidak ditemukan'));
-        });
-    });
-}
-
-function findCachedVodFile(cacheKey) {
-    try {
-        if (!fs.existsSync(STREAM_CACHE_DIR)) return null;
-        const prefix = `${cacheKey}.`;
-        const found = fs.readdirSync(STREAM_CACHE_DIR).find((n) => {
-            if (!n.startsWith(prefix)) return false;
-            const suffix = n.slice(prefix.length);
-            if (!suffix || suffix.includes('.')) return false;
-            return !n.endsWith('.part') && !n.endsWith('.tmp');
-        });
-        if (!found) return null;
-        const full = path.join(STREAM_CACHE_DIR, found);
-        const st = fs.statSync(full);
-        return st.isFile() && st.size > 4096 ? full : null;
-    } catch {
-        return null;
-    }
-}
-
-async function resolveYouTubeViaYtdlCore(url, maxHeight) {
-    const ytdl = getYtdlCore();
-    if (!ytdl) {
-        throw new Error('@distube/ytdl-core tidak tersedia');
-    }
-    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-    const info = await withTimeout(
-        ytdl.getInfo(url, {
-            requestOptions: { headers: { 'User-Agent': ua } },
-        }),
-        25_000,
-        'YouTube info'
-    );
-    const formats = Array.isArray(info?.formats) ? info.formats : [];
-    const h = Math.max(360, Number(maxHeight) || 360);
-    const isLive = Boolean(
-        info?.videoDetails?.isLiveContent && info?.videoDetails?.liveBroadcastDetails?.isLiveNow
-    );
-
-    if (isLive) {
-        const hlsFormats = formats
-            .filter((f) => f && f.isHLS && f.url)
-            .sort((a, b) => (Number(a.height) || 9999) - (Number(b.height) || 9999));
-        const picked = hlsFormats.find((f) => (Number(f.height) || 0) >= Math.min(360, h)) || hlsFormats[0];
-        if (picked?.url) {
-            return { url: picked.url, isLive: true, title: info?.videoDetails?.title || '', headers: { 'User-Agent': ua } };
-        }
-    }
-
-    const videoFormats = formats.filter((f) => f && f.hasVideo && f.url);
-    const withinCap = videoFormats
-        .filter((f) => (Number(f.height) || 0) > 0 && Number(f.height) <= h)
-        .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0));
-    const fallbackAsc = videoFormats
-        .slice()
-        .sort((a, b) => (Number(a.height) || 9999) - (Number(b.height) || 9999));
-    const chosen = withinCap[0] || fallbackAsc[0];
-    if (!chosen?.url) {
-        throw new Error('Tidak menemukan format video YouTube yang bisa diputar');
-    }
-    return {
-        url: chosen.url,
-        isLive: isLive || isLiveStreamUrl(chosen.url),
-        title: info?.videoDetails?.title || '',
-        headers: { 'User-Agent': ua },
-    };
-}
-
-function downloadVodToCacheShared(bin, input, maxHeight, cacheKey, logFn, options = {}) {
-    const { signal, onSpawn } = options || {};
-    if (signal?.aborted) {
-        return Promise.reject(createAbortError());
-    }
-
-    let entry = inFlightDownloads.get(cacheKey);
-    if (!entry) {
-        const controller = new AbortController();
-        const procs = new Set();
-        const tempBaseName = `${cacheKey}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}`;
-        const tempBasePath = path.join(STREAM_CACHE_DIR, tempBaseName);
-
-        const promise = (async () => {
-            fs.mkdirSync(STREAM_CACHE_DIR, { recursive: true });
-            try {
-                const downloaded = await runYtDlpDownloadVod(bin, input, maxHeight, tempBasePath, 90_000, {
-                    signal: controller.signal,
-                    onSpawn: (child) => {
-                        procs.add(child);
-                        child.once('close', () => procs.delete(child));
-                        child.once('error', () => procs.delete(child));
-                        if (typeof onSpawn === 'function') {
-                            try { onSpawn(child); } catch {}
-                        }
-                    },
-                });
-                const ext = path.extname(downloaded) || '.mp4';
-                const finalPath = path.join(STREAM_CACHE_DIR, `${cacheKey}${ext}`);
-                if (path.resolve(downloaded) !== path.resolve(finalPath)) {
-                    try {
-                        fs.renameSync(downloaded, finalPath);
-                    } catch (renameErr) {
-                        if (fs.existsSync(finalPath)) {
-                            try { fs.unlinkSync(downloaded); } catch {}
-                        } else {
-                            throw renameErr;
-                        }
-                    }
-                }
-                pruneStreamCache(finalPath);
-                return finalPath;
-            } catch (err) {
-                cleanupTempPrefixFiles(STREAM_CACHE_DIR, tempBaseName);
-                throw err;
-            } finally {
-                inFlightDownloads.delete(cacheKey);
-            }
-        })();
-
-        // Prevent unhandled rejection if all waiters aborted before the download finishes
-        promise.catch(() => {});
-
-        entry = { controller, procs, waiters: 0, promise };
-        inFlightDownloads.set(cacheKey, entry);
-    } else {
-        logFn('Menunggu proses unduhan cache video yang sedang berjalan...');
-    }
-
-    entry.waiters += 1;
-
-    if (!signal) {
-        return entry.promise.finally(() => {
-            entry.waiters = Math.max(0, entry.waiters - 1);
-        });
-    }
-
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        const onAbort = () => {
-            if (settled) return;
-            settled = true;
-            entry.waiters = Math.max(0, entry.waiters - 1);
-            if (entry.waiters <= 0) {
-                try { entry.controller.abort(createAbortError()); } catch {}
-                for (const p of entry.procs) killChildProcess(p);
-            }
-            reject(createAbortError());
-        };
-        if (signal.aborted) {
-            onAbort();
-            return;
-        }
-        signal.addEventListener('abort', onAbort, { once: true });
-
-        entry.promise.then(
-            (val) => {
-                if (settled) return;
-                settled = true;
-                signal.removeEventListener('abort', onAbort);
-                entry.waiters = Math.max(0, entry.waiters - 1);
-                resolve(val);
-            },
-            (err) => {
-                if (settled) return;
-                settled = true;
-                signal.removeEventListener('abort', onAbort);
-                entry.waiters = Math.max(0, entry.waiters - 1);
-                reject(err);
-            }
-        );
-    });
-}
-
-async function resolveMediaSource(rawInput, preset, logFn = () => {}, options = {}) {
-    const { signal, onSpawn } = options || {};
-    const input = String(rawInput || '').trim();
-    if (!input) return null;
-    if (signal?.aborted) throw createAbortError();
-
-    if (!isHttpUrl(input)) {
-        const local = resolveCustomInput(input);
-        return { input: local, isLive: isLiveStreamUrl(local), isHttp: false, headers: null };
-    }
-
-    await assertPublicHttpUrl(input);
-    if (signal?.aborted) throw createAbortError();
-
-    if (!needsExternalUrlResolve(input)) {
-        return { input, isLive: isLiveStreamUrl(input), isHttp: true, headers: null };
-    }
-
-    const maxHeight = Math.max(360, Number(preset?.height) || 360);
-    const cacheKey = crypto.createHash('sha1').update(`${input}|${maxHeight}`).digest('hex').slice(0, 16);
-    const looksLikeLiveUrl = /youtube\.com\/live\/|twitch\.tv\/|kick\.com\//i.test(input);
-
-    if (!looksLikeLiveUrl) {
-        const cached = findCachedVodFile(cacheKey);
-        if (cached) {
-            logFn(`Menggunakan cache video lokal (${path.basename(cached)}) — loop 24/7 anti-403.`);
-            return { input: cached, isLive: false, isHttp: false, headers: null, isCachedFile: true };
-        }
-        if (inFlightDownloads.has(cacheKey)) {
-            const downloaded = await downloadVodToCacheShared('', input, maxHeight, cacheKey, logFn, { signal, onSpawn });
-            const sizeMb = (fs.statSync(downloaded).size / 1024 / 1024).toFixed(1);
-            logFn(`Video tersimpan di cache (${sizeMb} MB) — siap loop 24/7 tanpa 403.`);
-            return { input: downloaded, isLive: false, isHttp: false, headers: null, isCachedFile: true };
-        }
-    }
-
-    logFn(`Memeriksa stream (${isYouTubeUrl(input) ? 'YouTube' : 'yt-dlp'})...`);
-
-    let lastErr = null;
-    for (const bin of resolveYtDlpCandidates()) {
-        if (signal?.aborted) throw createAbortError();
-        try {
-            const meta = await runYtDlpJson(bin, input, maxHeight, 35_000, { signal, onSpawn });
-            if (signal?.aborted) throw createAbortError();
-            const title = meta?.title ? String(meta.title).slice(0, 80) : '';
-            const isLive = Boolean(meta?.is_live) || isLiveStreamUrl(meta?.url || '');
-
-            if (isLive) {
-                const directUrl = meta?.url;
-                if (!directUrl || !isHttpUrl(directUrl)) {
-                    throw new Error('Live stream URL tidak ditemukan di metadata yt-dlp');
-                }
-                await assertPublicHttpUrl(directUrl);
-                logFn(`Live stream siap${title ? `: ${title}` : ''} (HLS/Live).`);
-                return {
-                    input: directUrl,
-                    isLive: true,
-                    isHttp: true,
-                    headers: meta?.http_headers && typeof meta.http_headers === 'object' ? meta.http_headers : null,
-                };
-            }
-
-            // VOD: download once to tmp/stream-cache so FFmpeg loops locally without googlevideo 403 or 6h expiry
-            logFn(`Mengunduh cache video ${maxHeight}p${title ? ` (${title})` : ''}...`);
-            const downloaded = await downloadVodToCacheShared(bin, input, maxHeight, cacheKey, logFn, { signal, onSpawn });
-            const sizeMb = (fs.statSync(downloaded).size / 1024 / 1024).toFixed(1);
-            logFn(`Video tersimpan di cache (${sizeMb} MB) — siap loop 24/7 tanpa 403.`);
-            return { input: downloaded, isLive: false, isHttp: false, headers: null, isCachedFile: true };
-        } catch (err) {
-            if (signal?.aborted || err?.aborted) throw err;
-            lastErr = err;
-            if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) {
-                continue;
-            }
-            break;
-        }
-    }
-
-    if (signal?.aborted) throw createAbortError();
-
-    if (isYouTubeUrl(input)) {
-        logFn(`yt-dlp gagal (${lastErr?.message || 'tidak tersedia'}), mencoba fallback ytdl-core...`);
-        try {
-            const res = await resolveYouTubeViaYtdlCore(input, maxHeight);
-            if (signal?.aborted) throw createAbortError();
-            await assertPublicHttpUrl(res.url);
-            logFn(
-                `YouTube stream siap${res.title ? `: ${res.title}` : ''} (${res.isLive ? 'Live' : 'VOD loop'}).`
-            );
-            return { input: res.url, isLive: res.isLive, isHttp: true, headers: res.headers || null };
-        } catch (ytdlErr) {
-            if (signal?.aborted || ytdlErr?.aborted) throw ytdlErr;
-            throw new Error(
-                `Gagal mengambil stream YouTube (yt-dlp: ${lastErr?.message || 'gagal'}; ytdl-core: ${ytdlErr.message})`
-            );
-        }
-    }
-
-    throw new Error(`Gagal mengambil stream URL via yt-dlp: ${lastErr?.message || 'unknown error'}`);
-}
-
-function buildFfmpegArgs(config, resolvedOverride = null) {
+function buildFfmpegArgs(config) {
     const preset = PRESETS[config.preset] || PRESETS['ultra-light'];
     const { width, height, fps, bitrate, bitrateMax } = preset;
     const gop = String(Math.max(1, fps));
     const bufSize = `${Math.max(40, bitrate)}k`;
 
     if (config.customInput) {
-        const resolvedInput = resolvedOverride?.input || resolveCustomInput(config.customInput);
-        const live = resolvedOverride ? Boolean(resolvedOverride.isLive) : isLiveStreamUrl(resolvedInput);
-        const http = resolvedOverride ? Boolean(resolvedOverride.isHttp) : isHttpUrl(resolvedInput);
-        const inputFlags = [];
-
-        if (http) {
-            const hdrs = resolvedOverride?.headers;
-            if (hdrs && typeof hdrs === 'object') {
-                const ua = hdrs['User-Agent'] || hdrs['user-agent'];
-                if (ua) inputFlags.push('-user_agent', String(ua));
-                const extraLines = Object.entries(hdrs)
-                    .filter(([k, v]) => k.toLowerCase() !== 'user-agent' && v != null && !/[\r\n]/.test(String(v)))
-                    .map(([k, v]) => `${k}: ${v}`);
-                if (extraLines.length > 0) {
-                    inputFlags.push('-headers', `${extraLines.join('\r\n')}\r\n`);
-                }
-            }
-            inputFlags.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
-            if (!live) {
-                inputFlags.push('-reconnect_at_eof', '1');
-            }
+        const checked = validateCustomInput(config.customInput, { requireExists: false });
+        if (!checked.ok || !checked.absPath) {
+            throw new Error(checked.error || STREAM_URL_UNSUPPORTED_ERROR);
         }
+        const resolvedInput = checked.absPath;
+        const inputFlags = ['-protocol_whitelist', 'file,pipe'];
 
         if (isStaticImageInput(resolvedInput)) {
             inputFlags.push('-re', '-loop', '1', '-framerate', String(fps));
-        } else if (live) {
-            // Live network streams (YouTube Live / HLS / RTMP / RTSP) must not use -re or -stream_loop -1
         } else {
             inputFlags.push('-re', '-stream_loop', '-1');
         }
@@ -1068,15 +517,16 @@ function matchesUploadedVideo(customInput, filename) {
     const raw = String(customInput || '').trim();
     const safeName = path.basename(String(filename || '').trim());
     if (!raw || !safeName) return false;
-    const normalized = raw.replace(/\\/g, '/');
+    const normalized = raw.replace(/\\/g, '/').replace(/^\.\//, '');
     if (normalized === `data/stream-videos/${safeName}`) return true;
     try {
-        const resolvedInput = path.resolve(resolveCustomInput(raw));
-        const expectedAbs = path.resolve(PROJECT_ROOT, 'data', 'stream-videos', safeName);
+        const checked = validateCustomInput(raw, { requireExists: false });
+        if (!checked.ok || !checked.absPath) return false;
+        const expectedAbs = path.resolve(STREAM_VIDEOS_DIR, safeName);
         if (process.platform === 'win32') {
-            return resolvedInput.toLowerCase() === expectedAbs.toLowerCase();
+            return checked.absPath.toLowerCase() === expectedAbs.toLowerCase();
         }
-        return resolvedInput === expectedAbs;
+        return checked.absPath === expectedAbs;
     } catch {
         return false;
     }
@@ -1311,8 +761,6 @@ class StreamBadgeManager {
                 logs: [],
                 abortController: null,
                 ffmpegProc: null,
-                helperProcs: new Set(),
-                activeCacheFile: null,
                 autoStartTimer: null,
                 reconnectTimer: null,
                 statsTimer: null,
@@ -1453,20 +901,21 @@ class StreamBadgeManager {
             const leftTarget = newState.channelId !== session.channelId;
             const cfg = this.getConfig(accountIndex);
             const streamDropped = cfg.streamType === 'go-live' && Boolean(oldState?.streaming) && !newState.streaming;
+            const token = session.runToken;
 
             if (leftTarget) {
                 this.addLog(accountIndex, 'Terputus / dipindahkan dari voice channel.');
-                this.triggerReconnectIfNeeded(accountIndex, 'Disconnected from voice channel');
+                this.triggerReconnectIfNeeded(accountIndex, 'Disconnected from voice channel', token);
             } else if (streamDropped) {
                 this.addLog(accountIndex, 'Sesi Go Live berhenti secara eksternal.');
-                this.triggerReconnectIfNeeded(accountIndex, 'Go Live stream stopped externally');
+                this.triggerReconnectIfNeeded(accountIndex, 'Go Live stream stopped externally', token);
             }
         };
         client.on('voiceStateUpdate', handler);
         this.voiceListeners.set(client, handler);
     }
 
-    cleanupRuntime(session, { leaveVoice = false, forceImmediate = false, preserveCacheFile = false } = {}) {
+    cleanupRuntime(session, { leaveVoice = false, forceImmediate = false } = {}) {
         if (session.statsTimer) {
             clearInterval(session.statsTimer);
             session.statsTimer = null;
@@ -1483,19 +932,10 @@ class StreamBadgeManager {
             try { session.abortController.abort(createAbortError('Stream stopped')); } catch {}
             session.abortController = null;
         }
-        if (session.helperProcs && session.helperProcs.size > 0) {
-            for (const proc of session.helperProcs) {
-                killChildProcess(proc, { forceImmediate });
-            }
-            session.helperProcs.clear();
-        }
         if (session.ffmpegProc) {
             const proc = session.ffmpegProc;
             session.ffmpegProc = null;
             killChildProcess(proc, { forceImmediate });
-        }
-        if (!preserveCacheFile) {
-            session.activeCacheFile = null;
         }
 
         const streamer = session.client ? this.streamers.get(session.client) : null;
@@ -1545,13 +985,29 @@ class StreamBadgeManager {
             throw new Error('Akun Discord belum siap / belum login.');
         }
 
+        const safeOverrides = overrides && typeof overrides === 'object' ? { ...overrides } : {};
+        if (Object.prototype.hasOwnProperty.call(safeOverrides, 'customInput') && safeOverrides.customInput !== undefined) {
+            const check = validateCustomInput(safeOverrides.customInput, { requireExists: false });
+            if (!check.ok) {
+                throw new Error(check.error);
+            }
+            safeOverrides.customInput = check.value;
+        }
+
         const session = this.getOrCreateSession(key);
         if (session.autoStartTimer) {
             clearTimeout(session.autoStartTimer);
             session.autoStartTimer = null;
         }
 
-        const config = this.saveConfig(key, overrides);
+        const config = this.saveConfig(key, safeOverrides);
+
+        if (config.customInput) {
+            const fileCheck = validateCustomInput(config.customInput, { requireExists: true });
+            if (!fileCheck.ok) {
+                throw new Error(fileCheck.error);
+            }
+        }
 
         if (!config.guildId || !config.channelId) {
             throw new Error('Guild ID dan Voice Channel ID wajib diisi.');
@@ -1640,33 +1096,23 @@ class StreamBadgeManager {
 
         try {
             const logFn = (msg) => this.addLog(accountIndex, msg);
-            const resolveAbortController = new AbortController();
-            session.abortController = resolveAbortController;
 
-            const trackHelperProc = (child) => {
-                if (!child) return;
-                session.helperProcs.add(child);
-                child.once('close', () => session.helperProcs.delete(child));
-                child.once('error', () => session.helperProcs.delete(child));
-            };
-
-            const resolvedSource = config.customInput
-                ? await resolveMediaSource(config.customInput, preset, logFn, {
-                    signal: resolveAbortController.signal,
-                    onSpawn: trackHelperProc,
-                })
-                : null;
-            if (!session.shouldRun || session.runToken !== runToken || resolveAbortController.signal.aborted) return;
-
-            session.activeCacheFile = resolvedSource?.isCachedFile ? resolvedSource.input : null;
+            if (config.customInput) {
+                const fileCheck = validateCustomInput(config.customInput, { requireExists: true });
+                if (!fileCheck.ok) {
+                    const err = new Error(fileCheck.error);
+                    err.fatal = true;
+                    throw err;
+                }
+            }
 
             const lib = await loadVideoStreamLib(logFn);
-            if (!session.shouldRun || session.runToken !== runToken || resolveAbortController.signal.aborted) return;
+            if (!session.shouldRun || session.runToken !== runToken) return;
 
             const streamer = await this.getOrCreateStreamer(session.client, logFn);
-            if (!session.shouldRun || session.runToken !== runToken || resolveAbortController.signal.aborted) return;
+            if (!session.shouldRun || session.runToken !== runToken) return;
 
-            this.cleanupRuntime(session, { leaveVoice: false, preserveCacheFile: true });
+            this.cleanupRuntime(session, { leaveVoice: false });
             if (streamer.voiceConnection) {
                 const prevConnGuildId = streamer.voiceConnection.guildId || streamer._lastGuildId || '';
                 try { streamer.voiceConnection.stop(); } catch {}
@@ -1725,11 +1171,12 @@ class StreamBadgeManager {
                 try { abortController.abort(new Error(reason || 'Stream aborted')); } catch {}
             };
 
-            const ffmpegArgs = buildFfmpegArgs(config, resolvedSource);
+            const ffmpegArgs = buildFfmpegArgs(config);
             const proc = spawn(ffmpeg.path, ffmpegArgs, {
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: false,
                 windowsHide: true,
+                env: buildMinimalFfmpegEnv(),
             });
             session.ffmpegProc = proc;
 
@@ -1886,7 +1333,7 @@ class StreamBadgeManager {
                 }
                 session.streamingSince = null;
                 session.flushedAt = null;
-                this.triggerReconnectIfNeeded(accountIndex, cycleAbortReason || 'Stream berakhir tak terduga');
+                this.triggerReconnectIfNeeded(accountIndex, cycleAbortReason || 'Stream berakhir tak terduga', runToken);
             }
         } catch (err) {
             if (!session.shouldRun || session.runToken !== runToken) return;
@@ -1900,22 +1347,32 @@ class StreamBadgeManager {
             if (err && err.fatal) {
                 session.shouldRun = false;
                 session.status = 'error';
-                this.addLog(accountIndex, 'Error fatal (dependency native hilang) — auto-reconnect dihentikan.');
+                this.addLog(accountIndex, 'Error fatal — auto-reconnect dihentikan.');
                 return;
             }
-            this.triggerReconnectIfNeeded(accountIndex, message);
+            this.triggerReconnectIfNeeded(accountIndex, message, runToken);
         }
     }
 
-    triggerReconnectIfNeeded(accountIndex, reason) {
-        const session = this.getOrCreateSession(accountIndex);
+    triggerReconnectIfNeeded(accountIndex, reason, expectedRunToken = null) {
+        const key = accountKey(accountIndex);
+        const task = this.withAccountLock(key, () =>
+            this._triggerReconnectUnlocked(key, reason, expectedRunToken)
+        );
+        task.catch(() => {});
+        return task;
+    }
+
+    _triggerReconnectUnlocked(key, reason, expectedRunToken = null) {
+        const session = this.getOrCreateSession(key);
         if (!session.shouldRun) return;
+        if (expectedRunToken !== null && session.runToken !== expectedRunToken) return;
 
         // Invalidate the current runToken immediately so a resolving playStream() cannot double-trigger reconnect
         session.runToken += 1;
 
-        const config = this.getConfig(accountIndex);
-        this.flushElapsed(accountIndex);
+        const config = this.getConfig(key);
+        this.flushElapsed(key);
         session.streamingSince = null;
         session.flushedAt = null;
         this.cleanupRuntime(session, { leaveVoice: true });
@@ -1924,7 +1381,7 @@ class StreamBadgeManager {
             session.shouldRun = false;
             session.status = 'error';
             session.lastError = reason;
-            this.addLog(accountIndex, `Auto-reconnect nonaktif. Stream dihentikan (${reason}).`);
+            this.addLog(key, `Auto-reconnect nonaktif. Stream dihentikan (${reason}).`);
             return;
         }
 
@@ -1936,7 +1393,7 @@ class StreamBadgeManager {
 
         const delayMs = Math.min(30_000, 5_000 * Math.pow(2, Math.min(3, session.reconnectCount - 1)));
         this.addLog(
-            accountIndex,
+            key,
             `Auto-reconnect #${session.reconnectCount} dalam ${Math.round(delayMs / 1000)} dtk (${reason})...`
         );
 
@@ -1944,7 +1401,7 @@ class StreamBadgeManager {
         session.reconnectTimer = setTimeout(() => {
             session.reconnectTimer = null;
             if (!session.shouldRun || session.runToken !== token) return;
-            void this.runStreamCycle(accountIndex, token);
+            void this.runStreamCycle(key, token);
         }, delayMs);
         session.reconnectTimer.unref();
     }
@@ -2011,17 +1468,28 @@ class StreamBadgeManager {
 
     stopAll(options = {}) {
         const forceImmediate = Boolean(options && options.forceImmediate);
-        for (const key of this.sessions.keys()) {
-            this._stopUnlocked(key, { silent: true, forceImmediate });
-        }
-        for (const entry of inFlightDownloads.values()) {
-            try { entry.controller.abort(createAbortError('Shutdown')); } catch {}
-            for (const proc of entry.procs) {
-                killChildProcess(proc, { forceImmediate });
+        const keys = Array.from(this.sessions.keys());
+        const tasks = [];
+        for (const key of keys) {
+            const session = this.sessions.get(key);
+            if (session) {
+                if (forceImmediate) {
+                    this._stopUnlocked(key, { silent: true, forceImmediate: true });
+                } else {
+                    // Invalidate token immediately so in-flight cycles/reconnects abort before lock acquires
+                    session.runToken += 1;
+                }
             }
-            entry.procs.clear();
+            const task = this.withAccountLock(key, () =>
+                this._stopUnlocked(key, { silent: true, forceImmediate })
+            );
+            task.catch(() => {});
+            tasks.push(task);
         }
         store.flush();
+        return Promise.all(tasks).then(() => {
+            store.flush();
+        });
     }
 
     maybeAutoStart(client, accountIndex) {
@@ -2048,13 +1516,16 @@ const manager = new StreamBadgeManager();
 module.exports = {
     manager,
     PRESETS,
+    DEFAULT_VIDEO_REL,
+    STREAM_VIDEOS_DIR,
+    ALLOWED_MEDIA_EXTS,
+    STREAM_URL_UNSUPPORTED_ERROR,
     resolveFfmpeg,
+    validateCustomInput,
     buildFfmpegArgs,
+    buildMinimalFfmpegEnv,
     normalizeAccountConfig,
     ensureNativeStreamingDeps,
-    isYouTubeUrl,
-    needsExternalUrlResolve,
-    resolveMediaSource,
     patchStreamerInstance,
     cleanupConflictingVoiceModules,
 };

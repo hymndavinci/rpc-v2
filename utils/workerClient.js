@@ -5,18 +5,6 @@
  * Remote mode cuma aktif kalau WORKER_MODE=remote.
  */
 
-// Fail-closed (H2): cek secret SEBELUM require lain agar error-nya jelas saat
-// startup, bukan tertutup error modul lain. Tanpa WORKER_SECRET, command
-// worker & dashboard tidak boleh jalan dengan kunci kosong/default.
-const WORKER_SECRET = process.env.WORKER_SECRET || '';
-if (!WORKER_SECRET) {
-    throw new Error(
-        '[WorkerClient] WORKER_SECRET belum diset di environment (.env). '
-        + 'Set nilai rahasia yang unik (mis. hasil `openssl rand -hex 32`) lalu restart. '
-        + 'Command worker & dashboard tidak akan jalan tanpa ini.'
-    );
-}
-
 const { fetch } = require('undici');
 
 // PORT terpusat via utils/config.js (#27e) — satu default (2105).
@@ -30,8 +18,12 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 if (USE_REMOTE && !REMOTE_WORKER_URL) console.warn('[WorkerClient] WORKER_MODE=remote tapi WORKER_URL kosong.');
 
+function getWorkerSecret() {
+    return process.env.WORKER_SECRET || '';
+}
+
 function isConfigured() {
-    return Boolean(WORKER_URL && WORKER_SECRET);
+    return Boolean(WORKER_URL && getWorkerSecret());
 }
 
 async function readJsonResponse(res) {
@@ -41,7 +33,22 @@ async function readJsonResponse(res) {
 }
 
 async function workerFetch(method, endpoint, body = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    if (!WORKER_URL) throw new Error('Worker URL belum dikonfigurasi');
+    const secret = getWorkerSecret();
+    if (!WORKER_URL) {
+        const err = new Error('Worker URL belum dikonfigurasi');
+        err.statusCode = 503;
+        throw err;
+    }
+    // Fail-closed saat eksekusi request (bukan sync throw saat module load):
+    // tanpa WORKER_SECRET, request ke worker ditolak tegas.
+    if (!secret) {
+        const err = new Error(
+            '[WorkerClient] WORKER_SECRET belum diset di environment (.env). '
+            + 'Set nilai rahasia yang unik (mis. hasil `openssl rand -hex 32`) lalu restart.'
+        );
+        err.statusCode = 503;
+        throw err;
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -52,7 +59,7 @@ async function workerFetch(method, endpoint, body = null, timeoutMs = DEFAULT_TI
             signal: controller.signal,
             headers: {
                 'Content-Type': 'application/json',
-                'x-worker-key': WORKER_SECRET,
+                'x-worker-key': secret,
             },
             ...(body !== null ? { body: JSON.stringify(body) } : {}),
         });

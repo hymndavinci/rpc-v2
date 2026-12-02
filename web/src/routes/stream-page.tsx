@@ -8,7 +8,6 @@ import {
   ChevronRightIcon,
   ClockIcon,
   FilmIcon,
-  GlobeIcon,
   LoaderCircleIcon,
   PaletteIcon,
   PlayIcon,
@@ -103,7 +102,7 @@ interface StreamFormState {
   autoStart: boolean
 }
 
-type VideoSourceMode = 'solid' | 'local' | 'url'
+type VideoSourceMode = 'solid' | 'local'
 
 const DEFAULT_FORM_STATE: StreamFormState = {
   guildId: '',
@@ -129,16 +128,15 @@ const COLOR_PRESETS = [
 
 const BADGE_MILESTONE_HOURS = [12, 24, 100, 250, 500, 1000] as const
 
-const STREAM_URL_RE = /^(https?|rtmp|rtmps|rtsp|udp|tcp):\/\//i
-
 function configToFormState(config: StreamConfig): StreamFormState {
+  const trimmedInput = config.customInput.trim()
   return {
     guildId: config.guildId,
     channelId: config.channelId,
     preset: config.preset,
     streamType: config.streamType,
     color: config.color,
-    customInput: config.customInput,
+    customInput: trimmedInput.includes('://') ? '' : config.customInput,
     autoReconnect: config.autoReconnect,
     autoStart: config.autoStart,
   }
@@ -174,8 +172,7 @@ function areFormsEqual(a: StreamFormState, b: StreamFormState): boolean {
 
 function inferVideoSourceMode(customInput: string): VideoSourceMode {
   const trimmed = customInput.trim()
-  if (trimmed === '') return 'solid'
-  if (STREAM_URL_RE.test(trimmed)) return 'url'
+  if (trimmed === '' || trimmed.includes('://')) return 'solid'
   return 'local'
 }
 
@@ -285,6 +282,52 @@ function StatusBadge({ status }: { status: StreamRunStatus }) {
     default:
       return <Badge variant="outline">Idle</Badge>
   }
+}
+
+function SessionDurationText({
+  isStreaming,
+  sessionElapsedMs,
+  dataUpdatedAt,
+}: {
+  isStreaming: boolean
+  sessionElapsedMs: number
+  dataUpdatedAt: number
+}) {
+  const tickNow = useTickingNow(isStreaming)
+  const tickDelta =
+    isStreaming && dataUpdatedAt > 0 ? Math.max(0, tickNow - dataUpdatedAt) : 0
+  const liveSessionMs = isStreaming ? sessionElapsedMs + tickDelta : sessionElapsedMs
+  return <>{formatSessionDuration(liveSessionMs)}</>
+}
+
+function TotalStreamedText({
+  isStreaming,
+  totalStreamMs,
+  dataUpdatedAt,
+}: {
+  isStreaming: boolean
+  totalStreamMs: number
+  dataUpdatedAt: number
+}) {
+  const tickNow = useTickingNow(isStreaming)
+  const tickDelta =
+    isStreaming && dataUpdatedAt > 0 ? Math.max(0, tickNow - dataUpdatedAt) : 0
+  const liveTotalMs = isStreaming ? totalStreamMs + tickDelta : totalStreamMs
+  const milestone = getBadgeMilestoneProgress(liveTotalMs)
+
+  return (
+    <>
+      <div className="mt-2 min-h-7 font-mono text-lg leading-7 font-medium tabular-nums">
+        {formatTotalDuration(liveTotalMs)}
+      </div>
+      <Progress
+        value={milestone.percent}
+        className="mt-2 h-1.5"
+        aria-label={`Streaming badge milestone progress: ${milestone.percent} percent`}
+      />
+      <p className="mt-1 truncate text-xs text-muted-foreground">{milestone.label}</p>
+    </>
+  )
 }
 
 export function StreamPage() {
@@ -456,18 +499,6 @@ export function StreamPage() {
     onError: (error) => toast.danger(getErrorMessage(error, 'Could not reset stream stats.')),
   })
 
-  const tickNow = useTickingNow(isStreaming)
-  const tickDelta =
-    isStreaming && statusQuery.dataUpdatedAt > 0
-      ? Math.max(0, tickNow - statusQuery.dataUpdatedAt)
-      : 0
-  const liveSessionMs = isStreaming
-    ? (statusData?.sessionElapsedMs ?? 0) + tickDelta
-    : (statusData?.sessionElapsedMs ?? 0)
-  const liveTotalMs = isStreaming
-    ? (statusData?.totalStreamMs ?? 0) + tickDelta
-    : (statusData?.totalStreamMs ?? 0)
-
   const deleteVideoMutation = useMutation({
     mutationFn: deleteStreamVideo,
     onSuccess: (videos, deletedFilename) => {
@@ -567,7 +598,6 @@ export function StreamPage() {
     activePreset,
     statusData?.config.streamType ?? form.streamType,
   )
-  const milestone = getBadgeMilestoneProgress(liveTotalMs)
 
   const updateForm = <K extends keyof StreamFormState>(key: K, value: StreamFormState[K]) => {
     setDraft((prev) => {
@@ -594,14 +624,12 @@ export function StreamPage() {
     setVideoModeOverride({ scope: accountScope, mode })
     if (mode === 'solid') {
       updateForm('customInput', '')
-    } else if (mode === 'local' && STREAM_URL_RE.test(form.customInput.trim())) {
-      updateForm('customInput', '')
-    } else if (
-      mode === 'url' &&
-      form.customInput.trim() !== '' &&
-      !STREAM_URL_RE.test(form.customInput.trim())
-    ) {
-      updateForm('customInput', '')
+    } else if (mode === 'local' && form.customInput.trim() === '') {
+      const defaultVideo =
+        videosQuery.data?.videos.find((v) => v.isDefault)?.path ??
+        videosQuery.data?.videos[0]?.path ??
+        DEFAULT_LOCAL_VIDEO
+      updateForm('customInput', defaultVideo)
     }
   }
 
@@ -746,7 +774,11 @@ export function StreamPage() {
                   </span>
                 </div>
                 <div className="mt-2 min-h-7 font-mono text-lg leading-7 font-medium tabular-nums">
-                  {formatSessionDuration(liveSessionMs)}
+                  <SessionDurationText
+                    isStreaming={isStreaming}
+                    sessionElapsedMs={statusQuery.data.sessionElapsedMs}
+                    dataUpdatedAt={statusQuery.dataUpdatedAt}
+                  />
                 </div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">
                   {isStreaming
@@ -776,7 +808,7 @@ export function StreamPage() {
                         type="button"
                         size="xs"
                         variant="ghost"
-                        disabled={busy || liveTotalMs === 0}
+                        disabled={busy || (statusQuery.data.totalStreamMs === 0 && !isStreaming)}
                         aria-label="Reset farmed stream stats"
                       >
                         <RotateCcwIcon aria-hidden="true" className="size-3" />
@@ -810,15 +842,11 @@ export function StreamPage() {
                     </AlertDialogContent>
                   </AlertDialog>
                 </div>
-                <div className="mt-2 min-h-7 font-mono text-lg leading-7 font-medium tabular-nums">
-                  {formatTotalDuration(liveTotalMs)}
-                </div>
-                <Progress
-                  value={milestone.percent}
-                  className="mt-2 h-1.5"
-                  aria-label={`Streaming badge milestone progress: ${milestone.percent} percent`}
+                <TotalStreamedText
+                  isStreaming={isStreaming}
+                  totalStreamMs={statusQuery.data.totalStreamMs}
+                  dataUpdatedAt={statusQuery.dataUpdatedAt}
                 />
-                <p className="mt-1 truncate text-xs text-muted-foreground">{milestone.label}</p>
               </CardContent>
             </Card>
 
@@ -1060,7 +1088,6 @@ export function StreamPage() {
                         [
                           { id: 'solid', label: 'Solid Color', icon: PaletteIcon },
                           { id: 'local', label: 'Default / Local Video', icon: FilmIcon },
-                          { id: 'url', label: 'Stream URL', icon: GlobeIcon },
                         ] as const
                       ).map(({ id, label, icon: Icon }) => {
                         const active = sourceMode === id
@@ -1281,36 +1308,19 @@ export function StreamPage() {
                       )}
 
                       <div className="space-y-1.5">
-                        <Label htmlFor="stream-custom-input">Local Video Path</Label>
+                        <Label htmlFor="stream-custom-input">Selected Video Path</Label>
                         <Input
                           id="stream-custom-input"
                           value={form.customInput}
-                          onChange={(e) => updateForm('customInput', e.target.value)}
+                          readOnly
                           placeholder={DEFAULT_LOCAL_VIDEO}
-                          className="font-mono text-xs"
+                          className="font-mono text-xs text-muted-foreground"
                         />
                         <p className="text-xs text-muted-foreground">
-                          Background color is ignored while streaming a local video or image file.
+                          Choose a saved video above or upload a new file. Background color is
+                          ignored while streaming a local video or image file.
                         </p>
                       </div>
-                    </div>
-                  )}
-
-                  {sourceMode === 'url' && (
-                    <div className="space-y-2 pt-1">
-                      <Label htmlFor="stream-custom-input">Stream URL</Label>
-                      <Input
-                        id="stream-custom-input"
-                        value={form.customInput}
-                        onChange={(e) => updateForm('customInput', e.target.value)}
-                        placeholder="https://youtube.com/watch?v=... or https://example.com/stream.m3u8"
-                        className="font-mono text-xs"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Supports YouTube / YouTube Live, TikTok, Twitch (auto-resolved via yt-dlp),
-                        as well as direct .mp4, .m3u8 (HLS), and RTMP/RTSP URLs. Background color is
-                        ignored.
-                      </p>
                     </div>
                   )}
                 </div>

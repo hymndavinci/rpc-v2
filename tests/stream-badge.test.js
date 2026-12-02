@@ -5,15 +5,17 @@ require('./helpers/stubs');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const {
     manager,
     PRESETS,
+    DEFAULT_VIDEO_REL,
     buildFfmpegArgs,
+    buildMinimalFfmpegEnv,
     normalizeAccountConfig,
-    isYouTubeUrl,
-    needsExternalUrlResolve,
+    validateCustomInput,
     patchStreamerInstance,
     cleanupConflictingVoiceModules,
 } = require('../streaming/manager');
@@ -150,16 +152,18 @@ test('buildFfmpegArgs: default color lavfi mode emits expected flags', () => {
     assert.equal(args[args.length - 1], 'pipe:1');
 });
 
-test('buildFfmpegArgs: customInput loop mode emits stream_loop and video filter', () => {
+test('buildFfmpegArgs: local video mode emits stream_loop, protocol_whitelist, and video filter', () => {
     const cfg = normalizeAccountConfig({
         preset: 'standard',
-        customInput: 'assets/loop.mp4',
+        customInput: DEFAULT_VIDEO_REL,
     });
     const args = buildFfmpegArgs(cfg);
 
-    assert.ok(!args.includes('lavfi'), 'customInput mode should not use lavfi');
+    assert.ok(!args.includes('lavfi'), 'local video mode should not use lavfi');
+    assert.ok(hasPair(args, '-protocol_whitelist', 'file,pipe'), 'missing -protocol_whitelist file,pipe');
     assert.ok(hasPair(args, '-stream_loop', '-1'), 'missing -stream_loop -1');
-    assert.ok(hasPair(args, '-i', 'assets/loop.mp4'), 'missing -i customInput');
+    const expectedAbs = path.resolve(__dirname, '..', DEFAULT_VIDEO_REL);
+    assert.ok(hasPair(args, '-i', expectedAbs), `missing -i local video (${expectedAbs})`);
     assert.ok(
         hasPair(
             args,
@@ -199,42 +203,47 @@ test('manager.getStatus returns expected shape without Discord login or native a
     assert.ok(Array.isArray(status.logs));
 });
 
-test('isYouTubeUrl and needsExternalUrlResolve detect YouTube/platforms vs direct media', () => {
-    assert.equal(isYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
-    assert.equal(isYouTubeUrl('https://youtu.be/dQw4w9WgXcQ'), true);
-    assert.equal(isYouTubeUrl('https://youtube.com/live/abc123'), true);
-    assert.equal(isYouTubeUrl('https://example.com/video.mp4'), false);
+test('validateCustomInput allows only empty, default video, or safe data/stream-videos/<file> and rejects URLs/traversal', () => {
+    assert.equal(validateCustomInput('').ok, true);
+    assert.equal(validateCustomInput(DEFAULT_VIDEO_REL).ok, true);
+    assert.equal(validateCustomInput('data/stream-videos/clip.mp4').ok, true);
 
-    assert.equal(needsExternalUrlResolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
-    assert.equal(needsExternalUrlResolve('https://youtu.be/dQw4w9WgXcQ'), true);
-    assert.equal(needsExternalUrlResolve('https://www.twitch.tv/shroud'), true);
-    assert.equal(needsExternalUrlResolve('https://example.com/video.mp4'), false);
-    assert.equal(needsExternalUrlResolve('https://example.com/live.m3u8?token=abc'), false);
-    assert.equal(needsExternalUrlResolve('data/stream-default.mp4'), false);
+    for (const bad of [
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'https://example.com/video.mp4',
+        'rtsp://127.0.0.1:8554/live',
+        'rtmp://127.0.0.1/app/key',
+        'file:///etc/passwd',
+        'concat:/etc/passwd',
+        '/etc/passwd',
+        '../.env',
+        'data/stream-videos/../.env',
+        'data/stream-videos/sub/clip.mp4',
+        'assets/loop.mp4',
+    ]) {
+        assert.equal(validateCustomInput(bad).ok, false, `expected reject for: ${bad}`);
+    }
 });
 
-test('buildFfmpegArgs: resolved HTTP VOD adds reconnect+loop, live HLS omits stream_loop', () => {
-    const cfg = normalizeAccountConfig({ preset: 'low', customInput: 'https://youtu.be/dQw4w9WgXcQ' });
+test('buildMinimalFfmpegEnv excludes secrets from process.env', () => {
+    const env = buildMinimalFfmpegEnv();
+    assert.equal(env.TOKEN_1, undefined);
+    assert.equal(env.WORKER_SECRET, undefined);
+    assert.equal(env.APP_PASS, undefined);
+});
 
-    const vodArgs = buildFfmpegArgs(cfg, {
-        input: 'https://rr1---sn.googlevideo.com/videoplayback?id=1',
-        isLive: false,
-        isHttp: true,
-    });
-    assert.ok(hasPair(vodArgs, '-reconnect', '1'));
-    assert.ok(hasPair(vodArgs, '-reconnect_at_eof', '1'));
-    assert.ok(hasPair(vodArgs, '-stream_loop', '-1'));
-    assert.ok(hasPair(vodArgs, '-i', 'https://rr1---sn.googlevideo.com/videoplayback?id=1'));
+test('stream.routes rejects Stream URL and traversal customInput with HTTP 400', async () => {
+    const { posts } = mountStreamRoutes();
+    const client = makeMockClient();
 
-    const liveArgs = buildFfmpegArgs(cfg, {
-        input: 'https://manifest.googlevideo.com/api/manifest/hls_variant/index.m3u8',
-        isLive: true,
-        isHttp: true,
-    });
-    assert.ok(hasPair(liveArgs, '-reconnect', '1'));
-    assert.ok(!liveArgs.includes('-stream_loop'));
-    assert.ok(!liveArgs.includes('-re'));
-    assert.ok(!liveArgs.includes('-reconnect_at_eof'));
+    for (const route of ['/api/stream/config', '/api/stream/start']) {
+        for (const badInput of ['https://youtu.be/dQw4w9WgXcQ', 'rtsp://127.0.0.1/live', '../.env']) {
+            const res = mockRes();
+            await posts.get(route)({ client, accountIndex: 0, body: { customInput: badInput } }, res);
+            assert.equal(res.statusCode, 400, `${route} should reject ${badInput}`);
+            assert.equal(res.body.success, false);
+        }
+    }
 });
 
 // ── dashboard/stream.routes.js ───────────────────────────────────────────────

@@ -20,6 +20,9 @@ const path = require('node:path');
 
 const dashboard = require('../dashboard/index');
 const { isHttpsRequest, inlineScriptHashes, createSecurityHeaders, SPA_SHELL_PATH } = dashboard._security;
+const TEST_SHELL_PATH = fs.existsSync(SPA_SHELL_PATH)
+    ? SPA_SHELL_PATH
+    : path.join(__dirname, '..', 'web', 'index.html');
 
 function runMiddleware(mw) {
     const headers = {};
@@ -36,14 +39,14 @@ function runMiddleware(mw) {
     return headers;
 }
 
-test('isHttpsRequest mendeteksi HTTP vs HTTPS tanpa dipengaruhi COOKIE_SECURE', () => {
+test('isHttpsRequest mendeteksi HTTP vs HTTPS via req.secure / req.protocol (abaikan header x-forwarded-proto mentah & COOKIE_SECURE)', () => {
     const prev = process.env.COOKIE_SECURE;
     process.env.COOKIE_SECURE = 'true';
     try {
-        assert.equal(isHttpsRequest({ secure: false, headers: {} }), false);
-        assert.equal(isHttpsRequest({ secure: false, headers: { 'x-forwarded-proto': 'http' } }), false);
-        assert.equal(isHttpsRequest({ secure: false, headers: { 'x-forwarded-proto': 'https, http' } }), true);
-        assert.equal(isHttpsRequest({ secure: true, headers: {} }), true);
+        assert.equal(isHttpsRequest({ secure: false, protocol: 'http', headers: {} }), false);
+        assert.equal(isHttpsRequest({ secure: false, protocol: 'http', headers: { 'x-forwarded-proto': 'https' } }), false);
+        assert.equal(isHttpsRequest({ secure: false, protocol: 'https', headers: {} }), true);
+        assert.equal(isHttpsRequest({ secure: true, protocol: 'http', headers: {} }), true);
     } finally {
         if (prev === undefined) delete process.env.COOKIE_SECURE;
         else process.env.COOKIE_SECURE = prev;
@@ -51,13 +54,13 @@ test('isHttpsRequest mendeteksi HTTP vs HTTPS tanpa dipengaruhi COOKIE_SECURE', 
 });
 
 test('inlineScriptHashes menghasilkan hash cocok untuk web/dist/index.html dan konsisten antara LF & CRLF', () => {
-    const lfHashes = inlineScriptHashes(SPA_SHELL_PATH);
-    assert.ok(lfHashes.length >= 1, 'Minimal ada 1 inline script hash di web/dist/index.html');
+    const lfHashes = inlineScriptHashes(TEST_SHELL_PATH);
+    assert.ok(lfHashes.length >= 1, 'Minimal ada 1 inline script hash di shell index.html');
     assert.match(lfHashes[0], /^'sha256-[A-Za-z0-9+/=]+'$/);
 
     const tmpFile = path.join(os.tmpdir(), `hymn-crlf-${Date.now()}.html`);
     try {
-        const original = fs.readFileSync(SPA_SHELL_PATH, 'utf8');
+        const original = fs.readFileSync(TEST_SHELL_PATH, 'utf8');
         fs.writeFileSync(tmpFile, original.replace(/\r?\n/g, '\r\n'), 'utf8');
         const crlfHashes = inlineScriptHashes(tmpFile);
         assert.deepEqual(crlfHashes, lfHashes);
@@ -67,7 +70,7 @@ test('inlineScriptHashes menghasilkan hash cocok untuk web/dist/index.html dan k
 });
 
 test('HTTP headers tidak mengirim upgrade-insecure-requests, COOP, OAC, atau HSTS, tapi memuat hash script', () => {
-    const scriptHashes = inlineScriptHashes(SPA_SHELL_PATH);
+    const scriptHashes = inlineScriptHashes(TEST_SHELL_PATH);
     const headers = runMiddleware(createSecurityHeaders({ https: false, scriptHashes }));
     const csp = headers['content-security-policy'] || '';
 
@@ -80,7 +83,7 @@ test('HTTP headers tidak mengirim upgrade-insecure-requests, COOP, OAC, atau HST
 });
 
 test('HTTPS headers mengaktifkan upgrade-insecure-requests, COOP, OAC, dan HSTS', () => {
-    const scriptHashes = inlineScriptHashes(SPA_SHELL_PATH);
+    const scriptHashes = inlineScriptHashes(TEST_SHELL_PATH);
     const headers = runMiddleware(createSecurityHeaders({ https: true, scriptHashes }));
     const csp = headers['content-security-policy'] || '';
 

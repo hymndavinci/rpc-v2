@@ -33,7 +33,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 function isSecureRequest(req) {
     return Boolean(
         req.secure ||
-        String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' ||
+        req.protocol === 'https' ||
         process.env.COOKIE_SECURE === 'true'
     );
 }
@@ -77,13 +77,24 @@ function csrfProtection(req, res, next) {
     const cookieToken = req.cookies ? req.cookies[CSRF_COOKIE] : undefined;
 
     if (SAFE_METHODS.has(req.method)) {
-        // Pastikan browser punya token sebelum mutasi pertama.
-        if (!cookieToken) issueCsrfToken(req, res);
+        // Pastikan browser punya token sebelum mutasi pertama,
+        // namun jangan pernah set cookie pada asset statis / uploads.
+        if (
+            !cookieToken &&
+            !req.path.startsWith('/assets/') &&
+            !req.path.startsWith('/uploads/')
+        ) {
+            issueCsrfToken(req, res);
+        }
         return next();
     }
 
     // Pengecualian: login (lihat header file) dan worker API (x-worker-key).
-    if (req.path === '/api/login' || req.path.startsWith('/worker-api')) return next();
+    if (
+        req.path === '/api/login' ||
+        req.path === '/worker-api' ||
+        req.path.startsWith('/worker-api/')
+    ) return next();
 
     const headerToken = req.headers[CSRF_HEADER];
     if (!tokensEqual(cookieToken, headerToken)) {

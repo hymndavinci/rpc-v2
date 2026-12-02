@@ -1,5 +1,12 @@
+const http = require('http');
+const https = require('https');
+const { safeDnsLookup: defaultSafeDnsLookup } = require('../urlGuard');
+
 module.exports = (ctx) => {
     const { fs, axios, assertPublicHttpUrl, validHttpUrl, store } = ctx;
+    const dnsLookup = typeof ctx.safeDnsLookup === 'function' ? ctx.safeDnsLookup : defaultSafeDnsLookup;
+    const safeHttpAgent = new http.Agent({ lookup: dnsLookup });
+    const safeHttpsAgent = new https.Agent({ lookup: dnsLookup });
 
 // Batas byte download ke disk (item #12): 25 MB, konsisten dengan batas
 // attachment Discord dan cap di utils/ourinHttp.js. Sebelumnya streaming ke
@@ -34,6 +41,8 @@ async function requestWithSafeRedirects({
                 headers,
                 maxContentLength,
                 validateStatus,
+                httpAgent: safeHttpAgent,
+                httpsAgent: safeHttpsAgent,
             });
         } catch (err) {
             const host = (() => { try { return new URL(current).hostname; } catch { return 'unknown-host'; } })();
@@ -139,6 +148,66 @@ async function fetchTextLimited(url, maxBytes = 1024 * 1024 * 3, timeout = 20000
     return { status: res.status, headers: res.headers, data, finalUrl: res.finalUrl || url, redirectChain: res.redirectChain || [] };
 }
 
+async function fetchRouteWithSafeRedirects(route, jobId, opts = {}) {
+    const req = route.request();
+    const maxRedirects = opts.maxRedirects ?? 5;
+    const timeout = opts.timeout ?? 60_000;
+    let currentUrl = await assertPublicHttpUrl(opts.url || req.url(), 'browser request');
+    let currentMethod = opts.method || (typeof req.method === 'function' ? req.method() : 'GET');
+    let isFirstHop = true;
+
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+        const fetchOpts = { maxRedirects: 0, timeout };
+        if (!isFirstHop || opts.url) fetchOpts.url = currentUrl;
+        if (!isFirstHop || opts.method) fetchOpts.method = currentMethod;
+        if (isFirstHop && opts.headers) fetchOpts.headers = opts.headers;
+        if (!isFirstHop && currentMethod.toUpperCase() === 'GET') fetchOpts.postData = undefined;
+
+        const response = await route.fetch(fetchOpts);
+        const status = response.status();
+        const headers = typeof response.headers === 'function' ? response.headers() : {};
+        const loc = headers.location || headers.Location;
+
+        if (status >= 300 && status < 400 && loc) {
+            if (hop >= maxRedirects) {
+                const err = new Error(`Terlalu banyak browser redirect (${maxRedirects})`);
+                err.blocked = true;
+                throw err;
+            }
+            const nextUrl = new URL(loc, currentUrl).toString();
+            try {
+                currentUrl = await assertPublicHttpUrl(nextUrl, 'browser redirect');
+            } catch (err) {
+                err.blocked = true;
+                throw err;
+            }
+            if (status === 303 || ((status === 301 || status === 302) && currentMethod.toUpperCase() === 'POST')) {
+                currentMethod = 'GET';
+            }
+            isFirstHop = false;
+            continue;
+        }
+
+        return { response, finalUrl: currentUrl };
+    }
+
+    const err = new Error('Browser redirect loop tidak valid');
+    err.blocked = true;
+    throw err;
+}
+
+async function fulfillRouteWithSafeRedirects(route, jobId, opts = {}) {
+    try {
+        const { response } = await fetchRouteWithSafeRedirects(route, jobId, opts);
+        return route.fulfill({ response }).catch(() => {});
+    } catch (err) {
+        if (store && jobId) {
+            store.addLog(jobId, `Browser route ${err.blocked ? 'blocked' : 'failed'}: ${err.message}`);
+        }
+        return route.abort(err.blocked ? 'blockedbyclient' : 'failed').catch(() => {});
+    }
+}
+
 async function guardPlaywrightRoute(route, jobId, onSafeRoute) {
     const req = route.request();
     const reqUrl = req.url();
@@ -155,32 +224,13 @@ async function guardPlaywrightRoute(route, jobId, onSafeRoute) {
         return route.abort('blockedbyclient').catch(() => {});
     }
 
-    const isNav = (typeof req.isNavigationRequest === 'function' && req.isNavigationRequest())
-        || (typeof req.resourceType === 'function' && req.resourceType() === 'document');
-    if (isNav && typeof route.fetch === 'function') {
-        try {
-            const response = await route.fetch({ maxRedirects: 0, timeout: 60_000 });
-            const status = response.status();
-            const headers = typeof response.headers === 'function' ? response.headers() : {};
-            const loc = headers.location || headers.Location;
-            if (status >= 300 && status < 400 && loc) {
-                try {
-                    const nextUrl = new URL(loc, reqUrl).toString();
-                    await assertPublicHttpUrl(nextUrl, 'browser redirect');
-                } catch (err) {
-                    if (store && jobId) store.addLog(jobId, `Blocked private/local browser redirect: ${loc} (${err.message})`);
-                    return route.abort('blockedbyclient').catch(() => {});
-                }
-            }
-            return route.fulfill({ response }).catch(() => {});
-        } catch (err) {
-            if (store && jobId) store.addLog(jobId, `Navigation guard fetch failed: ${err.message}`);
-            return route.abort('failed').catch(() => {});
-        }
+    if (onSafeRoute) return onSafeRoute(route);
+
+    if (typeof route.fetch === 'function') {
+        return fulfillRouteWithSafeRedirects(route, jobId);
     }
 
-    if (onSafeRoute) return onSafeRoute(route);
-    return route.continue().catch(() => {});
+    return route.abort('blockedbyclient').catch(() => {});
 }
 
 function parseColor(input) {
@@ -212,5 +262,5 @@ function simpleMinify(kind, content) {
     return s.replace(/\s+/g, ' ').trim();
 }
 
-    return { requestWithSafeRedirects, downloadToFile, safeText, baseOrigin, fetchTextLimited, guardPlaywrightRoute, parseColor, simpleMinify };
+    return { requestWithSafeRedirects, downloadToFile, safeText, baseOrigin, fetchTextLimited, fetchRouteWithSafeRedirects, fulfillRouteWithSafeRedirects, guardPlaywrightRoute, parseColor, simpleMinify };
 };

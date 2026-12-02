@@ -81,9 +81,9 @@ function recoverScreenshotJobFromOutput(id) {
     }
 }
 
-// ── Public ────────────────────────────────────────────────────────────────────
+// ── Info & Health (protected) ─────────────────────────────────────────────────
 
-router.get('/', (req, res) => {
+router.get('/', requireAuth, (req, res) => {
     res.json({
         success: true,
         service: 'Hymn Worker API',
@@ -100,7 +100,7 @@ router.get('/', (req, res) => {
 const HEALTH_DISK_CACHE_TTL_MS = 30_000;
 let healthDiskCache = { at: 0, usedMb: 0 };
 
-router.get('/health', (req, res) => {
+router.get('/health', requireAuth, (req, res) => {
     const mem = process.memoryUsage();
     const now = Date.now();
     let diskUsedMb = healthDiskCache.usedMb;
