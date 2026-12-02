@@ -379,6 +379,11 @@ function startClient(token, index) {
             try {
                 dashboardServer = dashboard(clients) || null;
                 console.log(`[Akun ${index}] Dashboard started (Multi-Account Ready)`);
+                try {
+                    require('./utils/cloudflared').startCloudflared();
+                } catch (cfErr) {
+                    console.warn('[cloudflared] Start error:', cfErr?.message || cfErr);
+                }
             } catch (err) {
                 dashboardStarted = false;
                 console.error(`[Akun ${index}] Dashboard start error:`, err?.message || err);
@@ -587,6 +592,7 @@ async function cleanupBeforeExit() {
         require.cache[msgCreatePath]?.exports?.flushActivityLog?.();
     } catch (_) {}
     try { require('./utils/jsonStore').flushAll(); } catch (_) {}
+    try { require('./utils/cloudflared').stopCloudflared(); } catch {}
 
     const teardownTasks = [];
 
