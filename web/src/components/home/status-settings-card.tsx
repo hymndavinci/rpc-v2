@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { LoaderCircleIcon } from 'lucide-react'
+import { GlassesIcon, LoaderCircleIcon, MonitorIcon, SmartphoneIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
 
 import { useLatency, useUpdateStatus } from '@/api/home'
-import type { PresenceStatus } from '@/api/home'
+import type { PresenceDevice, PresenceStatus } from '@/api/home'
 import { ApiError } from '@/api/client'
 import { useSession } from '@/api/session'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,20 @@ import { PresenceIdentity } from './presence-identity'
 const radioOptionClass =
   'flex cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-2 py-1 text-xs font-medium transition-colors has-[:checked]:border-ring has-[:checked]:bg-accent-soft has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50'
 
+const DEVICE_OPTIONS: Array<{
+  value: PresenceDevice
+  label: string
+  Icon: typeof MonitorIcon
+}> = [
+  { value: 'desktop', label: 'Desktop (Default)', Icon: MonitorIcon },
+  { value: 'mobile', label: 'Mobile', Icon: SmartphoneIcon },
+  { value: 'vr', label: 'VR Headset', Icon: GlassesIcon },
+]
+
+function resolveDevice(value: unknown): PresenceDevice {
+  return value === 'mobile' || value === 'vr' ? value : 'desktop'
+}
+
 export function StatusSettingsCard() {
   const { data: session } = useSession()
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
@@ -31,6 +45,7 @@ export function StatusSettingsCard() {
   const updateStatus = useUpdateStatus(activeAccount)
 
   const [status, setStatus] = useState<PresenceStatus>('online')
+  const [device, setDevice] = useState<PresenceDevice>('desktop')
   const [customStatus, setCustomStatus] = useState('')
   const [emoji, setEmoji] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -41,6 +56,7 @@ export function StatusSettingsCard() {
   useEffect(() => {
     if (!data || dirty) return
     setStatus(resolveStatus(data.status))
+    setDevice(resolveDevice(data.device))
     setCustomStatus(typeof data.customStatus === 'string' ? data.customStatus : '')
     setEmoji(typeof data.emoji === 'string' ? data.emoji : '')
   }, [data, dirty])
@@ -60,7 +76,7 @@ export function StatusSettingsCard() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     updateStatus.mutate(
-      { status, custom_status: customStatus.trim(), emoji: emoji.trim() },
+      { status, device, custom_status: customStatus.trim(), emoji: emoji.trim() },
       {
         onSuccess: () => {
           // The form now matches the server; a further Save would be a no-op.
@@ -112,6 +128,34 @@ export function StatusSettingsCard() {
                 </label>
               ))}
             </div>
+          </fieldset>
+
+          <fieldset className="space-y-2" disabled={updateStatus.isPending}>
+            <legend className="text-sm font-medium">Device icon</legend>
+            <div className="flex flex-wrap gap-2">
+              {DEVICE_OPTIONS.map(({ value, label, Icon }) => (
+                <label key={value} className={radioOptionClass}>
+                  <input
+                    type="radio"
+                    name="presence-device"
+                    value={value}
+                    checked={device === value}
+                    onChange={() => {
+                      setDirty(true)
+                      setDevice(value)
+                    }}
+                    className="sr-only"
+                  />
+                  <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {device !== 'desktop' && (
+              <p className="text-xs text-muted-foreground">
+                Mengganti device akan reconnect singkat (~2 dtk) tanpa mengganggu RPC. Ikon VR/Mobile muncul saat status Online dan tidak ada sesi Discord Desktop/Web lain yang aktif.
+              </p>
+            )}
           </fieldset>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_5.5rem]">

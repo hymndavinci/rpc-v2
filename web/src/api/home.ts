@@ -10,6 +10,7 @@ export const LOGS_QUERY_KEY = ['logs'] as const
 export const UPTIME_QUERY_KEY = ['uptime'] as const
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible'
+export type PresenceDevice = 'desktop' | 'mobile' | 'vr'
 
 export interface LatencyResponse {
   latency: number
@@ -19,6 +20,7 @@ export interface LatencyResponse {
   status: string
   customStatus: string
   emoji: string
+  device?: PresenceDevice
   connected: boolean
 }
 
@@ -86,6 +88,7 @@ export interface UpdateStatusInput {
   status: PresenceStatus
   custom_status: string
   emoji: string
+  device: PresenceDevice
 }
 
 export function useUpdateStatus(accountIndex: number | null) {

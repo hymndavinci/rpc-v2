@@ -5,11 +5,87 @@ const { getStore } = require('../utils/jsonStore');
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const LEGACY_STATUS_FILE = path.join(DATA_DIR, 'status.json');
 
+const ALLOWED_DEVICES = ['desktop', 'mobile', 'vr'];
+
+const DEVICE_WS_PROFILES = Object.freeze({
+    desktop: Object.freeze({ os: 'Windows', browser: 'Discord Client' }),
+    mobile: Object.freeze({ os: 'Android', browser: 'Discord Android', device: 'Discord Android' }),
+    vr: Object.freeze({ os: 'android', browser: 'Discord VR', device: 'Discord VR' }),
+});
+
+const DESKTOP_ONLY_WS_KEYS = [
+    'os_version',
+    'os_arch',
+    'app_arch',
+    'browser_user_agent',
+    'browser_version',
+    'os_sdk_version',
+    'native_build_number',
+    'client_version',
+];
+
 const defaultData = {
     status: 'online',
     custom_status: '',
-    emoji: ''
+    emoji: '',
+    device: 'desktop'
 };
+
+function normalizeDevice(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    return ALLOWED_DEVICES.includes(raw) ? raw : defaultData.device;
+}
+
+function getDeviceWsProperties(device) {
+    const normalized = normalizeDevice(device);
+    return { ...DEVICE_WS_PROFILES[normalized] };
+}
+
+function applyClientDeviceProperties(client, device, options = {}) {
+    const normalized = normalizeDevice(device);
+    const profile = getDeviceWsProperties(normalized);
+    const reconnect = Boolean(options.reconnect);
+
+    if (!client || typeof client !== 'object') {
+        return { device: normalized, changed: false, reconnecting: false };
+    }
+
+    if (!client.options) client.options = {};
+    if (!client.options.ws) client.options.ws = {};
+    if (!client.options.ws.properties || typeof client.options.ws.properties !== 'object') {
+        client.options.ws.properties = {};
+    }
+
+    const props = client.options.ws.properties;
+    const prevOs = props.os;
+    const prevBrowser = props.browser;
+    const prevDevice = props.device;
+
+    props.os = profile.os;
+    props.browser = profile.browser;
+    if (profile.device) {
+        props.device = profile.device;
+        for (const key of DESKTOP_ONLY_WS_KEYS) {
+            delete props[key];
+        }
+    } else {
+        delete props.device;
+    }
+
+    const changed = prevOs !== props.os || prevBrowser !== props.browser || prevDevice !== props.device;
+    let reconnecting = false;
+
+    if (reconnect && changed && client.ws && client.ws.shards && typeof client.ws.shards.values === 'function') {
+        for (const shard of client.ws.shards.values()) {
+            if (shard && typeof shard.destroy === 'function') {
+                shard.destroy({ closeCode: 4000, reset: true });
+                reconnecting = true;
+            }
+        }
+    }
+
+    return { device: normalized, changed, reconnecting };
+}
 
 function normalizeAccountIndex(accountIndex) {
     const parsed = Number.parseInt(accountIndex, 10);
@@ -37,7 +113,8 @@ function sanitizeData(data = {}) {
         ...data,
         status: ['online', 'idle', 'dnd', 'invisible'].includes(data.status) ? data.status : defaultData.status,
         custom_status: String(data.custom_status || data.text || '').slice(0, 128),
-        emoji: String(data.emoji || '').slice(0, 128)
+        emoji: String(data.emoji || '').slice(0, 128),
+        device: normalizeDevice(data.device)
     };
 }
 
@@ -108,6 +185,11 @@ function getStatusActivity(data) {
 }
 
 module.exports = {
+    ALLOWED_DEVICES,
+    DEVICE_WS_PROFILES,
+    normalizeDevice,
+    getDeviceWsProperties,
+    applyClientDeviceProperties,
     loadData,
     saveData,
     getStatusActivity,

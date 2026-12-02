@@ -508,6 +508,7 @@ async function setPresence(client, data, accountIndex) {
 
         const presencePayload = {
             status: statusData.status || 'online',
+            afk: false,
             activities: activities
         };
 
@@ -546,6 +547,9 @@ module.exports = {
             client._rpcShardResetHandler = () => {
                 const fpKey = `${client.user?.id}:${accountIndex || 1}`;
                 lastPresenceFingerprints.delete(fpKey);
+                Promise.resolve()
+                    .then(() => setPresence(client, loadData(accountIndex), accountIndex))
+                    .catch(() => {});
             };
             client.on('shardResume', client._rpcShardResetHandler);
             client.on('shardReady', client._rpcShardResetHandler);

@@ -43,6 +43,7 @@ module.exports = (app, ctx = {}) => {
             status: req.client.user ? (statusData.status || req.client.presence?.status || 'online') : 'offline',
             customStatus: statusData.custom_status || '',
             emoji: statusData.emoji || '',
+            device: statusData.device || 'desktop',
             accountIndex,
             username: req.client.user?.tag || req.client.user?.username || null,
             connected: req.client.ws?.status === 0
@@ -54,22 +55,41 @@ module.exports = (app, ctx = {}) => {
             return res.status(503).json({ success: false, error: 'Client not ready' });
         }
         try {
-            const { status, custom_status, emoji } = req.body;
+            const { status, custom_status, emoji, device } = req.body;
 
             const statusManager = require('../commands/statusManager');
             const accountIndex = getRequestAccountIndex(req);
+            const prevStatus = statusManager.loadData(accountIndex);
+            const nextDevice = device !== undefined ? statusManager.normalizeDevice(device) : (prevStatus.device || 'desktop');
+
             statusManager.saveData({
                 status: status,
                 custom_status: custom_status,
-                emoji: emoji
+                emoji: emoji,
+                device: nextDevice
             }, accountIndex);
+
+            const deviceResult = statusManager.applyClientDeviceProperties(req.client, nextDevice, {
+                reconnect: prevStatus.device !== nextDevice
+            });
 
             // Trigger update via RPC Manager (which merges RPC + Status)
             const rpcManager = require('../commands/rpcManager');
-            await rpcManager.setPresence(req.client, rpcManager.loadData(accountIndex), accountIndex);
+            if (!deviceResult.reconnecting) {
+                await rpcManager.setPresence(req.client, rpcManager.loadData(accountIndex), accountIndex);
+            }
 
             if (req.xhr || req.headers.accept && req.headers.accept.indexOf('json') > -1) {
-                return res.json({ success: true, message: 'Status updated!', accountIndex, status, custom_status, emoji });
+                return res.json({
+                    success: true,
+                    message: deviceResult.reconnecting ? 'Status updated! Reconnecting to apply device icon...' : 'Status updated!',
+                    accountIndex,
+                    status,
+                    custom_status,
+                    emoji,
+                    device: nextDevice,
+                    reconnecting: deviceResult.reconnecting
+                });
             }
 
             res.redirect('/');

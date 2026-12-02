@@ -73,6 +73,7 @@ if (fs.existsSync(commandsPath)) {
 const dashboard = require('./dashboard/index');
 
 const rpcManager = require('./commands/rpcManager');
+const statusManager = require('./commands/statusManager');
 const reactionManager = require('./commands/reactionManager');
 const aiManager = require('./commands/aiManager');
 const mirrorManager = require('./commands/mirrorManager');
@@ -109,8 +110,14 @@ function disabledFor(name, index) {
     return envList(name).includes(String(index));
 }
 
-function createLeanClientOptions() {
+function createLeanClientOptions(accountIndex) {
     const base = { checkUpdate: false };
+    try {
+        const savedStatus = statusManager.loadData(accountIndex);
+        if (savedStatus.device && savedStatus.device !== 'desktop') {
+            base.ws = { properties: statusManager.getDeviceWsProperties(savedStatus.device) };
+        }
+    } catch (_) {}
 
     if (!LOW_MEMORY_MODE || !Options || typeof Options.cacheWithLimits !== 'function') return base;
 
@@ -182,7 +189,13 @@ const lowMemSweepTimer = setInterval(() => {
 if (typeof lowMemSweepTimer.unref === 'function') lowMemSweepTimer.unref();
 
 function startClient(token, index) {
-    const client = new Client(createLeanClientOptions());
+    const client = new Client(createLeanClientOptions(index));
+    try {
+        const savedStatus = statusManager.loadData(index);
+        if (savedStatus.device && savedStatus.device !== 'desktop') {
+            statusManager.applyClientDeviceProperties(client, savedStatus.device, { reconnect: false });
+        }
+    } catch (_) {}
     client.accountIndex = index;
     client._accountIndex = index;
 
