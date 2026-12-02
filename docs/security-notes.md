@@ -1,8 +1,7 @@
 # Catatan Keamanan Hymn+
 
 Dokumen ini mencatat keputusan + persyaratan keamanan backend Hymn+
-(perubahan 2026-11-13, Area 1). Untuk backup terenkripsi, lihat
-[backup-encryption.md](./backup-encryption.md).
+(perubahan 2026-11-13, Area 1).
 
 ## 1. Versi Node produksi — Node2Shell (CVE-2026-111497)
 

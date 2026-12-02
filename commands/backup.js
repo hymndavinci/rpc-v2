@@ -5,7 +5,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
@@ -262,9 +261,10 @@ function runCommand(cmd, args, cwd, onLog) {
             child.kill('SIGKILL');
             reject(new Error(`Backup timeout (>${MAX_ARCHIVE_SECONDS}s)`));
         }, MAX_ARCHIVE_SECONDS * 1000);
+        if (typeof timer.unref === 'function') timer.unref();
 
-        child.stdout.on('data', (c) => { stdout += c.toString(); });
-        child.stderr.on('data', (c) => { stderr += c.toString(); });
+        child.stdout.on('data', (c) => { stdout = (stdout + c.toString()).slice(-8192); });
+        child.stderr.on('data', (c) => { stderr = (stderr + c.toString()).slice(-8192); });
 
         child.on('error', (err) => {
             if (settled) return;
@@ -305,121 +305,6 @@ function runZip(outputPath, includePaths, onLog) {
     }
     const args = ['-r', outputPath, ...includePaths, ...excludeArgs];
     return runCommand('zip', args, ROOT, onLog);
-}
-
-// ── Enkripsi backup (#2) ────────────────────────────────────────────────────
-// Format file `.enc` (streaming, cocok untuk arsip besar):
-//   [0..8)    magic "HPBKENC1"
-//   [8..24)   salt scrypt (16 byte acak)
-//   [24..36)  IV AES-GCM (12 byte acak)
-//   [36..N-16) ciphertext AES-256-GCM
-//   [N-16..N) auth tag GCM (16 byte)
-// Kunci: scrypt(passphrase, salt, N=16384, r=8, p=1, 32 byte).
-// Enkripsi zip bawaan TIDAK dipakai (ZipCrypto lemah, AES ZipCrypt tidak
-// didukung `zip` CLI). Passphrase TIDAK PERNAH disimpan — tidak di backup,
-// kode, .env, maupun log. Spesifikasi lengkap: docs/backup-encryption.md.
-const ENC_MAGIC = Buffer.from('HPBKENC1', 'ascii');
-const ENC_SALT_LEN = 16;
-const ENC_IV_LEN = 12;
-const ENC_TAG_LEN = 16;
-const ENC_HEADER_LEN = ENC_MAGIC.length + ENC_SALT_LEN + ENC_IV_LEN; // 36
-const ENC_MIN_PASSPHRASE_LEN = 8;
-const SCRYPT_OPTS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-
-function assertPassphrase(passphrase) {
-    if (typeof passphrase !== 'string' || passphrase.length < ENC_MIN_PASSPHRASE_LEN) {
-        throw new Error(
-            `Passphrase wajib diisi (minimal ${ENC_MIN_PASSPHRASE_LEN} karakter). ` +
-            'Backup berisi .env sehingga tidak boleh dibuat tanpa enkripsi. ' +
-            'Contoh: !backup --pass <passphrase-rahasia-anda>'
-        );
-    }
-}
-
-function deriveKey(passphrase, salt) {
-    return crypto.scryptSync(passphrase, salt, 32, SCRYPT_OPTS);
-}
-
-function encryptFile(inputPath, outputPath, passphrase) {
-    assertPassphrase(passphrase);
-    const salt = crypto.randomBytes(ENC_SALT_LEN);
-    const iv = crypto.randomBytes(ENC_IV_LEN);
-    const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv);
-    return new Promise((resolve, reject) => {
-        const input = fs.createReadStream(inputPath);
-        const output = fs.createWriteStream(outputPath);
-        let settled = false;
-        const fail = (err) => {
-            if (settled) return;
-            settled = true;
-            try { input.destroy(); } catch (_) {}
-            try { output.destroy(); } catch (_) {}
-            try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (_) {}
-            reject(err);
-        };
-        output.write(Buffer.concat([ENC_MAGIC, salt, iv]));
-        input.on('error', fail);
-        cipher.on('error', fail);
-        output.on('error', fail);
-        output.on('finish', () => { if (!settled) { settled = true; resolve(); } });
-        // Tag GCM baru tersedia setelah cipher selesai — tulis di akhir file.
-        cipher.on('end', () => {
-            try { output.end(cipher.getAuthTag()); }
-            catch (err) { fail(err); }
-        });
-        input.pipe(cipher).pipe(output, { end: false });
-    });
-}
-
-function decryptFile(inputPath, outputPath, passphrase) {
-    assertPassphrase(passphrase);
-    const stat = fs.statSync(inputPath);
-    if (stat.size <= ENC_HEADER_LEN + ENC_TAG_LEN) {
-        throw new Error('File backup terenkripsi tidak valid (terlalu kecil).');
-    }
-    const fd = fs.openSync(inputPath, 'r');
-    try {
-        const header = Buffer.alloc(ENC_HEADER_LEN);
-        fs.readSync(fd, header, 0, ENC_HEADER_LEN, 0);
-        if (!header.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
-            throw new Error(
-                'Format file tidak dikenali — bukan backup terenkripsi Hymn+. ' +
-                'Bila ini backup plaintext lama (.tar.gz/.zip tanpa .enc), ' +
-                'ekstrak langsung dengan tar/unzip; file itu TIDAK terenkripsi.'
-            );
-        }
-        const salt = header.subarray(ENC_MAGIC.length, ENC_MAGIC.length + ENC_SALT_LEN);
-        const iv = header.subarray(ENC_MAGIC.length + ENC_SALT_LEN, ENC_HEADER_LEN);
-        const tag = Buffer.alloc(ENC_TAG_LEN);
-        fs.readSync(fd, tag, 0, ENC_TAG_LEN, stat.size - ENC_TAG_LEN);
-        const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv);
-        decipher.setAuthTag(tag);
-        return new Promise((resolve, reject) => {
-            const input = fs.createReadStream(inputPath, {
-                start: ENC_HEADER_LEN,
-                end: stat.size - ENC_TAG_LEN - 1,
-            });
-            const output = fs.createWriteStream(outputPath);
-            let settled = false;
-            const fail = () => {
-                if (settled) return;
-                settled = true;
-                try { input.destroy(); } catch (_) {}
-                try { output.destroy(); } catch (_) {}
-                // Hapus output parsial — jangan tinggalkan arsip setengah
-                // terdekripsi yang bisa disangka utuh.
-                try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (_) {}
-                reject(new Error('Dekripsi gagal — passphrase salah atau file rusak/terpotong.'));
-            };
-            input.on('error', fail);
-            decipher.on('error', fail);
-            output.on('error', fail);
-            output.on('finish', () => { if (!settled) { settled = true; resolve(); } });
-            input.pipe(decipher).pipe(output);
-        });
-    } finally {
-        fs.closeSync(fd);
-    }
 }
 
 async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) {
@@ -469,7 +354,6 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
             size: stat.size,
             format: ext,
             mode: safeMode,
-            encrypted: false,
             includePaths,
             missingOptional: getMissingOptional(safeMode),
             excludePatterns: EXCLUDE_PATTERNS,
@@ -484,13 +368,13 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
 function listBackups(limit = 10) {
     ensureDir(BACKUP_DIR);
     return fs.readdirSync(BACKUP_DIR)
-        .filter((n) => /backup.*\.(tar\.gz|zip)(\.enc)?$/i.test(n))
+        .filter((n) => /backup.*\.(tar\.gz|zip)$/i.test(n))
         .map((n) => {
             const fp = path.join(BACKUP_DIR, n);
             try {
                 const stat = fs.lstatSync(fp);
                 if (!stat.isFile()) return null;
-                return { name: n, filePath: fp, size: stat.size, mtimeMs: stat.mtimeMs, encrypted: /\.enc$/i.test(n) };
+                return { name: n, filePath: fp, size: stat.size, mtimeMs: stat.mtimeMs };
             } catch {
                 return null;
             }
@@ -504,7 +388,7 @@ function cleanBackups(keep = 5) {
     ensureDir(BACKUP_DIR);
     const safeKeep = Math.max(1, Math.min(MAX_KEEP, Number(keep) || 5));
     const all = fs.readdirSync(BACKUP_DIR)
-        .filter((n) => /backup.*\.(tar\.gz|zip)(\.enc)?$/i.test(n))
+        .filter((n) => /backup.*\.(tar\.gz|zip)$/i.test(n))
         .map((n) => {
             const fp = path.join(BACKUP_DIR, n);
             try {
@@ -637,22 +521,8 @@ async function execute(message, args = []) {
         return message.reply('```txt\nOwner only.\n```');
     }
 
-    // Abaikan flag --pass / --passphrase lama bila masih dikirim agar
-    // kompatibel mundur tanpa mewajibkan enkripsi.
-    const restArgs = [];
-    for (let i = 0; i < args.length; i++) {
-        const a = args[i];
-        if (a === '--pass' || a === '--passphrase') {
-            i++;
-        } else if (a.startsWith('--pass=') || a.startsWith('--passphrase=')) {
-            continue;
-        } else {
-            restArgs.push(a);
-        }
-    }
-
-    const flags = restArgs.filter((a) => a.startsWith('-'));
-    const plainArgs = restArgs.filter((a) => !a.startsWith('-'));
+    const flags = args.filter((a) => a.startsWith('-'));
+    const plainArgs = args.filter((a) => !a.startsWith('-'));
     const useZip = flags.includes('--zip') || flags.includes('-z');
 
     const sub = String(plainArgs[0] || 'send').toLowerCase();
@@ -671,7 +541,7 @@ async function execute(message, args = []) {
         const rows = listBackups(10);
         if (!rows.length) return message.reply('```txt\nNo backups found.\n```');
         const lines = rows.map((x, i) => (
-            `${String(i + 1).padStart(2)}. ${x.name}${x.encrypted ? ' [enc]' : ''}\n    ${formatBytes(x.size)} — ${new Date(x.mtimeMs).toLocaleString('id-ID')}`
+            `${String(i + 1).padStart(2)}. ${x.name}\n    ${formatBytes(x.size)} — ${new Date(x.mtimeMs).toLocaleString('id-ID')}`
         ));
         return message.reply(`\`\`\`txt\nBACKUP LIST (${rows.length})\n\n${lines.join('\n')}\n\`\`\``);
     }
@@ -719,11 +589,8 @@ module.exports = {
     description: 'Create project backup (.tar.gz or --zip).',
     usage: 'backup [send|local|core] [--zip] | backup [list|clean|check|help]',
     execute,
-    run: execute,
-    // Dipakai dashboard (routes/ops.js) + scripts/restore-backup.js.
+    // Dipakai dashboard (routes/ops.js).
     createBackup,
     listBackups,
     cleanBackups,
-    encryptFile,
-    decryptFile,
 };

@@ -1,44 +1,43 @@
 #!/usr/bin/env node
 /**
- * scripts/restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip, serta legacy .enc).
+ * scripts/restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip).
  *
  * Cara pakai:
- *   node scripts/restore-backup.js <file> [dest-dir] [--list]
+ *   node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]
  *
- *   <file>       backup .tar.gz / .zip (atau legacy .tar.gz.enc / .zip.enc)
+ *   <file>       backup .tar.gz atau .zip
  *   [dest-dir]   direktori tujuan ekstrak. Default: ./hymnplus-restore-<stamp>
  *                (direktori BARU — tidak pernah menimpa project yang sedang
  *                berjalan; pindahkan file secara manual setelah ditinjau).
  *   --list       hanya tampilkan isi arsip, tanpa mengekstrak.
- *
- * Backup baru tidak terenkripsi dan langsung diekstrak tanpa passphrase.
- * Untuk file legacy `.enc`, passphrase diminta lewat prompt tersembunyi
- * (atau env var HYMNPLUS_BACKUP_PASSPHRASE).
+ *   --force      izinkan ekstrak ke repo root atau direktori yang sudah punya .env.
  */
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
-const readline = require('readline');
 const { spawn } = require('child_process');
-const { decryptFile } = require('../commands/backup');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+const FORBIDDEN_UNIX_MODES = new Set([
+    0o120000, // symlink
+    0o010000, // FIFO
+    0o020000, // char device
+    0o060000, // block device
+    0o140000, // socket
+]);
+
 function usage(exitCode = 0) {
     console.log([
-        'restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip / legacy .enc)',
+        'restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip)',
         '',
         'Cara pakai:',
         '  node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]',
         '',
-        '  <file>      backup .tar.gz, .zip, atau legacy .tar.gz.enc / .zip.enc',
+        '  <file>      backup .tar.gz atau .zip',
         '  [dest-dir]  default: ./hymnplus-restore-<stamp> (direktori baru)',
         '  --list      hanya tampilkan isi arsip, tanpa mengekstrak',
         '  --force     izinkan ekstrak ke repo root atau direktori yang sudah punya .env',
-        '',
-        'Untuk file legacy .enc, passphrase diminta lewat prompt atau env var:',
-        "  HYMNPLUS_BACKUP_PASSPHRASE='...' node scripts/restore-backup.js <file.enc>",
     ].join('\n'));
     process.exit(exitCode);
 }
@@ -55,55 +54,6 @@ function samePath(a, b) {
     return process.platform === 'win32'
         ? ra.toLowerCase() === rb.toLowerCase()
         : ra === rb;
-}
-
-// Baca passphrase tanpa echo (mode raw). Fallback ke readline biasa bila
-// stdin bukan TTY (mis. passphrase di-pipe).
-function readPassphrase(prompt) {
-    if (!process.stdin.isTTY) {
-        const rl = readline.createInterface({ input: process.stdin, terminal: false });
-        return new Promise((resolve) => {
-            let settled = false;
-            const finish = (val) => {
-                if (settled) return;
-                settled = true;
-                rl.close();
-                resolve(val);
-            };
-            process.stdout.write(prompt);
-            rl.once('line', (line) => finish(line.trim()));
-            rl.once('close', () => finish(''));
-        });
-    }
-    return new Promise((resolve) => {
-        process.stdout.write(prompt);
-        const stdin = process.stdin;
-        stdin.setRawMode(true);
-        stdin.resume();
-        let value = '';
-        const onData = (chunk) => {
-            const ch = chunk.toString('utf8');
-            for (const c of ch) {
-                if (c === '\r' || c === '\n') {
-                    stdin.setRawMode(false);
-                    stdin.pause();
-                    stdin.removeListener('data', onData);
-                    process.stdout.write('\n');
-                    return resolve(value);
-                }
-                if (c === '\u0003') { // Ctrl+C
-                    process.stdout.write('\n');
-                    process.exit(130);
-                }
-                if (c === '\u007f' || c === '\b') { // Backspace
-                    value = value.slice(0, -1);
-                    continue;
-                }
-                value += c;
-            }
-        };
-        stdin.on('data', onData);
-    });
 }
 
 function runCommand(cmd, args, cwd, extraEnv = null) {
@@ -201,16 +151,149 @@ async function listArchiveEntries(archivePath, isZip) {
     }
 }
 
-function validateArchiveEntries(entries) {
+function validateTarVerboseOutput(stdout) {
+    const forbidden = [];
+    for (const line of splitLines(stdout)) {
+        // tar -tvzf entry type char:
+        //   '-' regular file, 'd' directory
+        //   'l' symlink, 'h' hardlink, 'b' block dev, 'c' char dev, 'p' FIFO
+        if (/^[lhbcp]/.test(line)) {
+            forbidden.push(line);
+        }
+    }
+    if (forbidden.length > 0) {
+        throw new Error(
+            `Arsip tar ditolak: terdeteksi ${forbidden.length} entri berbahaya (symlink/hardlink/device/FIFO), contoh: ${forbidden.slice(0, 3).join('; ')}`
+        );
+    }
+}
+
+function inspectZipCentralDirectory(archivePath) {
+    const fd = fs.openSync(archivePath, 'r');
+    try {
+        const stat = fs.fstatSync(fd);
+        if (stat.size < 22) return;
+
+        const tailLen = Math.min(stat.size, 65557);
+        const tail = Buffer.alloc(tailLen);
+        fs.readSync(fd, tail, 0, tailLen, stat.size - tailLen);
+
+        let eocdPos = -1;
+        for (let i = tailLen - 22; i >= 0; i--) {
+            if (tail.readUInt32LE(i) === 0x06054b50) {
+                const commentLen = tail.readUInt16LE(i + 20);
+                if (i + 22 + commentLen === tailLen) {
+                    eocdPos = i;
+                    break;
+                }
+            }
+        }
+        if (eocdPos < 0) return;
+
+        const cdSize = tail.readUInt32LE(eocdPos + 12);
+        const cdOffset = tail.readUInt32LE(eocdPos + 16);
+        // Skip ZIP64 sentinel values; CLI inspection still covers them.
+        if (cdSize === 0xffffffff || cdOffset === 0xffffffff) return;
+        if (cdSize === 0 || cdSize > 64 * 1024 * 1024 || cdOffset + cdSize > stat.size) return;
+
+        const cd = Buffer.alloc(cdSize);
+        fs.readSync(fd, cd, 0, cdSize, cdOffset);
+
+        const forbidden = [];
+        let pos = 0;
+        while (pos + 46 <= cd.length) {
+            if (cd.readUInt32LE(pos) !== 0x02014b50) break;
+            const versionMadeBy = cd.readUInt16LE(pos + 4);
+            const hostOs = versionMadeBy >> 8;
+            const nameLen = cd.readUInt16LE(pos + 28);
+            const extraLen = cd.readUInt16LE(pos + 30);
+            const commentLen = cd.readUInt16LE(pos + 32);
+            const externalAttr = cd.readUInt32LE(pos + 38);
+            const name = cd.toString('utf8', pos + 46, Math.min(cd.length, pos + 46 + nameLen));
+
+            const unixType = (externalAttr >>> 16) & 0o170000;
+            if ((hostOs === 3 || unixType !== 0) && FORBIDDEN_UNIX_MODES.has(unixType)) {
+                forbidden.push(name);
+            }
+            pos += 46 + nameLen + extraLen + commentLen;
+        }
+
+        if (forbidden.length > 0) {
+            throw new Error(
+                `Arsip zip ditolak: terdeteksi ${forbidden.length} entri berbahaya (symlink/device/FIFO), contoh: ${forbidden.slice(0, 3).join(', ')}`
+            );
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+async function validateArchiveTypes(archivePath, isZip) {
+    if (!isZip) {
+        const verbose = await runCommand('tar', ['-tvzf', archivePath]);
+        validateTarVerboseOutput(verbose);
+        return;
+    }
+
+    // 1. Inspect ZIP Central Directory external attributes directly (cross-platform)
+    inspectZipCentralDirectory(archivePath);
+
+    // 2. Also inspect via `unzip -Z` (or `tar -tvf` fallback) when available
+    let verbose = null;
+    if (process.platform !== 'win32') {
+        try {
+            verbose = await runCommand('unzip', ['-Z', archivePath]);
+        } catch {
+            try {
+                verbose = await runCommand('tar', ['-tvf', archivePath]);
+            } catch {
+                verbose = null;
+            }
+        }
+    } else {
+        try {
+            verbose = await runCommand('tar', ['-tvf', archivePath]);
+        } catch {
+            verbose = null;
+        }
+    }
+
+    if (verbose) {
+        const forbidden = [];
+        for (const line of splitLines(verbose)) {
+            if (/^[lhbcp][-rwxsStT]{6,9}\s/.test(line)) {
+                forbidden.push(line);
+            }
+        }
+        if (forbidden.length > 0) {
+            throw new Error(
+                `Arsip zip ditolak: terdeteksi ${forbidden.length} entri berbahaya (symlink/hardlink/device/FIFO), contoh: ${forbidden.slice(0, 3).join('; ')}`
+            );
+        }
+    }
+}
+
+function validateArchiveEntries(entries, destDir) {
+    const resolvedDest = destDir ? path.resolve(destDir) : null;
+    const destPrefix = resolvedDest
+        ? (resolvedDest.endsWith(path.sep) ? resolvedDest : resolvedDest + path.sep)
+        : null;
+
     const unsafe = [];
     for (const raw of entries) {
         const entry = String(raw || '').trim();
         if (!entry) continue;
         const normalized = entry.replace(/\\/g, '/');
+        const hasNull = entry.includes('\0');
         const hasDrive = /^[A-Za-z]:/.test(entry);
         const isAbsolute = normalized.startsWith('/') || path.isAbsolute(entry);
         const hasTraversal = normalized.split('/').includes('..');
-        if (hasDrive || isAbsolute || hasTraversal) {
+        let escapesDest = false;
+        if (resolvedDest && !hasNull && !hasDrive && !isAbsolute) {
+            const target = path.resolve(resolvedDest, normalized);
+            escapesDest = target !== resolvedDest && !target.startsWith(destPrefix);
+        }
+        if (hasNull || hasDrive || isAbsolute || hasTraversal || escapesDest) {
             unsafe.push(entry);
         }
     }
@@ -219,6 +302,37 @@ function validateArchiveEntries(entries) {
             `Arsip ditolak: terdeteksi ${unsafe.length} entri path tidak aman (contoh: ${unsafe.slice(0, 3).join(', ')})`
         );
     }
+}
+
+function verifyExtractedTree(destDir) {
+    const realDest = fs.realpathSync(destDir);
+    const realPrefix = realDest.endsWith(path.sep) ? realDest : realDest + path.sep;
+
+    function walk(dir) {
+        for (const entry of fs.readdirSync(dir)) {
+            const fullPath = path.join(dir, entry);
+            const stat = fs.lstatSync(fullPath);
+            if (
+                stat.isSymbolicLink() ||
+                stat.isFIFO() ||
+                stat.isCharacterDevice() ||
+                stat.isBlockDevice() ||
+                stat.isSocket()
+            ) {
+                try { fs.unlinkSync(fullPath); } catch (_) {}
+                throw new Error(`Ekstraksi ditolak: entri non-reguler (symlink/device/FIFO) terdeteksi di ${fullPath}`);
+            }
+            const realPath = fs.realpathSync(fullPath);
+            if (realPath !== realDest && !realPath.startsWith(realPrefix)) {
+                throw new Error(`Ekstraksi ditolak: path keluar dari direktori tujuan (${fullPath})`);
+            }
+            if (stat.isDirectory()) {
+                walk(fullPath);
+            }
+        }
+    }
+
+    walk(realDest);
 }
 
 async function extractZipArchive(archivePath, destDir) {
@@ -259,11 +373,10 @@ async function main() {
         process.exit(1);
     }
 
-    const isEncrypted = /\.enc$/i.test(absInput);
-    const isZip = /\.zip(\.enc)?$/i.test(absInput);
-    const isTar = /\.tar\.gz(\.enc)?$/i.test(absInput);
+    const isZip = /\.zip$/i.test(absInput);
+    const isTar = /\.tar\.gz$/i.test(absInput);
     if (!isZip && !isTar) {
-        console.error('Nama file harus berakhiran .tar.gz, .zip, .tar.gz.enc, atau .zip.enc');
+        console.error('Nama file harus berakhiran .tar.gz atau .zip');
         process.exit(1);
     }
 
@@ -282,53 +395,25 @@ async function main() {
         }
     }
 
-    const ext = isZip ? 'zip' : 'tar.gz';
-    let tmpPlain = null;
-    let archivePath = absInput;
-
     try {
-        if (isEncrypted) {
-            const passphrase = process.env.HYMNPLUS_BACKUP_PASSPHRASE
-                || await readPassphrase('Passphrase backup (.enc): ');
-            if (!passphrase) {
-                console.error('Passphrase kosong — dibatalkan.');
-                process.exitCode = 1;
-                return;
-            }
-            tmpPlain = path.join(os.tmpdir(), `hymnplus-restore-${process.pid}-${Date.now()}.${ext}`);
-            console.log(`Dekripsi ${path.basename(absInput)} ...`);
-            await decryptFile(absInput, tmpPlain, passphrase);
-            console.log('Dekripsi OK (auth tag GCM valid).');
-            archivePath = tmpPlain;
-        }
-
-        const entries = await listArchiveEntries(archivePath, isZip);
+        const entries = await listArchiveEntries(absInput, isZip);
 
         if (listOnly) {
             console.log(entries.join('\n'));
             return;
         }
 
-        validateArchiveEntries(entries);
+        await validateArchiveTypes(absInput, isZip);
+        validateArchiveEntries(entries, destDir);
 
         fs.mkdirSync(destDir, { recursive: true });
         if (isZip) {
-            try {
-                await extractZipArchive(archivePath, destDir);
-            } catch (err) {
-                if (isEncrypted && tmpPlain) {
-                    const fallback = path.join(destDir, path.basename(absInput).replace(/\.enc$/i, ''));
-                    fs.copyFileSync(tmpPlain, fallback);
-                    console.log(`PERHATIAN: ekstraksi zip gagal (${err.message}).`);
-                    console.log(`Arsip hasil dekripsi disimpan di: ${fallback}`);
-                    console.log('Ekstrak manual dengan tar/unzip/7-Zip.');
-                    return;
-                }
-                throw err;
-            }
+            await extractZipArchive(absInput, destDir);
         } else {
-            await runCommand('tar', ['-xzf', archivePath, '-C', destDir]);
+            await runCommand('tar', ['-xzf', absInput, '-C', destDir]);
         }
+
+        verifyExtractedTree(destDir);
 
         console.log(`\nRestore selesai -> ${destDir}`);
         console.log('Langkah berikut (manual, dengan sengaja tidak otomatis):');
@@ -337,8 +422,6 @@ async function main() {
     } catch (err) {
         console.error(`\nGAGAL: ${err.message}`);
         process.exitCode = 1;
-    } finally {
-        try { if (tmpPlain && fs.existsSync(tmpPlain)) fs.unlinkSync(tmpPlain); } catch (_) {}
     }
 }
 

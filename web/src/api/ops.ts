@@ -45,8 +45,6 @@ export interface BackupItem {
   size?: number
   sizeHuman?: string
   modifiedAt?: string
-  /** Optional flag for legacy AES-256-GCM encrypted archives (`.enc` suffix). */
-  encrypted?: boolean
 }
 
 export type BackupMode = 'full' | 'core'
@@ -151,10 +149,10 @@ export async function deleteBackup(name: string) {
 }
 
 /**
- * Creates a plain backup archive (`.tar.gz` or `.zip`) without encryption.
+ * Creates a backup archive (`.tar.gz` or `.zip`).
  */
 export async function createBackup(options: CreateBackupOptions = {}) {
-  return api.post<{ success: boolean; encrypted?: boolean; backup: CreatedBackup }>(
+  return api.post<{ success: boolean; backup: CreatedBackup }>(
     '/api/ops/backup',
     {
       mode: options.mode ?? 'full',

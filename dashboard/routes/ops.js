@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { dirSizeBytes, diskUsageForContainer } = require('../utils/storageStats');
-// createBackup terenkripsi (#2) — dipakai endpoint POST /api/ops/backup.
+// createBackup (arsip plaintext .tar.gz / .zip) — dipakai endpoint POST /api/ops/backup.
 const backupCommands = require('../../commands/backup');
 
 function formatBytes(bytes) {
@@ -156,7 +156,39 @@ function accountSummary(clients = []) {
         .filter(Boolean);
 }
 
-function cleanupOldFiles(dir, minAgeMs) {
+const MIN_CLEANUP_AGE_MS = 60_000;
+
+function getActiveWorkerJobIds() {
+    try {
+        const storePath = require.resolve('../../worker/src/jobStore');
+        const store = require.cache[storePath]?.exports;
+        if (!store || typeof store.getAll !== 'function') return new Set();
+        return new Set(
+            store.getAll()
+                .filter((j) => j && (j.status === 'processing' || j.status === 'queued'))
+                .map((j) => j.id)
+                .filter(Boolean)
+        );
+    } catch {
+        return new Set();
+    }
+}
+
+function isFileOwnedByActiveJob(fileName, activeJobIds) {
+    if (!activeJobIds || activeJobIds.size === 0) return false;
+    for (const id of activeJobIds) {
+        if (
+            fileName.startsWith(`${id}.`) ||
+            fileName.startsWith(`${id}_`) ||
+            fileName.includes(`-${id}.`)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function cleanupOldFiles(dir, minAgeMs, activeJobIds = null) {
     const now = Date.now();
     let removed = 0;
     let bytes = 0;
@@ -174,6 +206,7 @@ function cleanupOldFiles(dir, minAgeMs) {
                 continue;
             }
             if (now - st.mtimeMs < minAgeMs) continue;
+            if (isFileOwnedByActiveJob(entry.name, activeJobIds)) continue;
             try {
                 fs.unlinkSync(fp);
                 removed++;
@@ -273,8 +306,10 @@ module.exports = function registerOpsRoutes(app, options = {}) {
 
     app.post('/api/ops/cleanup-worker-outputs', (req, res) => {
         const workerOutputs = path.join(projectRoot, 'worker', 'outputs');
-        const minAgeMs = Math.max(0, safeNumber(req.body?.minAgeMs, safeNumber(process.env.CLEANUP_AFTER_MS, 86400000)));
-        const result = cleanupOldFiles(workerOutputs, minAgeMs);
+        const requestedAge = safeNumber(req.body?.minAgeMs, safeNumber(process.env.CLEANUP_AFTER_MS, 86400000));
+        const minAgeMs = Math.max(MIN_CLEANUP_AGE_MS, requestedAge);
+        const activeJobIds = getActiveWorkerJobIds();
+        const result = cleanupOldFiles(workerOutputs, minAgeMs, activeJobIds);
         opsStatusCache = null;
         opsStatusCacheAt = 0;
         res.json({ success: true, minAgeMs, ...result });

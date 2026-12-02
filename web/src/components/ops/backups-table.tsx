@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { DownloadIcon, LoaderCircleIcon, PackageOpenIcon, Trash2Icon } from 'lucide-react'
-import { Chip, Table, toast } from '@heroui/react'
+import { Table, toast } from '@heroui/react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -38,7 +38,7 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
     try {
       await downloadBackup(backup.name)
     } catch (error) {
-      // 410 (plaintext archive) and 404 surface the backend's message via
+      // HTTP error responses (e.g. 404) surface the backend's message via
       // ApiError; anything else falls back to a friendly sentence.
       toast.danger(friendlyErrorMessage(error, 'Could not download the backup.'))
     } finally {
@@ -83,11 +83,6 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
                     <span className="block truncate" title={backup.name}>
                       {backup.name}
                     </span>
-                    {backup.encrypted === true && (
-                      <Chip color="success" variant="soft" size="sm" className="mt-1">
-                        Encrypted
-                      </Chip>
-                    )}
                   </Table.Cell>
                   <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
                     {backup.sizeHuman ?? '—'}
