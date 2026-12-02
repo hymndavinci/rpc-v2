@@ -102,9 +102,11 @@ const EXCLUDE_PATTERNS = [
     'worker/outputs',
     'worker/downloads',
     'worker/data/jobs.json',
-    // Binary yt-dlp berukuran besar (~40 MB) dan mudah diunduh ulang — tidak perlu ikut arsip backup.
+    // Binary yt-dlp & cloudflared berukuran besar (~40 MB) dan mudah diunduh ulang — tidak perlu ikut arsip backup.
     'bin/yt-dlp',
     'bin/yt-dlp.exe',
+    'bin/cloudflared',
+    'bin/cloudflared.exe',
     // Cache sementara runtime/stream tidak perlu ikut backup.
     'data/runtime-cache',
     'data/stream-cache',
