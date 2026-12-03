@@ -1,39 +1,31 @@
+const crypto = require('crypto');
 const QuestManager = require('../quests/manager');
 
-module.exports = (app, ctx = {}) => {
-    // --- QUEST ROUTES ---
-    // QuestManager: lazy init — hanya dibuat waktu user klik Start, bukan saat dashboard load
-    // Tiap token punya satu instance, WS Discord dibuka hanya saat startAll() dipanggil
-    const questManagers = new Map();
+// QuestManager: lazy init — hanya dibuat waktu user klik Start, bukan saat dashboard load.
+// Di-key oleh hash SHA-256 token (bukan raw token string di memori); WS Discord
+// dibuka hanya saat startAll() dipanggil dan dibersihkan oleh QuestManagerBridge.
+const questManagers = new Map();
 
-    // Override: jangan connect() di constructor — connect hanya waktu startAll()
-    // Patch QuestManagerBridge supaya ga auto-connect saat init
-    const OrigQuestManager = QuestManager;
-    function LazyQuestManager(token) {
-        const inst = new OrigQuestManager(token);
-        // Disconnect gateway setelah startAll selesai supaya WS ga nganggur
-        const origStartAll = inst.startAll.bind(inst);
-        inst.startAll = async function() {
-            try {
-                await origStartAll();
-            } finally {
-                // Cleanup hanya kalau run benar-benar selesai. Kalau startAll
-                // early-return karena "Already running" (double-click Start),
-                // isRunning masih true milik run lain — jangan bunuh WS-nya.
-                if (!inst.isRunning) {
-                    try {
-                        if (inst.client && inst.client.websocketManager) {
-                            await inst.client.websocketManager.destroy().catch(() => {});
-                            inst._clientDestroyed = true;
-                        }
-                    } catch(e) {}
-                    // Keep instance in questManagers so globalLogs and lastQuests survive after completion/error
-                }
+function getQuestManagerKey(token) {
+    return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function stopAll() {
+    for (const manager of questManagers.values()) {
+        try {
+            if (manager && manager.isRunning && typeof manager.stopAll === 'function') {
+                manager.stopAll();
             }
-        };
-        return inst;
+            if (manager && !manager._clientDestroyed && manager.client?.websocketManager?.destroy) {
+                Promise.resolve(manager.client.websocketManager.destroy()).catch(() => {});
+                manager._clientDestroyed = true;
+            }
+        } catch { /* ignore shutdown teardown error */ }
     }
+}
 
+function registerQuestRoutes(app, ctx = {}) {
+    // --- QUEST ROUTES ---
     function hasActiveClient(req) {
         return Boolean(req.client && req.client.token);
     }
@@ -42,18 +34,26 @@ module.exports = (app, ctx = {}) => {
         res.status(503).json({ success: false, message: 'Waiting for accounts to load...' });
     }
 
-    function getOrCreateQuestManager(token) {
-        if (!questManagers.has(token)) {
-            questManagers.set(token, LazyQuestManager(token));
+    function getQuestManager(token) {
+        if (!token) return undefined;
+        return questManagers.get(getQuestManagerKey(token));
+    }
+
+    function getOrCreateQuestManager(req) {
+        const token = req.client.token;
+        const key = getQuestManagerKey(token);
+        if (!questManagers.has(key)) {
+            const accountIndex = Number.isInteger(req.accountIndex) ? req.accountIndex + 1 : undefined;
+            questManagers.set(key, new QuestManager(token, { accountIndex }));
         }
-        return questManagers.get(token);
+        return questManagers.get(key);
     }
 
     // --- Quest API: routes match frontend calls in quest.ejs ---
     app.post('/api/quest/start', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
         // Background job — rejection harus ditangkap sendiri (tidak ada awaiter)
-        Promise.resolve(getOrCreateQuestManager(req.client.token).startAll())
+        Promise.resolve(getOrCreateQuestManager(req).startAll())
             .catch(err => console.error('[quest] startAll failed:', err.message));
         res.json({ success: true, message: 'Bot started doing quests in the background.' });
     });
@@ -61,14 +61,14 @@ module.exports = (app, ctx = {}) => {
     // Frontend calls /quest/start-all → alias to /api/quest/start logic
     app.post('/quest/start-all', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        Promise.resolve(getOrCreateQuestManager(req.client.token).startAll())
+        Promise.resolve(getOrCreateQuestManager(req).startAll())
             .catch(err => console.error('[quest] startAll failed:', err.message));
         res.json({ success: true, message: 'Quest started.' });
     });
 
     app.post('/api/quest/stop', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        const questManager = questManagers.get(req.client.token);
+        const questManager = getQuestManager(req.client.token);
         if (questManager) questManager.stopAll();
         res.json({ success: true, message: 'Quest process stopped.' });
     });
@@ -76,19 +76,19 @@ module.exports = (app, ctx = {}) => {
     // Frontend calls /quest/stop-all → alias to stop logic
     app.post('/quest/stop-all', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        const questManager = questManagers.get(req.client.token);
+        const questManager = getQuestManager(req.client.token);
         if (questManager) questManager.stopAll();
         res.json({ success: true, message: 'Quest stopped.' });
     });
 
     app.post('/quest/clear-logs', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        const questManager = questManagers.get(req.client.token);
+        const questManager = getQuestManager(req.client.token);
         if (questManager && questManager.clearLogs) questManager.clearLogs();
         res.json({ success: true });
     });
 
-    ctx.questRunning = (token) => Boolean(token && questManagers.get(token)?.isRunning);
+    ctx.questRunning = (token) => Boolean(token && getQuestManager(token)?.isRunning);
 
     function serializeQuests(questManager) {
         try {
@@ -141,7 +141,7 @@ module.exports = (app, ctx = {}) => {
 
     app.get('/quest/status', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        const questManager = questManagers.get(req.client.token);
+        const questManager = getQuestManager(req.client.token);
         res.json({
             logs: questManager?.globalLogs || [],
             isRunning: Boolean(questManager?.isRunning),
@@ -152,12 +152,15 @@ module.exports = (app, ctx = {}) => {
     // Frontend polls /api/quests for logs + isRunning + active quest progress
     app.get('/api/quests', (req, res) => {
         if (!hasActiveClient(req)) return waitingResponse(res);
-        const questManager = questManagers.get(req.client.token);
+        const questManager = getQuestManager(req.client.token);
         res.json({
             logs: questManager?.globalLogs || [],
             isRunning: Boolean(questManager?.isRunning),
             quests: serializeQuests(questManager),
         });
     });
+}
 
-};
+registerQuestRoutes.stopAll = stopAll;
+
+module.exports = registerQuestRoutes;

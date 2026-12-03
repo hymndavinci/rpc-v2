@@ -8,7 +8,7 @@ import {
   stopAccountQuests,
   useQuestStatus,
 } from '@/api/quest'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import { ErrorState, TableSkeleton } from '@/components/commands/list-states'
 import { PageHeader } from '@/components/commands/page-header'

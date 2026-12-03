@@ -119,7 +119,7 @@ module.exports = (ctx) => {
 async function youtubeThumbnail(job, url, outputPath) {
     const meta = await youtubeMetadata(url);
     if (!meta.thumbnail) throw new Error('Thumbnail YouTube tidak ditemukan');
-    await downloadToFile(meta.thumbnail, outputPath, 60_000);
+    await downloadToFile(meta.thumbnail, outputPath, 60_000, job.signal);
 }
 
 async function handleAudio(job) {
@@ -136,7 +136,7 @@ async function handleAudio(job) {
         } else {
             tmpInput = tempFile(safeExtFromUrl(safeUrl));
             store.addLog(job.id, 'Downloading media source...');
-            await downloadToFile(safeUrl, tmpInput, 120_000);
+            await downloadToFile(safeUrl, tmpInput, 120_000, job.signal);
             store.addLog(job.id, `Converting audio to ${safeFormat}...`);
             await runCommand(job.id, 'ffmpeg', buildAudioConvertArgs(tmpInput, outputPath, safeFormat), os.tmpdir());
         }
@@ -174,7 +174,7 @@ async function handleVideo(job) {
             const inputExt = safeExtFromUrl(safeUrl);
             tmpInput = tempFile(inputExt);
             store.addLog(job.id, 'Downloading direct video URL...');
-            await downloadToFile(safeUrl, tmpInput, 120_000);
+            await downloadToFile(safeUrl, tmpInput, 120_000, job.signal);
             if (inputExt === safeFormat) {
                 fs.copyFileSync(tmpInput, outputPath);
             } else {
@@ -217,7 +217,7 @@ async function handleConvert(job) {
     let succeeded = false;
     try {
         store.addLog(job.id, 'Downloading input file...');
-        await downloadToFile(safeInputUrl, tmpInput, 120_000);
+        await downloadToFile(safeInputUrl, tmpInput, 120_000, job.signal);
         store.addLog(job.id, `Converting to ${safeFormat}...`);
         const ffmpegArgs = ['-y', '-i', tmpInput];
         if (safeVideoBitrate) ffmpegArgs.push('-b:v', safeVideoBitrate);
@@ -252,7 +252,7 @@ async function handleCompress(job) {
         if (isYouTubeUrl(safeUrl)) {
             await youtubeVideoDownload(job, safeUrl, rawPath);
         } else {
-            await downloadToFile(safeUrl, rawPath, 120_000);
+            await downloadToFile(safeUrl, rawPath, 120_000, job.signal);
         }
         if (!fs.existsSync(rawPath)) throw new Error('Download gagal');
         store.addLog(job.id, `Compressing (CRF ${safeCrf}, max ${safeMaxHeight}p)...`);
@@ -283,7 +283,7 @@ async function handleThumbnail(job) {
         }
         rawFile = tempFile(safeExtFromUrl(safeUrl));
         store.addLog(job.id, 'Downloading video for frame extraction via ffmpeg...');
-        await downloadToFile(safeUrl, rawFile, 120_000);
+        await downloadToFile(safeUrl, rawFile, 120_000, job.signal);
         if (!fs.existsSync(rawFile)) throw new Error('Gagal download untuk thumbnail');
         await runCommand(job.id, 'ffmpeg', ['-y','-i',rawFile,'-vframes','1','-q:v','2',outputPath], os.tmpdir());
         if (!fs.existsSync(outputPath)) throw new Error('Thumbnail tidak bisa diekstrak');
@@ -320,7 +320,7 @@ async function handleGifmaker(job) {
         if (isYouTubeUrl(safeUrl)) {
             await youtubeVideoDownload(job, safeUrl, rawFile);
         } else {
-            await downloadToFile(safeUrl, rawFile, 120_000);
+            await downloadToFile(safeUrl, rawFile, 120_000, job.signal);
         }
         if (!fs.existsSync(rawFile)) throw new Error('Download gagal');
         store.addLog(job.id, 'Generating GIF...');

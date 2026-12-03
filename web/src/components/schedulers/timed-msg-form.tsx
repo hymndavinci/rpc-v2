@@ -3,7 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon, XIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
 
-import { getErrorMessage, type EntityMatch } from '@/api/commands'
+import type { EntityMatch } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import {
   timedMsgQueryKey,
   addTimedMsgJob,

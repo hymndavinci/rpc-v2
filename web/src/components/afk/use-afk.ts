@@ -10,7 +10,7 @@ import {
   saveAfk,
   type AfkSettings,
 } from '@/api/afk'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 
 export function useAfkSettings() {

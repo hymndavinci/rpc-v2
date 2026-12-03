@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { api, createQueryRetry } from './client'
+import { api, createQueryRetry, type ApiRequestOptions } from './client'
+import { asNumber, asRecord, asString, optionalString } from './normalize'
 
 export const LIVE_SUMMARY_POLL_ACTIVE_MS = 5_000
-export const LIVE_SUMMARY_POLL_HIDDEN_MS = 15_000
+export const LIVE_SUMMARY_POLL_IDLE_MS = 15_000
+export const LIVE_SUMMARY_POLL_HIDDEN_MS = 30_000
 
 export function liveSummaryQueryKey(accountIndex: number | null) {
   return ['live-summary', accountIndex] as const
@@ -49,18 +51,6 @@ export interface LiveSummary {
   worker: LiveSummaryWorker
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
 function normalizeLiveSummary(raw: unknown): LiveSummary {
   const root = asRecord(raw)
   const stream = asRecord(root.stream)
@@ -69,10 +59,7 @@ function normalizeLiveSummary(raw: unknown): LiveSummary {
   const quest = asRecord(root.quest)
   const worker = asRecord(root.worker)
 
-  const activeGuildId =
-    typeof music.activeGuildId === 'string' && music.activeGuildId.trim() !== ''
-      ? music.activeGuildId
-      : null
+  const activeGuildId = optionalString(music.activeGuildId)
 
   return {
     stream: {
@@ -105,15 +92,32 @@ function normalizeLiveSummary(raw: unknown): LiveSummary {
   }
 }
 
-export async function fetchLiveSummary(): Promise<LiveSummary> {
-  return normalizeLiveSummary(await api.get<unknown>('/api/live-summary'))
+function isLiveSummaryActive(data: LiveSummary | undefined): boolean {
+  if (!data) return false
+  return (
+    data.stream.isRunning ||
+    data.music.isPlaying ||
+    data.music.paused ||
+    data.music.isConnectedToVoice ||
+    data.quest.isRunning
+  )
+}
+
+export async function fetchLiveSummary(options?: ApiRequestOptions): Promise<LiveSummary> {
+  return normalizeLiveSummary(
+    await api.get<unknown>('/api/live-summary', { signal: options?.signal }),
+  )
 }
 
 export function useLiveSummary(hidden: boolean, accountIndex: number | null) {
   return useQuery({
     queryKey: liveSummaryQueryKey(accountIndex),
-    queryFn: fetchLiveSummary,
-    refetchInterval: hidden ? LIVE_SUMMARY_POLL_HIDDEN_MS : LIVE_SUMMARY_POLL_ACTIVE_MS,
+    queryFn: ({ signal }) => fetchLiveSummary({ signal }),
+    refetchInterval: (query) => {
+      const active = isLiveSummaryActive(query.state.data)
+      if (hidden) return active ? LIVE_SUMMARY_POLL_HIDDEN_MS : false
+      return active ? LIVE_SUMMARY_POLL_ACTIVE_MS : LIVE_SUMMARY_POLL_IDLE_MS
+    },
     refetchIntervalInBackground: true,
     staleTime: 4_000,
     retry: createQueryRetry(1),

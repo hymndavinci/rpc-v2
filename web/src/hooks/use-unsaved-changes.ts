@@ -1,11 +1,21 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useBlocker } from 'react-router-dom'
+
+export interface UnsavedChangesPrompt {
+  open: boolean
+  proceed: () => void
+  stay: () => void
+}
 
 /**
  * Guards against losing unsaved edits on both in-app route transitions
  * (`useBlocker`) and browser tab close/refresh (`beforeunload`).
+ *
+ * Returns state + callbacks for rendering a HeroUI `AlertDialog` (via
+ * `<UnsavedChangesDialog />`) instead of blocking the UI thread with native
+ * `window.confirm()`.
  */
-export function useUnsavedChanges(isDirty: boolean): void {
+export function useUnsavedChanges(isDirty: boolean): UnsavedChangesPrompt {
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       isDirty &&
@@ -14,17 +24,13 @@ export function useUnsavedChanges(isDirty: boolean): void {
         currentLocation.hash !== nextLocation.hash),
   )
 
+  const proceedingRef = useRef(false)
+
   useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    const shouldLeave = window.confirm(
-      'You have unsaved changes. Leave this page anyway?',
-    )
-    if (shouldLeave) {
-      blocker.proceed()
-    } else {
-      blocker.reset()
+    if (blocker.state !== 'blocked') {
+      proceedingRef.current = false
     }
-  }, [blocker])
+  }, [blocker.state])
 
   useEffect(() => {
     if (!isDirty) return
@@ -35,4 +41,22 @@ export function useUnsavedChanges(isDirty: boolean): void {
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [isDirty])
+
+  const proceed = useCallback(() => {
+    if (blocker.state === 'blocked') {
+      proceedingRef.current = true
+      blocker.proceed()
+    }
+  }, [blocker])
+
+  const stay = useCallback(() => {
+    if (proceedingRef.current) return
+    if (blocker.state === 'blocked') blocker.reset()
+  }, [blocker])
+
+  return {
+    open: blocker.state === 'blocked',
+    proceed,
+    stay,
+  }
 }

@@ -35,9 +35,6 @@ export default defineConfig({
           if (normalized.includes('/node_modules/@heroui/')) {
             return 'vendor-heroui'
           }
-          if (normalized.includes('/node_modules/recharts/')) {
-            return 'vendor-recharts'
-          }
         },
       },
     },

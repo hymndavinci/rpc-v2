@@ -14,7 +14,7 @@ import {
   type ClonerStats,
   type DryRunResult,
 } from '@/api/cloner'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import type { WizardStep } from '@/components/cloner/wizard-steps'
 

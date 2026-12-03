@@ -487,17 +487,26 @@ router.post('/jobs/:id/cancel', requireAuth, (req, res) => {
     if (job.status === 'queued' && typeof store.removeFromQueue === 'function') {
         store.removeFromQueue(job.id);
     }
-    const child = store.getProcess(job.id);
-    if (child) {
-        try { child.kill('SIGKILL'); } catch {}
-        store.unregisterProcess(job.id);
+    // Patch status dulu supaya rejection sinkron dari abort/kill melihat status
+    // 'cancelled' di dispatch.js dan tidak menimpanya menjadi 'failed'.
+    store.patch(job.id, { status: 'cancelled', finishedAt: Date.now() });
+    if (typeof store.abortJob === 'function') {
+        store.abortJob(job.id, new Error('Job dibatalkan'));
+    }
+    if (typeof store.killProcess === 'function') {
+        store.killProcess(job.id);
+    } else {
+        const child = store.getProcess(job.id);
+        if (child) {
+            try { child.kill('SIGKILL'); } catch {}
+            store.unregisterProcess(job.id);
+        }
     }
     // #9: tutup juga context Playwright job ini — sebelumnya cancel hanya
     // mengubah label untuk job screenshot/scrape (browser tidak terdaftar).
     if (typeof store.closeBrowser === 'function') {
         Promise.resolve(store.closeBrowser(job.id)).catch(() => {});
     }
-    store.patch(job.id, { status: 'cancelled', finishedAt: Date.now() });
     res.json({ success: true, message: 'Job dibatalkan' });
 });
 

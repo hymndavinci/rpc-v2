@@ -12,6 +12,7 @@ import { BackupCreateForm } from '@/components/ops/backup-create-form'
 import { BackupsTable } from '@/components/ops/backups-table'
 import { DebugPanel } from '@/components/ops/debug-panel'
 import { useOpsStatus, useSysinfo } from '@/api/ops'
+import { useDocumentHidden } from '@/hooks/use-document-hidden'
 import { friendlyErrorMessage } from '@/lib/errors'
 
 function formatUpdatedAgo(updatedAt: number, now: number): string {
@@ -83,12 +84,16 @@ function OpsStatusSection({ status }: { status: ReturnType<typeof useOpsStatus> 
 }
 
 function UpdatedAgoLabel({ updatedAt }: { updatedAt: number }) {
+  const hidden = useDocumentHidden()
   const [now, setNow] = useState(() => Date.now())
+  const effectiveNow = Math.max(now, updatedAt)
+  const overOneMinute = updatedAt > 0 && effectiveNow - updatedAt >= 60_000
 
   useEffect(() => {
+    if (hidden || !updatedAt || overOneMinute) return
     const timer = window.setInterval(() => setNow(Date.now()), 1_000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [hidden, updatedAt, overOneMinute])
 
   return (
     <span
@@ -99,7 +104,7 @@ function UpdatedAgoLabel({ updatedAt }: { updatedAt: number }) {
         <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
         <span className="relative inline-flex size-2 rounded-full bg-success" />
       </span>
-      {formatUpdatedAgo(updatedAt, now)}
+      {formatUpdatedAgo(updatedAt, effectiveNow)}
     </span>
   )
 }

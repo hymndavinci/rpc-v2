@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { PackageOpenIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react'
 
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'

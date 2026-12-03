@@ -1,8 +1,7 @@
 ﻿import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
 import {
   EyeIcon,
   EyeOffIcon,
@@ -12,7 +11,6 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react'
 import { toast } from '@heroui/react'
-import { z } from 'zod'
 
 import { api, ApiError } from '@/api/client'
 import { SESSION_QUERY_KEY, useSession } from '@/api/session'
@@ -36,15 +34,31 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
-const loginSchema = z.object({
-  username: z.string().min(1, 'Username is required'),
-  password: z.string().min(1, 'Password is required'),
-})
+interface LoginValues {
+  username: string
+  password: string
+}
 
-type LoginValues = z.infer<typeof loginSchema>
+const SAFE_INTERNAL_PATH_RE = /^\/(?!\/)/
+
+function resolveRedirectTarget(state: unknown): string {
+  if (!state || typeof state !== 'object') return '/'
+  const from = (state as { from?: Location | string }).from
+  let candidate: string | null = null
+  if (typeof from === 'string') {
+    candidate = from
+  } else if (from && typeof from === 'object' && typeof from.pathname === 'string') {
+    candidate = `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
+  }
+  if (!candidate || !SAFE_INTERNAL_PATH_RE.test(candidate) || candidate.startsWith('/login')) {
+    return '/'
+  }
+  return candidate
+}
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const theme = useTheme()
   const { data: session, isPending } = useSession()
@@ -52,8 +66,9 @@ export function LoginPage() {
   const [rateLimited, setRateLimited] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
+  const redirectTo = resolveRedirectTarget(location.state)
+
   const form = useForm<LoginValues>({
-    resolver: zodResolver(loginSchema),
     defaultValues: { username: '', password: '' },
   })
 
@@ -70,7 +85,7 @@ export function LoginPage() {
   }
 
   if (session?.status === 'authenticated') {
-    return <Navigate to="/" replace />
+    return <Navigate to={redirectTo} replace />
   }
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -80,7 +95,7 @@ export function LoginPage() {
       await api.post('/api/login', values)
       await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
       toast.success('Signed in')
-      navigate('/', { replace: true })
+      navigate(redirectTo, { replace: true })
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 429) {
@@ -144,6 +159,7 @@ export function LoginPage() {
                 <FormField
                   control={form.control}
                   name="username"
+                  rules={{ required: 'Username is required' }}
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Username</FormLabel>
@@ -162,6 +178,7 @@ export function LoginPage() {
                 <FormField
                   control={form.control}
                   name="password"
+                  rules={{ required: 'Password is required' }}
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Password</FormLabel>

@@ -210,4 +210,14 @@ function getList(accountIndex) {
     return loadData(accountIndex);
 }
 
-module.exports = { initialize, addTimedMsg, removeTimedMsg, getList };
+function stopAll() {
+    for (const task of activeJobs.values()) {
+        try {
+            if (task && typeof task.stop === 'function') task.stop();
+            if (task && typeof task.destroy === 'function') task.destroy();
+        } catch {}
+    }
+    activeJobs.clear();
+}
+
+module.exports = { initialize, addTimedMsg, removeTimedMsg, getList, stopAll, close: stopAll };

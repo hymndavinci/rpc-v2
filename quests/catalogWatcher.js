@@ -168,6 +168,7 @@ async function fetchCatalogQuests(logger = console.log) {
     const maxBytes = numberEnv('QUEST_WATCHER_MAX_HTML_BYTES', 5_000_000, 250_000, 8_000_000);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
 
     try {
         const fetchImpl = getFetch();
@@ -210,10 +211,13 @@ class QuestCatalogWatcher {
         this.token = String(token || '').replace(/^Bot\s+/i, '').trim();
         this.accountIndex = accountIndex;
         this.logger = typeof logger === 'function' ? logger : console.log;
+        this.startupTimer = null;
         this.interval = null;
+        this.activeBridge = null;
         this.running = false;
         this.processing = false;
         this.started = false;
+        this.stopped = false;
     }
 
     log(message) {
@@ -228,6 +232,7 @@ class QuestCatalogWatcher {
 
         if (this.started) return;
         this.started = true;
+        this.stopped = false;
 
         const intervalMs = numberEnv('QUEST_WATCHER_INTERVAL_MS', 12 * 60 * 60 * 1000, 5 * 60 * 1000, 24 * 60 * 60 * 1000);
         const baseInitialDelayMs = numberEnv('QUEST_WATCHER_INITIAL_DELAY_MS', 45 * 1000, 5 * 1000, 10 * 60 * 1000);
@@ -237,14 +242,36 @@ class QuestCatalogWatcher {
 
         const processOnStart = boolEnv('QUEST_WATCHER_PROCESS_ON_START', false);
         if (processOnStart) {
-            setTimeout(() => this.tick('startup').catch(e => this.log(`Akun ${this.accountIndex}: startup tick error: ${e.message}`)), initialDelayMs);
+            this.startupTimer = setTimeout(() => {
+                this.startupTimer = null;
+                if (this.stopped) return;
+                this.tick('startup').catch(e => this.log(`Akun ${this.accountIndex}: startup tick error: ${e.message}`));
+            }, initialDelayMs);
+            if (typeof this.startupTimer.unref === 'function') this.startupTimer.unref();
         }
 
         this.interval = setInterval(() => {
+            if (this.stopped) return;
             this.tick('interval').catch(e => this.log(`Akun ${this.accountIndex}: interval tick error: ${e.message}`));
         }, intervalMs);
 
-        if (this.interval.unref) this.interval.unref();
+        if (typeof this.interval.unref === 'function') this.interval.unref();
+    }
+
+    stop() {
+        this.stopped = true;
+        this.started = false;
+        if (this.startupTimer) {
+            clearTimeout(this.startupTimer);
+            this.startupTimer = null;
+        }
+        if (this.interval) {
+            clearInterval(this.interval);
+            this.interval = null;
+        }
+        if (this.activeBridge && typeof this.activeBridge.stopAll === 'function') {
+            try { this.activeBridge.stopAll(); } catch {}
+        }
     }
 
     async tick(reason) {
@@ -355,14 +382,16 @@ class QuestCatalogWatcher {
                 consoleLog: true,
                 source: 'watcher',
             });
+            this.activeBridge = bridge;
 
             try {
                 const result = await bridge.startAll();
                 return Boolean(result && result.ok === true);
             } finally {
+                if (this.activeBridge === bridge) this.activeBridge = null;
                 try {
                     if (bridge.client?.websocketManager?.destroy) await bridge.client.websocketManager.destroy().catch(() => {});
-                } catch (_) {}
+                } catch {}
             }
         } finally {
             this.processing = false;
@@ -382,8 +411,17 @@ function startQuestCatalogWatcher(options) {
     return watcher;
 }
 
+function stopAll() {
+    for (const watcher of watchers.values()) {
+        try { watcher.stop(); } catch {}
+    }
+    watchers.clear();
+}
+
 module.exports = {
     startQuestCatalogWatcher,
+    stopAll,
+    close: stopAll,
     fetchCatalogQuests,
     extractCatalogQuests,
     normalizeQuestName,

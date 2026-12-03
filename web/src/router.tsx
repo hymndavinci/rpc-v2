@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { RouterProvider, createBrowserRouter } from 'react-router-dom'
 
 import { PageErrorBoundary } from '@/components/layout/page-error-boundary'
+import { RequireSession } from '@/components/layout/session-guard'
 import { Skeleton } from '@/components/ui/skeleton'
 
 function PageFallback() {
@@ -32,11 +33,6 @@ function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageFallback />}>{children}</Suspense>
 }
 
-const RequireSession = lazy(() =>
-  import('@/components/layout/session-guard').then((m) => ({
-    default: m.RequireSession,
-  })),
-)
 const LoginPage = lazy(() =>
   import('@/routes/login-page').then((m) => ({ default: m.LoginPage })),
 )
@@ -136,9 +132,7 @@ const router = createBrowserRouter([
     path: '/',
     element: (
       <PageErrorBoundary>
-        <Page>
-          <RequireSession />
-        </Page>
+        <RequireSession />
       </PageErrorBoundary>
     ),
     children: [

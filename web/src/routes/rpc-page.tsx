@@ -6,7 +6,7 @@ import { toast } from '@heroui/react'
 
 import { fetchRpcConfig, rpcQueryKey, saveRpcConfig } from '@/api/rpc'
 import { useSession } from '@/api/session'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { ErrorState } from '@/components/commands/list-states'
 import { PageHeader } from '@/components/commands/page-header'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
 import { Skeleton } from '@/components/ui/skeleton'
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog'
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
 
 import { RpcAssets } from '@/components/rpc/rpc-assets'
@@ -59,6 +60,11 @@ function RpcPageSkeleton() {
   )
 }
 
+const SAVE_SHORTCUT_LABEL =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+    ? '⌘S'
+    : 'Ctrl+S'
+
 /**
  * `/commands/rpc` — full presence editor. One react-hook-form instance spans
  * every section card; the preview and presets read it through form context.
@@ -67,13 +73,16 @@ export function RpcPage() {
   const queryClient = useQueryClient()
   const { data: session } = useSession()
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
-  const query = useQuery({ queryKey: rpcQueryKey(activeAccount), queryFn: fetchRpcConfig })
+  const query = useQuery({
+    queryKey: rpcQueryKey(activeAccount),
+    queryFn: ({ signal }) => fetchRpcConfig({ signal }),
+  })
 
   const form = useForm<RpcFormValues>({ defaultValues: EMPTY_RPC_FORM })
   const hydratedRef = useRef<{ account: number | null; updatedAt: number } | null>(null)
   const isDirty = form.formState.isDirty
 
-  useUnsavedChanges(isDirty)
+  const unsavedPrompt = useUnsavedChanges(isDirty)
 
   useEffect(() => {
     const prev = hydratedRef.current
@@ -106,18 +115,25 @@ export function RpcPage() {
     onError: (error) => toast.danger(getErrorMessage(error, 'Could not save the presence.')),
   })
 
+  const saveShortcutRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    saveShortcutRef.current = () => {
+      if (form.formState.isDirty && !saveMutation.isPending) {
+        void form.handleSubmit((values) => saveMutation.mutate(toRpcConfig(values)))()
+      }
+    }
+  })
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
-        if (form.formState.isDirty && !saveMutation.isPending) {
-          void form.handleSubmit((values) => saveMutation.mutate(toRpcConfig(values)))()
-        }
+        saveShortcutRef.current()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [form, saveMutation])
+  }, [])
 
   if (query.isPending) return <RpcPageSkeleton />
   if (query.isError) {
@@ -158,7 +174,7 @@ export function RpcPage() {
                     Unsaved changes
                   </Badge>
                   <p className="text-xs text-muted-foreground">
-                    Press Ctrl+S to save and apply the presence immediately.
+                    Press {SAVE_SHORTCUT_LABEL} to save and apply the presence immediately.
                   </p>
                 </div>
                 <Button
@@ -189,6 +205,7 @@ export function RpcPage() {
           </aside>
         </div>
       </Form>
+      <UnsavedChangesDialog prompt={unsavedPrompt} />
     </div>
   )
 }

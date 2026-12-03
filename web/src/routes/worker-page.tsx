@@ -7,7 +7,12 @@ import { JobsToolbar } from '@/components/worker/jobs-toolbar'
 import { JobsTable } from '@/components/worker/jobs-table'
 import { JobDetailDialog } from '@/components/worker/job-detail-dialog'
 import { Badge } from '@/components/ui/badge'
-import { useWorkerJobs, type WorkerJob, type WorkerJobFilters } from '@/api/worker'
+import {
+  useWorkerHealth,
+  useWorkerJobs,
+  type WorkerJob,
+  type WorkerJobFilters,
+} from '@/api/worker'
 
 const EMPTY_FILTERS: WorkerJobFilters = { status: '', type: '' }
 
@@ -16,12 +21,19 @@ export function WorkerPage() {
   const [filters, setFilters] = useState<WorkerJobFilters>(EMPTY_FILTERS)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
 
-  const jobsQuery = useWorkerJobs(filters)
+  const healthQuery = useWorkerHealth()
+  const workerHealthy = healthQuery.data?.state === 'healthy'
+  const jobsQuery = useWorkerJobs(filters, workerHealthy)
+
   const validJobs = useMemo(
     () =>
       (jobsQuery.data?.jobs ?? []).filter(
         (job): job is WorkerJob =>
-          job !== null && typeof job === 'object' && job.id !== undefined && job.id !== null && job.id !== '',
+          job !== null &&
+          typeof job === 'object' &&
+          job.id !== undefined &&
+          job.id !== null &&
+          job.id !== '',
       ),
     [jobsQuery.data],
   )
@@ -53,6 +65,7 @@ export function WorkerPage() {
   }, [validJobs, filters.type])
 
   const resetFilters = () => setFilters(EMPTY_FILTERS)
+  const isJobsLoading = healthQuery.isPending || (workerHealthy && jobsQuery.isPending)
 
   return (
     <div className="space-y-4">
@@ -63,14 +76,11 @@ export function WorkerPage() {
 
       <WorkerHealthCard />
 
-      <section
-        aria-label="Jobs"
-        className="rounded-lg border bg-card"
-      >
+      <section aria-label="Jobs" className="rounded-lg border bg-card">
         <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
           <h2 className="flex shrink-0 items-center gap-2 pt-1 text-sm font-medium">
             Jobs
-            {!jobsQuery.isPending && !jobsQuery.isError && (
+            {workerHealthy && !jobsQuery.isPending && !jobsQuery.isError && (
               <Badge variant="secondary" aria-label={`${validJobs.length} jobs`}>
                 {validJobs.length}
               </Badge>
@@ -81,11 +91,17 @@ export function WorkerPage() {
             onFiltersChange={setFilters}
             onResetFilters={resetFilters}
             availableTypes={availableTypes}
-            totalJobs={jobsQuery.isPending ? 0 : totalJobs}
+            totalJobs={isJobsLoading || !workerHealthy ? 0 : totalJobs}
           />
         </div>
         <JobsTable
+          jobs={validJobs}
           filters={filters}
+          isPending={isJobsLoading}
+          isError={workerHealthy && jobsQuery.isError}
+          error={jobsQuery.error}
+          workerUnavailable={!healthQuery.isPending && !workerHealthy}
+          onRetry={() => void jobsQuery.refetch()}
           onViewJob={setSelectedJobId}
           onResetFilters={resetFilters}
         />

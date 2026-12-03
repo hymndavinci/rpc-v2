@@ -22,7 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { LucideIcon } from 'lucide-react'
 
-import { formatNumber, formatUptime } from './format'
+import { formatNumber, formatUptime } from '@/lib/format'
 import { StatusBadge } from './status-badge'
 
 interface KpiCardProps {

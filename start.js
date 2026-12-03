@@ -5,9 +5,13 @@
  * - Builds React SPA if web/dist missing
  * - Starts Lavalink in background (if java available)
  * - Starts the bot
+ *
+ * Resource mode (SLIM_MODE) defaults by entrypoint (all respect explicit env / .env overrides):
+ * - `node start.js` / `node index.js` -> default SLIM_MODE=1 (low-RAM/storage mode; set SLIM_MODE=0 in .env for full)
+ * - `node boot.js`                    -> default SLIM_MODE=0 (full resource: Chromium + embedded worker; set SLIM_MODE=1 in .env for slim)
  */
 
-const { execSync, spawn } = require('child_process');
+const { execSync, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -16,6 +20,7 @@ const ROOT = __dirname;
 const WEB = path.join(ROOT, 'web');
 const RUNTIME_DIR = path.join(ROOT, '.runtime');
 const LAVALINK_PID_FILE = path.join(RUNTIME_DIR, 'lavalink.pid');
+let spawnedLavalink = null;
 
 function log(msg) {
   console.log(`[startup] ${msg}`);
@@ -26,18 +31,60 @@ function run(cmd, opts) {
   execSync(cmd, { cwd: ROOT, stdio: 'inherit', ...opts });
 }
 
-// 1. Install backend dependencies (juga cek package baru bila node_modules lama sudah ada)
-const needsBackendInstall = !fs.existsSync(path.join(ROOT, 'node_modules'))
-  || !fs.existsSync(path.join(ROOT, 'node_modules', '@dank074', 'discord-video-stream'));
+function ensureDependenciesAndSpa() {
+  // 1. Install backend dependencies (juga cek package baru bila node_modules lama sudah ada)
+  const needsBackendInstall = !fs.existsSync(path.join(ROOT, 'node_modules'))
+    || !fs.existsSync(path.join(ROOT, 'node_modules', '@dank074', 'discord-video-stream'));
 
-if (needsBackendInstall) {
-  log('Installing backend dependencies...');
-  try {
-    run('npm install --omit=dev');
-    log('Backend dependencies installed.');
-  } catch (e) {
-    console.error('[startup] Backend npm install failed:', e.message);
-    process.exit(1);
+  if (needsBackendInstall) {
+    log('Installing backend dependencies...');
+    try {
+      run('npm install --omit=dev');
+      log('Backend dependencies installed.');
+    } catch (e) {
+      console.error('[startup] Backend npm install failed:', e.message);
+      process.exit(1);
+    }
+  }
+
+  // Load .env after backend deps exist so LAVALINK_PORT / SLIM_MODE overrides are visible
+  // without ever clobbering existing environment variables.
+  try { require('dotenv').config(); } catch {}
+
+  // 2. Install frontend dependencies + build SPA if web/dist/index.html missing or outdated
+  if (fs.existsSync(WEB)) {
+    const distIndex = path.join(WEB, 'dist', 'index.html');
+    const distMtime = fs.existsSync(distIndex) ? latestMtimeMs(distIndex) : 0;
+    const srcMtime = Math.max(
+      latestMtimeMs(path.join(WEB, 'src')),
+      latestMtimeMs(path.join(WEB, 'package.json')),
+      latestMtimeMs(path.join(WEB, 'index.html'))
+    );
+    const needsSpaBuild = !distMtime || srcMtime > distMtime;
+
+    if (needsSpaBuild) {
+      if (!fs.existsSync(path.join(WEB, 'node_modules'))) {
+        log('Installing frontend dependencies...');
+        try {
+          run('npm install', { cwd: WEB });
+          log('Frontend dependencies installed.');
+        } catch (e) {
+          console.error('[startup] Frontend npm install failed:', e.message);
+          process.exit(1);
+        }
+      }
+
+      log(distMtime ? 'Frontend sources updated — rebuilding React SPA...' : 'Building React SPA...');
+      try {
+        run('npm run build', { cwd: WEB });
+        log('SPA built successfully.');
+      } catch (e) {
+        console.error('[startup] SPA build failed:', e.message);
+        process.exit(1);
+      }
+    } else {
+      log('SPA dist is up to date, skipping build.');
+    }
   }
 }
 
@@ -74,53 +121,59 @@ function latestMtimeMs(targetPath) {
   }
 }
 
-// 2. Install frontend dependencies + build SPA if web/dist/index.html missing or outdated
-if (fs.existsSync(WEB)) {
-  const distIndex = path.join(WEB, 'dist', 'index.html');
-  const distMtime = fs.existsSync(distIndex) ? latestMtimeMs(distIndex) : 0;
-  const srcMtime = Math.max(
-    latestMtimeMs(path.join(WEB, 'src')),
-    latestMtimeMs(path.join(WEB, 'package.json')),
-    latestMtimeMs(path.join(WEB, 'index.html'))
-  );
-  const needsSpaBuild = !distMtime || srcMtime > distMtime;
-
-  if (needsSpaBuild) {
-    if (!fs.existsSync(path.join(WEB, 'node_modules'))) {
-      log('Installing frontend dependencies...');
-      try {
-        run('npm install', { cwd: WEB });
-        log('Frontend dependencies installed.');
-      } catch (e) {
-        console.error('[startup] Frontend npm install failed:', e.message);
-        process.exit(1);
-      }
-    }
-
-    log(distMtime ? 'Frontend sources updated — rebuilding React SPA...' : 'Building React SPA...');
-    try {
-      run('npm run build', { cwd: WEB });
-      log('SPA built successfully.');
-    } catch (e) {
-      console.error('[startup] SPA build failed:', e.message);
-      process.exit(1);
-    }
-  } else {
-    log('SPA dist is up to date, skipping build.');
-  }
-}
-
 // 3. Start Lavalink if java + lavalink/ exists
 const lavalinkDir = path.join(ROOT, 'lavalink');
 
-function isPidAlive(pid) {
+function isPidAlive(pid, expectedPattern = /\b(?:java|lavalink)\b/i) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  let alive = false;
   try {
     process.kill(pid, 0);
-    return true;
+    alive = true;
   } catch (err) {
-    return Boolean(err && err.code === 'EPERM');
+    if (err && err.code === 'EPERM') {
+      alive = true;
+    } else {
+      return false;
+    }
   }
+
+  // Verify process identity to avoid PID-reuse false positives.
+  if (alive && process.platform === 'linux') {
+    try {
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim();
+      if (!cmdline || (expectedPattern && !expectedPattern.test(cmdline))) return false;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return false;
+    }
+  } else if (alive && process.platform === 'win32') {
+    try {
+      const res = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        timeout: 3000,
+        windowsHide: true,
+      });
+      if (res.status === 0 && typeof res.stdout === 'string') {
+        const line = res.stdout.trim();
+        if (!line || /^INFO:/i.test(line)) return false;
+        const imageName = (line.split(',')[0] || '').replace(/"/g, '').toLowerCase();
+        if (!imageName.includes('java')) return false;
+      }
+    } catch {}
+  } else if (alive) {
+    try {
+      const res = spawnSync('ps', ['-p', String(pid), '-o', 'command='], {
+        encoding: 'utf8',
+        timeout: 3000,
+      });
+      if (res.status === 0 && typeof res.stdout === 'string') {
+        const cmdline = res.stdout.trim();
+        if (!cmdline || (expectedPattern && !expectedPattern.test(cmdline))) return false;
+      }
+    } catch {}
+  }
+
+  return alive;
 }
 
 function readLavalinkPid() {
@@ -128,9 +181,42 @@ function readLavalinkPid() {
     const raw = fs.readFileSync(LAVALINK_PID_FILE, 'utf8').trim();
     const pid = Number.parseInt(raw, 10);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch (_) {
+  } catch {
     return null;
   }
+}
+
+function removeLavalinkPidFile(expectedPid = null) {
+  try {
+    if (expectedPid !== null && readLavalinkPid() !== expectedPid) return;
+    if (fs.existsSync(LAVALINK_PID_FILE)) fs.unlinkSync(LAVALINK_PID_FILE);
+  } catch {}
+}
+
+function stopLavalink({ force = false } = {}) {
+  const keepOnExit = ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.KEEP_LAVALINK_ON_EXIT || '').trim().toLowerCase()
+  );
+  if (!force && keepOnExit) return false;
+  if (!spawnedLavalink || !spawnedLavalink.pid) return false;
+
+  const { pid } = spawnedLavalink;
+  spawnedLavalink = null;
+  let stopped = false;
+
+  if (isPidAlive(pid)) {
+    try {
+      process.kill(pid, 'SIGTERM');
+      stopped = true;
+      log(`Stopped spawned Lavalink (PID ${pid}).`);
+    } catch (err) {
+      if (err && err.code !== 'ESRCH') {
+        log(`Warning: failed to stop Lavalink (PID ${pid}): ${err.message}`);
+      }
+    }
+  }
+  removeLavalinkPidFile(pid);
+  return stopped;
 }
 
 // ─── Supervisi Lavalink (#30) ────────────────────────────────────────────────
@@ -203,13 +289,19 @@ async function startLavalinkIfNeeded() {
     return;
   }
 
+  const port = lavalinkPort();
   const existingPid = readLavalinkPid();
-  if (existingPid && isPidAlive(existingPid)) {
-    log(`Lavalink process already alive (PID ${existingPid} from .runtime/lavalink.pid) — reusing existing instance, not spawning a new one.`);
-    return;
+  if (existingPid) {
+    const pidLooksValid = isPidAlive(existingPid);
+    const portUp = pidLooksValid ? await isPortResponding(port) : false;
+    if (pidLooksValid && portUp) {
+      log(`Lavalink process already alive (PID ${existingPid}, port ${port} responding) — reusing existing instance, not spawning a new one.`);
+      return;
+    }
+    log(`Removing stale Lavalink PID file (PID ${existingPid}, alive=${pidLooksValid}, portResponding=${portUp}).`);
+    removeLavalinkPidFile(existingPid);
   }
 
-  const port = lavalinkPort();
   if (await isPortResponding(port)) {
     log(`Lavalink port ${port} already responding — reusing existing instance, not spawning a new one.`);
     return;
@@ -224,25 +316,48 @@ async function startLavalinkIfNeeded() {
   lav.on('error', (err) => {
     log(`Warning: Lavalink spawn error: ${err.message}`);
   });
+  lav.once('exit', () => {
+    if (spawnedLavalink && spawnedLavalink.pid === lav.pid) {
+      spawnedLavalink = null;
+      removeLavalinkPidFile(lav.pid);
+    }
+  });
   lav.unref();
-  if (lav.pid) recordLavalinkPid(lav.pid);
+  if (lav.pid) {
+    spawnedLavalink = { pid: lav.pid, process: lav };
+    recordLavalinkPid(lav.pid);
+  }
   log(`Lavalink started (PID ${lav.pid}, port ${port}, pidfile .runtime/lavalink.pid)`);
 }
 
-Promise.resolve()
-  .then(() => ensureStreamNativePrebuilds())
-  .then(() => startLavalinkIfNeeded())
-  .then(() => {
-    // 4. Start the bot
-    log('Starting bot...');
-    try {
-      require('./index.js');
-    } catch (e) {
-      console.error('[startup] Bot failed to start:', e.message);
-      process.exit(1);
-    }
-  })
-  .catch((e) => {
-    console.error('[startup] Startup sequence failed:', e.message);
-    process.exit(1);
+if (require.main === module) {
+  ensureDependenciesAndSpa();
+  process.once('exit', () => {
+    try { stopLavalink(); } catch {}
   });
+
+  Promise.resolve()
+    .then(() => ensureStreamNativePrebuilds())
+    .then(() => startLavalinkIfNeeded())
+    .then(() => {
+      // 4. Start the bot
+      log('Starting bot...');
+      try {
+        require('./index.js');
+      } catch (e) {
+        console.error('[startup] Bot failed to start:', e.message);
+        process.exit(1);
+      }
+    })
+    .catch((e) => {
+      console.error('[startup] Startup sequence failed:', e.message);
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  isPidAlive,
+  stopLavalink,
+  lavalinkPort,
+  isPortResponding,
+};

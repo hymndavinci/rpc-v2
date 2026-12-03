@@ -63,7 +63,19 @@ function buttonValidationHint(label: string, url: string): string | null {
 /** Two interactive button slots (label + URL), exactly like the RPC payload. */
 export function RpcButtonFields() {
   const { control } = useFormContext<RpcFormValues>()
-  const values = useWatch({ control })
+  const [button1Text, button1Url, button2Text, button2Url] = useWatch({
+    control,
+    name: ['button1Text', 'button1Url', 'button2Text', 'button2Url'],
+  })
+  const buttonValues: Record<
+    'button1Text' | 'button1Url' | 'button2Text' | 'button2Url',
+    string
+  > = {
+    button1Text: button1Text ?? '',
+    button1Url: button1Url ?? '',
+    button2Text: button2Text ?? '',
+    button2Url: button2Url ?? '',
+  }
 
   return (
     <Card>
@@ -77,8 +89,8 @@ export function RpcButtonFields() {
         <div className="grid gap-4 sm:grid-cols-2">
           {BUTTON_SLOTS.map((group) => {
             const hint = buttonValidationHint(
-              values[group.textName] ?? '',
-              values[group.urlName] ?? '',
+              buttonValues[group.textName],
+              buttonValues[group.urlName],
             )
             return (
               <div key={group.slot} className="space-y-3 rounded-lg border p-3">

@@ -2,6 +2,13 @@ const KB = 1024
 const MB = 1024 * KB
 const GB = 1024 * MB
 
+const numberFormat = new Intl.NumberFormat('en-US')
+
+export function formatNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return numberFormat.format(value)
+}
+
 export function formatBytes(bytes: unknown): string {
   // Missing data is unknown, not zero — show a dash instead of "0 B".
   const value = typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : null
@@ -10,6 +17,32 @@ export function formatBytes(bytes: unknown): string {
   if (value >= MB) return `${(value / MB).toFixed(2)} MB`
   if (value >= KB) return `${(value / KB).toFixed(1)} KB`
   return `${Math.round(value)} B`
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes >= MB) return `${(bytes / MB).toFixed(1)} MB`
+  if (bytes >= KB) return `${Math.round(bytes / KB)} KB`
+  return `${Math.round(bytes)} B`
+}
+
+export function formatUptime(totalSeconds: number | null | undefined): string {
+  if (
+    totalSeconds === null ||
+    totalSeconds === undefined ||
+    !Number.isFinite(totalSeconds) ||
+    totalSeconds < 0
+  ) {
+    return '—'
+  }
+  const seconds = Math.floor(totalSeconds)
+  const days = Math.floor(seconds / 86_400)
+  const hours = Math.floor((seconds % 86_400) / 3_600)
+  const minutes = Math.floor((seconds % 3_600) / 60)
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  if (hours > 0) return `${hours}h ${minutes}m`
+  if (minutes > 0) return `${minutes}m`
+  return `${seconds}s`
 }
 
 export function formatDuration(seconds: unknown): string {

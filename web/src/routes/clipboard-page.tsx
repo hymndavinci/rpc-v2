@@ -6,10 +6,10 @@ import { Table, toast } from '@heroui/react'
 import {
   CLIPBOARD_QUERY_KEY,
   fetchClipboardEntries,
-  getErrorMessage,
   removeClipboardEntry,
   type ClipboardEntry,
 } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { PageHeader } from '@/components/commands/page-header'
 import { ListStates } from '@/components/commands/list-states'
 import { ConfirmDeleteButton } from '@/components/commands/confirm-delete-button'

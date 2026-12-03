@@ -38,3 +38,8 @@ export function friendlyErrorMessage(error: unknown, fallback: string): string {
 export function apiMessage(error: unknown, fallback: string): string {
   return friendlyErrorMessage(error, fallback)
 }
+
+/** Alias for `friendlyErrorMessage` used across command and feature modules. */
+export function getErrorMessage(error: unknown, fallback: string): string {
+  return friendlyErrorMessage(error, fallback)
+}

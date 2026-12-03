@@ -1,4 +1,5 @@
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import { asRecord, asString } from './normalize'
 
 export function afkSettingsQueryKey(accountIndex: number | null) {
   return ['afk', 'settings', accountIndex] as const
@@ -29,14 +30,6 @@ export interface AfkResponse {
   logs: AfkLog[]
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
 function normalizeLogs(value: unknown): AfkLog[] {
   if (!Array.isArray(value)) return []
   return value
@@ -56,8 +49,8 @@ function normalizeLogs(value: unknown): AfkLog[] {
 }
 
 /** GET /api/afk — `{ success, data: { isOn, reason, logsEnabled, ... }, logs }`. */
-export async function fetchAfk(): Promise<AfkResponse> {
-  const raw = await api.get<unknown>('/api/afk')
+export async function fetchAfk(options?: ApiRequestOptions): Promise<AfkResponse> {
+  const raw = await api.get<unknown>('/api/afk', { signal: options?.signal })
   const body = asRecord(raw)
   const data = asRecord(body.data)
   return {

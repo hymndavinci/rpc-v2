@@ -5,7 +5,7 @@ import { useFormContext } from 'react-hook-form'
 import { toast } from '@heroui/react'
 
 import { deleteRpcPreset, fetchRpcPresets, RPC_PRESETS_QUERY_KEY } from '@/api/rpc'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { ConfirmDeleteButton } from '@/components/commands/confirm-delete-button'
 import { ListStates } from '@/components/commands/list-states'
 import { Badge } from '@/components/ui/badge'

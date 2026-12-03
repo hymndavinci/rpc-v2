@@ -39,7 +39,7 @@ function runRegexIsolated(pattern, flags, text, timeoutMs = REGEX_TIMEOUT_MS) {
 }
 
 module.exports = (ctx) => {
-    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
+    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, safeHttpAgent, safeHttpsAgent, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
 async function handleUuid(job) {
     const { count = 1 } = job.payload;
     const n = Math.max(1, Math.min(50, Number(count) || 1));
@@ -136,6 +136,9 @@ async function handleHeaders(job) {
         maxBodyLength: 5 * 1024 * 1024,
         validateStatus: () => true,
         headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/headers' },
+        ...(safeHttpAgent ? { httpAgent: safeHttpAgent } : {}),
+        ...(safeHttpsAgent ? { httpsAgent: safeHttpsAgent } : {}),
+        ...(job.signal ? { signal: job.signal } : {}),
     });
     return { url, finalUrl: safeUrl, status: res.status, headers: res.headers };
 }
@@ -145,6 +148,7 @@ async function handleRedirects(job) {
     let current = await assertPublicHttpUrl(url, 'url');
     const chain = [];
     for (let i=0;i<10;i++) {
+        if (job.signal && job.signal.aborted) throw new Error('Job dibatalkan');
         const res = await axios.get(current, {
             timeout: 15000,
             maxRedirects: 0,
@@ -152,6 +156,9 @@ async function handleRedirects(job) {
             maxBodyLength: 5 * 1024 * 1024,
             validateStatus: () => true,
             headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/redirects' },
+            ...(safeHttpAgent ? { httpAgent: safeHttpAgent } : {}),
+            ...(safeHttpsAgent ? { httpsAgent: safeHttpsAgent } : {}),
+            ...(job.signal ? { signal: job.signal } : {}),
         });
         const loc = res.headers.location;
         chain.push({ url: current, status: res.status, location: loc || null });
@@ -179,7 +186,7 @@ async function handleSslcert(job) {
 
 async function handleOg(job) {
     const { url } = job.payload;
-    const { status, data, finalUrl } = await fetchTextLimited(url);
+    const { status, data, finalUrl } = await fetchTextLimited(url, undefined, undefined, job.signal);
     const $ = cheerio.load(data);
     const meta = {};
     $('meta').each((_, el) => {
@@ -192,7 +199,7 @@ async function handleOg(job) {
 
 async function handleFavicon(job) {
     const { url } = job.payload;
-    const { data, finalUrl } = await fetchTextLimited(url);
+    const { data, finalUrl } = await fetchTextLimited(url, undefined, undefined, job.signal);
     const $ = cheerio.load(data);
     const icons = [];
     $('link[rel]').each((_, el) => {
@@ -214,14 +221,14 @@ async function handleSitemap(job) {
     const { url } = job.payload;
     const origin = baseOrigin(url);
     const sitemapUrl = new URL('/sitemap.xml', origin).toString();
-    const { status, data } = await fetchTextLimited(sitemapUrl, 1024*1024*5);
+    const { status, data } = await fetchTextLimited(sitemapUrl, 1024*1024*5, undefined, job.signal);
     const urls = [...data.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map(m => m[1].trim()).slice(0, 100);
     return { sitemapUrl, status, count: urls.length, urls };
 }
 
 async function handleRss(job) {
     const { url } = job.payload;
-    const { status, data, finalUrl } = await fetchTextLimited(url, 1024*1024*5);
+    const { status, data, finalUrl } = await fetchTextLimited(url, 1024*1024*5, undefined, job.signal);
     const $ = cheerio.load(data, { xmlMode: /<rss|<feed/i.test(data) });
     const items = [];
     $('item, entry').slice(0, 25).each((_, el) => {
@@ -234,7 +241,7 @@ async function handleRss(job) {
 async function handleMinify(job) {
     const { kind = 'text', text, url } = job.payload;
     let content = text;
-    if (!content && url) content = (await fetchTextLimited(url, 1024*1024*5)).data;
+    if (!content && url) content = (await fetchTextLimited(url, 1024*1024*5, undefined, job.signal)).data;
     if (!content) throw new Error('text atau url wajib diisi');
     const output = simpleMinify(kind, content);
     return { kind, before: String(content).length, after: output.length, saved: String(content).length - output.length, output: output.slice(0, 4000) };
@@ -262,6 +269,7 @@ async function handleMime(job) {
         validateStatus: () => true,
         headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/mime' },
         label: 'url',
+        signal: job.signal,
     });
     return { url, finalUrl: res.finalUrl || url, status: res.status, contentType: res.headers['content-type'] || null, contentLength: res.headers['content-length'] ? Number(res.headers['content-length']) : null, lastModified: res.headers['last-modified'] || null, etag: res.headers.etag || null };
 }
@@ -269,7 +277,7 @@ async function handleMime(job) {
 async function handleExtractEmails(job) {
     const { text, url } = job.payload;
     let content = text;
-    if (!content && url) content = (await fetchTextLimited(url, 1024*1024*3)).data;
+    if (!content && url) content = (await fetchTextLimited(url, 1024*1024*3, undefined, job.signal)).data;
     if (!content) throw new Error('text atau url wajib diisi');
     const bounded = safeText(content, 200_000);
     const emails = [...new Set(bounded.match(/[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,24}/gi) || [])].slice(0, 100);
@@ -280,7 +288,7 @@ async function handleWordfreq(job) {
     const { text, url, limit = 30 } = job.payload;
     let content = text;
     if (!content && url) {
-        const res = await fetchTextLimited(url, 1024*1024*3);
+        const res = await fetchTextLimited(url, 1024*1024*3, undefined, job.signal);
         const $ = cheerio.load(res.data); $('script,style,noscript').remove(); content = $('body').text();
     }
     const words = String(content || '').toLowerCase().match(/[\p{L}\p{N}_'-]{3,}/gu) || [];
@@ -292,7 +300,7 @@ async function handleRobotsCheck(job) {
     const { url, path: targetPath = '/', userAgent = '*' } = job.payload;
     const origin = baseOrigin(url);
     const robotsUrl = new URL('/robots.txt', origin).toString();
-    const { status, data } = await fetchTextLimited(robotsUrl, 1024*1024);
+    const { status, data } = await fetchTextLimited(robotsUrl, 1024*1024, undefined, job.signal);
     const lines = data.split(/\r?\n/).map(l=>l.trim()).filter(l=>l && !l.startsWith('#'));
     let applies = false, disallows = [];
     for (const line of lines) {

@@ -1,12 +1,9 @@
-import { useNavigate } from 'react-router-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, ChevronDownIcon, LoaderCircleIcon, LogOutIcon } from 'lucide-react'
-import { Dropdown, Header, Separator, buttonVariants, toast } from '@heroui/react'
+import { Dropdown, Header, Separator, buttonVariants } from '@heroui/react'
 
-import { api } from '@/api/client'
-import { friendlyErrorMessage } from '@/lib/errors'
 import {
-  SESSION_QUERY_KEY,
+  useLogout,
+  useSwitchAccount,
   type SessionAccount,
   type SessionData,
 } from '@/api/session'
@@ -36,41 +33,9 @@ function findAccount(session: SessionData, index: number | null): SessionAccount
   return session.accounts.find((account) => account.index === index)
 }
 
-async function switchAccount(index: number) {
-  await api.post('/switch-account', { index })
-}
-
 export function AccountSwitcher({ session }: { session: SessionData }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-
-  const switchMutation = useMutation({
-    mutationFn: switchAccount,
-    onSuccess: async (_data, index) => {
-      await queryClient.cancelQueries()
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-      await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY })
-      await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-      toast.success(
-        `Switched to ${findAccount(session, index)?.username ?? `token ${index + 1}`}`,
-      )
-    },
-    onError: (error: Error) => {
-      toast.danger(friendlyErrorMessage(error, 'Failed to switch account'))
-    },
-  })
-
-  const logoutMutation = useMutation({
-    mutationFn: () => api.post('/api/logout'),
-    onSettled: () => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, { status: 'unauthenticated' })
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-      navigate('/login', { replace: true })
-    },
-    onError: (error: Error) => {
-      toast.danger(friendlyErrorMessage(error, 'Logout failed'))
-    },
-  })
+  const switchMutation = useSwitchAccount()
+  const logoutMutation = useLogout()
 
   const active =
     findAccount(session, session.activeAccount) ?? session.accounts[0] ?? null

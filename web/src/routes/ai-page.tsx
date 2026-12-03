@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@heroui/react'
 
 import { aiConfigQueryKey, fetchAi, saveAi, type AiConfig, type AiData, type EnrichedServer } from '@/api/ai'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { fetchGuilds, musicKeys } from '@/api/music'
 import { useSession } from '@/api/session'
 import { AiOptionsCard } from '@/components/ai/ai-options-card'
@@ -28,23 +28,22 @@ export function AiPage() {
     activeAccountRef.current = activeAccount
   }, [activeAccount])
 
-  const query = useQuery({ queryKey: aiConfigQueryKey(activeAccount), queryFn: fetchAi })
-  const guilds = useQuery({ queryKey: musicKeys.guilds(activeAccount), queryFn: fetchGuilds })
+  const query = useQuery({
+    queryKey: aiConfigQueryKey(activeAccount),
+    queryFn: ({ signal }) => fetchAi({ signal }),
+  })
+  const guilds = useQuery({
+    queryKey: musicKeys.guilds(activeAccount),
+    queryFn: ({ signal }) => fetchGuilds({ signal }),
+  })
 
-  const [draft, setDraft] = useState<AiData | null>(null)
+  const [draftOverride, setDraftOverride] = useState<{
+    source: AiData
+    value: AiData
+  } | null>(null)
 
-  const prevAccountRef = useRef(activeAccount)
-  useEffect(() => {
-    if (prevAccountRef.current !== activeAccount) {
-      prevAccountRef.current = activeAccount
-      setDraft(null)
-    }
-  }, [activeAccount])
-
-  // Re-sync the draft whenever fresh server data arrives.
-  useEffect(() => {
-    if (query.data) setDraft(query.data)
-  }, [query.data])
+  const draft =
+    query.data && draftOverride?.source === query.data ? draftOverride.value : (query.data ?? null)
 
   // Serialized: rapid toggles queue instead of racing, and one toast covers
   // the whole batch.
@@ -61,9 +60,9 @@ export function AiPage() {
   })
 
   const commit = (config: AiConfig) => {
-    if (!draft) return
+    if (!draft || !query.data) return
     const next = { ...draft, config }
-    setDraft(next)
+    setDraftOverride({ source: query.data, value: next })
     saver.save({ config, extra: next.extra })
   }
 

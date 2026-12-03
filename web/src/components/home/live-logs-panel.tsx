@@ -4,6 +4,7 @@ import { ExternalLinkIcon, InboxIcon, RefreshCwIcon, TriangleAlertIcon } from 'l
 
 import { useLogs } from '@/api/home'
 import type { LogEntry } from '@/api/home'
+import { isSafeDiscordLink } from '@/lib/discord-links'
 import { friendlyErrorMessage } from '@/lib/errors'
 import {
   Alert,
@@ -26,13 +27,6 @@ import { cn } from '@/lib/utils'
 
 const MAX_LOGS = 50
 
-const DISCORD_HOSTS = new Set([
-  'discord.com',
-  'ptb.discord.com',
-  'canary.discord.com',
-  'discordapp.com',
-])
-
 const logTimeFormat = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -44,16 +38,6 @@ const logTimeFormat = new Intl.DateTimeFormat('en-US', {
 function formatLogTime(raw: string): string {
   const parsed = new Date(raw)
   return Number.isNaN(parsed.getTime()) ? raw : logTimeFormat.format(parsed)
-}
-
-export function isSafeDiscordLink(link: string | undefined): link is string {
-  if (!link) return false
-  try {
-    const parsed = new URL(link)
-    return parsed.protocol === 'https:' && DISCORD_HOSTS.has(parsed.hostname)
-  } catch {
-    return false
-  }
 }
 
 function LogsSkeleton() {

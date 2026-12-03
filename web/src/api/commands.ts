@@ -1,5 +1,5 @@
-import { friendlyErrorMessage } from '@/lib/errors'
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import { asNonEmptyStringList, asRecord, optionalString } from './normalize'
 
 export function reactionQueryKey(accountIndex: number | null) {
   return ['reaction', accountIndex] as const
@@ -67,29 +67,15 @@ export interface ClipboardEntry {
   response: string
 }
 
-export function getErrorMessage(error: unknown, fallback: string): string {
-  return friendlyErrorMessage(error, fallback)
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-    : []
+function nonEmptyString(value: unknown): string | undefined {
+  return optionalString(value) ?? undefined
 }
 
 function asTriggerMap(value: unknown): Record<string, string[]> {
   if (!value || typeof value !== 'object') return {}
   const result: Record<string, string[]> = {}
   for (const [key, emojis] of Object.entries(value as Record<string, unknown>)) {
-    const list = asStringArray(emojis)
+    const list = asNonEmptyStringList(emojis)
     if (key.trim() !== '' && list.length > 0) result[key] = list
   }
   return result
@@ -99,17 +85,17 @@ function normalizeReaction(raw: unknown): ReactionConfig {
   const body = asRecord(raw)
   return {
     global: body.global !== false,
-    enabledServers: asStringArray(body.enabledServers),
-    enabledChannels: asStringArray(body.enabledChannels),
+    enabledServers: asNonEmptyStringList(body.enabledServers),
+    enabledChannels: asNonEmptyStringList(body.enabledChannels),
     textTriggers: asTriggerMap(body.textTriggers),
     userTriggers: asTriggerMap(body.userTriggers),
     enrichedServers: Array.isArray(body.enrichedServers)
       ? body.enrichedServers.map((item) => {
           const record = asRecord(item)
           return {
-            id: asString(record.id) ?? '',
-            name: asString(record.name) ?? 'Unknown Server',
-            icon: asString(record.icon),
+            id: nonEmptyString(record.id) ?? '',
+            name: nonEmptyString(record.name) ?? 'Unknown Server',
+            icon: nonEmptyString(record.icon),
           }
         })
       : [],
@@ -117,10 +103,10 @@ function normalizeReaction(raw: unknown): ReactionConfig {
       ? body.enrichedChannels.map((item) => {
           const record = asRecord(item)
           return {
-            id: asString(record.id) ?? '',
-            name: asString(record.name) ?? 'Unknown Channel',
-            guildName: asString(record.guildName) ?? 'Unknown Server',
-            guildIcon: asString(record.guildIcon),
+            id: nonEmptyString(record.id) ?? '',
+            name: nonEmptyString(record.name) ?? 'Unknown Channel',
+            guildName: nonEmptyString(record.guildName) ?? 'Unknown Server',
+            guildIcon: nonEmptyString(record.guildIcon),
           }
         })
       : [],
@@ -141,8 +127,8 @@ function toReactionSaveBody(config: ReactionConfig) {
   }
 }
 
-export async function fetchReaction(): Promise<ReactionConfig> {
-  return normalizeReaction(await api.get('/api/reaction'))
+export async function fetchReaction(options?: ApiRequestOptions): Promise<ReactionConfig> {
+  return normalizeReaction(await api.get('/api/reaction', { signal: options?.signal }))
 }
 
 export async function saveReaction(config: ReactionConfig): Promise<void> {
@@ -154,23 +140,33 @@ export async function validateEntity(kind: EntityKind, id: string): Promise<Enti
   const body = asRecord(raw)
   switch (kind) {
     case 'guild':
-      return { id: asString(body.id) ?? id, label: asString(body.name) ?? id, detail: 'Server', iconUrl: asString(body.icon) }
+      return {
+        id: nonEmptyString(body.id) ?? id,
+        label: nonEmptyString(body.name) ?? id,
+        detail: 'Server',
+        iconUrl: nonEmptyString(body.icon),
+      }
     case 'channel':
       return {
-        id: asString(body.id) ?? id,
-        label: asString(body.name) ?? id,
-        detail: asString(body.guildName),
-        iconUrl: asString(body.guildIcon),
+        id: nonEmptyString(body.id) ?? id,
+        label: nonEmptyString(body.name) ?? id,
+        detail: nonEmptyString(body.guildName),
+        iconUrl: nonEmptyString(body.guildIcon),
       }
     case 'user':
-      return { id: asString(body.id) ?? id, label: asString(body.username) ?? id, detail: 'User', iconUrl: asString(body.avatar) }
-    case 'mixed': {
-      const type = asString(body.type) ?? 'channel'
       return {
-        id: asString(body.id) ?? id,
-        label: asString(body.name) ?? id,
+        id: nonEmptyString(body.id) ?? id,
+        label: nonEmptyString(body.username) ?? id,
+        detail: 'User',
+        iconUrl: nonEmptyString(body.avatar),
+      }
+    case 'mixed': {
+      const type = nonEmptyString(body.type) ?? 'channel'
+      return {
+        id: nonEmptyString(body.id) ?? id,
+        label: nonEmptyString(body.name) ?? id,
         detail: `${type === 'user' ? 'User' : 'Channel'}${body.guildName ? ` · ${String(body.guildName)}` : ''}`,
-        iconUrl: asString(body.icon),
+        iconUrl: nonEmptyString(body.icon),
       }
     }
   }
@@ -185,9 +181,9 @@ export async function validateMirrorChannel(
   const body = asRecord(raw)
   return {
     id,
-    label: asString(body.name) ?? id,
-    detail: asString(body.guildName),
-    iconUrl: asString(body.icon),
+    label: nonEmptyString(body.name) ?? id,
+    detail: nonEmptyString(body.guildName),
+    iconUrl: nonEmptyString(body.icon),
   }
 }
 
@@ -196,20 +192,20 @@ function normalizeMirrorRules(raw: unknown): MirrorRule[] {
   return raw.map((item) => {
     const body = asRecord(item)
     return {
-      sourceId: asString(body.sourceId) ?? '',
-      targetId: asString(body.targetId) ?? '',
+      sourceId: nonEmptyString(body.sourceId) ?? '',
+      targetId: nonEmptyString(body.targetId) ?? '',
       mode: body.mode === 'webhook' ? 'webhook' : 'normal',
-      startTime: asString(body.startTime),
-      sourceName: asString(body.sourceName),
-      targetName: asString(body.targetName),
-      sourceIcon: asString(body.sourceIcon),
-      targetIcon: asString(body.targetIcon),
+      startTime: nonEmptyString(body.startTime),
+      sourceName: nonEmptyString(body.sourceName),
+      targetName: nonEmptyString(body.targetName),
+      sourceIcon: nonEmptyString(body.sourceIcon),
+      targetIcon: nonEmptyString(body.targetIcon),
     }
   }).filter((rule) => rule.sourceId !== '' && rule.targetId !== '')
 }
 
-export async function fetchMirrorRules(): Promise<MirrorRule[]> {
-  return normalizeMirrorRules(await api.get('/api/mirror'))
+export async function fetchMirrorRules(options?: ApiRequestOptions): Promise<MirrorRule[]> {
+  return normalizeMirrorRules(await api.get('/api/mirror', { signal: options?.signal }))
 }
 
 /** POST /api/mirror — body `{ sourceId, targetId, mode }`. */
@@ -228,16 +224,16 @@ function normalizeAllowedUsers(raw: unknown): AllowedUser[] {
   return users.map((item) => {
     const body = asRecord(item)
     return {
-      id: asString(body.id) ?? '',
-      username: asString(body.username) ?? 'Unknown User',
-      avatar: asString(body.avatar),
-      addedAt: asString(body.addedAt),
+      id: nonEmptyString(body.id) ?? '',
+      username: nonEmptyString(body.username) ?? 'Unknown User',
+      avatar: nonEmptyString(body.avatar),
+      addedAt: nonEmptyString(body.addedAt),
     }
   }).filter((user) => user.id !== '')
 }
 
-export async function fetchAllowedUsers(): Promise<AllowedUser[]> {
-  return normalizeAllowedUsers(await api.get('/api/allowed'))
+export async function fetchAllowedUsers(options?: ApiRequestOptions): Promise<AllowedUser[]> {
+  return normalizeAllowedUsers(await api.get('/api/allowed', { signal: options?.signal }))
 }
 
 /** POST /api/allowed — body `{ action: 'add' | 'remove', id }`. */
@@ -253,8 +249,10 @@ function normalizeClipboardEntries(raw: unknown): ClipboardEntry[] {
     .map(([trigger, response]) => ({ trigger, response: String(response ?? '') }))
 }
 
-export async function fetchClipboardEntries(): Promise<ClipboardEntry[]> {
-  return normalizeClipboardEntries(await api.get('/api/clipboard'))
+export async function fetchClipboardEntries(
+  options?: ApiRequestOptions,
+): Promise<ClipboardEntry[]> {
+  return normalizeClipboardEntries(await api.get('/api/clipboard', { signal: options?.signal }))
 }
 
 /** POST /api/clipboard — body `{ action: 'add', trigger, response }`. */

@@ -1,5 +1,5 @@
 module.exports = (ctx) => {
-    const { axios, cfg, store, assertPublicHttpUrl, handleAudio, handleVideo, handleMetadata, handleScreenshot, handleScrape, handleConvert, handleCompress, handleThumbnail, handleQr, handlePdf, handleImginfo, handleOcr, handleIplookup, handleWhois, handleDns, handleYtplaylist, handleGifmaker, handleHttpcheck, handleExtractlinks, handleHash, handleRobots, handleTextstats, handleUuid, handleBase64, handleUrlcode, handleJsonfmt, handleRegex, handleColor, handleTimestamp, handleSlugify, handlePassword, handleHeaders, handleRedirects, handleSslcert, handleOg, handleFavicon, handleSitemap, handleRss, handleMinify, handleDiff, handleMime, handleExtractEmails, handleWordfreq, handleRobotsCheck } = ctx;
+    const { axios, cfg, store, assertPublicHttpUrl, safeHttpAgent, safeHttpsAgent, handleAudio, handleVideo, handleMetadata, handleScreenshot, handleScrape, handleConvert, handleCompress, handleThumbnail, handleQr, handlePdf, handleImginfo, handleOcr, handleIplookup, handleWhois, handleDns, handleYtplaylist, handleGifmaker, handleHttpcheck, handleExtractlinks, handleHash, handleRobots, handleTextstats, handleUuid, handleBase64, handleUrlcode, handleJsonfmt, handleRegex, handleColor, handleTimestamp, handleSlugify, handlePassword, handleHeaders, handleRedirects, handleSslcert, handleOg, handleFavicon, handleSitemap, handleRss, handleMinify, handleDiff, handleMime, handleExtractEmails, handleWordfreq, handleRobotsCheck } = ctx;
 async function runJob(job) {
     switch (job.type) {
         case 'audio':      return handleAudio(job);
@@ -61,8 +61,20 @@ async function sendCallback(job) {
         console.error(`[webhook] callback blocked for job ${job.id}: ${error.message}`);
         return;
     }
-    try { await axios.post(safeUrl, { jobId: job.id, type: job.type, status: job.status, result: job.result, error: job.error, finishedAt: job.finishedAt }, { timeout: 10_000, maxRedirects: 0 }); }
-    catch (e) { console.error(`[webhook] callback failed for job ${job.id}: ${e.message}`); }
+    try {
+        await axios.post(
+            safeUrl,
+            { jobId: job.id, type: job.type, status: job.status, result: job.result, error: job.error, finishedAt: job.finishedAt },
+            {
+                timeout: 10_000,
+                maxRedirects: 0,
+                ...(safeHttpAgent ? { httpAgent: safeHttpAgent } : {}),
+                ...(safeHttpsAgent ? { httpsAgent: safeHttpsAgent } : {}),
+            }
+        );
+    } catch (e) {
+        console.error(`[webhook] callback failed for job ${job.id}: ${e.message}`);
+    }
 }
 
 // Batas waktu keseluruhan per job (#9). Memakai cfg.JOB_TIMEOUT_MS yang sama
@@ -74,12 +86,21 @@ async function sendCallback(job) {
 // dianggap hang dan digagalkan agar tidak mengunci slot selamanya.
 const JOB_TIMEOUT_MS = Number(cfg.JOB_TIMEOUT_MS) || 900_000;
 
-function releaseJobResources(jobId) {
+function releaseJobResources(jobId, reason) {
+    if (typeof store.abortJob === 'function') {
+        store.abortJob(jobId, reason);
+    } else if (typeof store.clearJobTimeout === 'function') {
+        store.clearJobTimeout(jobId);
+    }
     // Matikan child process (yt-dlp/ffmpeg) bila ada ...
-    const child = store.getProcess(jobId);
-    if (child) {
-        try { child.kill('SIGKILL'); } catch (_) {}
-        store.unregisterProcess(jobId);
+    if (typeof store.killProcess === 'function') {
+        store.killProcess(jobId);
+    } else {
+        const child = store.getProcess(jobId);
+        if (child) {
+            try { child.kill('SIGKILL'); } catch (_) {}
+            store.unregisterProcess(jobId);
+        }
     }
     // ... dan tutup context Playwright job ini (browser pool tetap hidup).
     // Await yang menggantung di handler (goto/waitFor/screenshot) akan reject
@@ -98,6 +119,12 @@ function processQueue() {
         store.incActive();
         store.patch(jobId, { status: 'processing', startedAt: Date.now() });
 
+        const abortController = new AbortController();
+        if (typeof store.registerAbortController === 'function') {
+            store.registerAbortController(jobId, abortController);
+        }
+        const runnableJob = { ...job, signal: abortController.signal };
+
         // Slot HARUS terbebas tepat sekali, bahkan bila runJob tidak pernah
         // settle (hang murni tanpa handle aktif). Timeout melepaskannya;
         // .finally() menjadi no-op bila timeout sudah lebih dulu jalan.
@@ -105,12 +132,15 @@ function processQueue() {
         const releaseSlot = () => {
             if (slotReleased) return;
             slotReleased = true;
+            if (typeof store.clearJobTimeout === 'function') store.clearJobTimeout(jobId);
+            if (typeof store.unregisterAbortController === 'function') store.unregisterAbortController(jobId);
             store.decActive();
             processQueue();
         };
 
         const timeoutTimer = setTimeout(() => {
-            releaseJobResources(jobId);
+            if (typeof store.clearJobTimeout === 'function') store.clearJobTimeout(jobId);
+            releaseJobResources(jobId, new Error('Job timeout'));
             const current = store.get(jobId);
             if (current && (current.status === 'processing' || current.status === 'queued')) {
                 const timeoutLabel = JOB_TIMEOUT_MS >= 60_000
@@ -126,10 +156,15 @@ function processQueue() {
             releaseSlot();
         }, JOB_TIMEOUT_MS);
         // Sengaja TIDAK di-unref: timer ini adalah jaring pengaman terakhir.
+        if (typeof store.registerJobTimeout === 'function') {
+            store.registerJobTimeout(jobId, timeoutTimer);
+        }
 
-        runJob(job)
+        runJob(runnableJob)
             .then(result => {
                 clearTimeout(timeoutTimer);
+                if (typeof store.clearJobTimeout === 'function') store.clearJobTimeout(jobId);
+                if (typeof store.unregisterAbortController === 'function') store.unregisterAbortController(jobId);
                 const current = store.get(jobId);
                 if (!current) return;
                 // Jangan timpa status terminal: job yang di-cancel/timeout
@@ -141,6 +176,8 @@ function processQueue() {
             })
             .catch(err => {
                 clearTimeout(timeoutTimer);
+                if (typeof store.clearJobTimeout === 'function') store.clearJobTimeout(jobId);
+                if (typeof store.unregisterAbortController === 'function') store.unregisterAbortController(jobId);
                 const current = store.get(jobId);
                 if (!current) return;
                 if (current.status === 'cancelled') {

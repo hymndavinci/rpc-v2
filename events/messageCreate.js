@@ -8,9 +8,7 @@
 //   - client, index: client Discord + nomor akun (1-based)
 //   - getAfkData: closure per-client (cache afk_<n>.json milik akun itu)
 //   - disabledFor: helper env DISABLE_*_ACCOUNTS (juga dipakai handler ready)
-const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
 const { getStore } = require('../utils/jsonStore');
 const allowedManager = require('../commands/allowedManager');
 const mimicManager = require('../commands/mimicManager');
@@ -65,73 +63,41 @@ const cmdCleanupTimer = setInterval(() => {
 if (typeof cmdCleanupTimer.unref === 'function') cmdCleanupTimer.unref();
 
 const actLogPath = path.join(__dirname, '..', 'data', 'activity_log.json');
-let _actLogCache = null;
-let _actLogFlushTimer = null;
-
-function _loadActLog() {
-    if (_actLogCache) return _actLogCache;
-
-    try {
-        if (fs.existsSync(actLogPath)) {
-            _actLogCache = JSON.parse(fs.readFileSync(actLogPath, 'utf8'));
-        } else {
-            _actLogCache = [];
-        }
-    } catch (_) {
-        _actLogCache = [];
-    }
-
-    return _actLogCache;
-}
+const actLogStore = getStore(actLogPath, {
+    defaultValue: () => [],
+    indent: 2,
+    debounceMs: 5000,
+    normalize: (data) => (Array.isArray(data) ? data : []),
+});
 
 function writeActivityLog(logData) {
     try {
-        const actLogs = _loadActLog();
-
-        actLogs.unshift(logData);
-        if (actLogs.length > 200) actLogs.splice(200);
-
-        _actLogCache = actLogs;
-
-        if (_actLogFlushTimer) return;
-
-        _actLogFlushTimer = setTimeout(() => {
-            try {
-                atomicWriteJson(actLogPath, _actLogCache, 2);
-            } catch (e) {
-                console.error('[Activity Log] Flush error:', e.message);
-            }
-
-            _actLogFlushTimer = null;
-        }, 5000);
-        if (typeof _actLogFlushTimer.unref === 'function') _actLogFlushTimer.unref();
+        actLogStore.update((actLogs) => {
+            actLogs.unshift(logData);
+            if (actLogs.length > 200) actLogs.splice(200);
+        });
     } catch (e) {
         console.error('[Activity Log] Write error:', e.message);
     }
 }
 
 function flushActivityLog() {
-    if (_actLogFlushTimer) {
-        clearTimeout(_actLogFlushTimer);
-        _actLogFlushTimer = null;
-    }
-    if (_actLogCache) {
-        try {
-            atomicWriteJson(actLogPath, _actLogCache, 2);
-        } catch (e) {
-            console.error('[Activity Log] Flush error:', e.message);
-        }
+    try {
+        actLogStore.flush();
+    } catch (e) {
+        console.error('[Activity Log] Flush error:', e.message);
     }
 }
 
 // ─── AFK log (#13) ────────────────────────────────────────────────────────────
 // Menggunakan jsonStore bersama dengan dashboard sehingga POST /afk/clear-logs
 // selalu konsisten dan tidak pernah tertimpa kembali oleh cache modul lama.
+// debounceMs: 1000 diselaraskan dengan dashboard/afk.routes.js & dashboard/home.routes.js.
 const afkLogPath = path.join(__dirname, '..', 'data', 'afklog.json');
 const afkLogStore = getStore(afkLogPath, {
     defaultValue: () => [],
     indent: 2,
-    debounceMs: 5000,
+    debounceMs: 1000,
     normalize: (data) => (Array.isArray(data) ? data : []),
 });
 
@@ -384,4 +350,10 @@ async function handleMessageCreate(message, ctx) {
     }
 }
 
-module.exports = { handleMessageCreate, flushActivityLog };
+function stopAll() {
+    clearInterval(afkCleanupTimer);
+    clearInterval(cmdCleanupTimer);
+    flushActivityLog();
+}
+
+module.exports = { handleMessageCreate, flushActivityLog, stopAll };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Header, ListBox, Modal, toast, useOverlayState } from '@heroui/react'
 import {
   CircleDotIcon,
@@ -28,7 +28,7 @@ import { latencyQueryKey, type PresenceStatus } from '@/api/home'
 import { liveSummaryQueryKey, useLiveSummary } from '@/api/live-summary'
 import { musicAction, musicKeys } from '@/api/music'
 import { questQueryKey, startAccountQuests, stopAccountQuests } from '@/api/quest'
-import { SESSION_QUERY_KEY, useSession } from '@/api/session'
+import { SESSION_QUERY_KEY, useLogout, useSession, useSwitchAccount } from '@/api/session'
 import { startStream, stopStream, streamKeys } from '@/api/stream'
 import { setBackgroundAction, useBackground } from '@/hooks/use-background'
 import { useDocumentHidden } from '@/hooks/use-document-hidden'
@@ -75,13 +75,30 @@ interface CommandPaletteProps {
 }
 
 /**
- * Linear-style command palette (Cmd/Ctrl+K).
- *
- * HeroUI v3 Modal (placement="top") + filter input + ListBox. There is no
- * standalone Dialog export in @heroui/react 3.2.7 — Modal.Dialog is the
- * dialog primitive, the same one the codebase's ui/dialog wrapper uses.
+ * Lightweight shortcut host: keeps Cmd/Ctrl+K always active while only
+ * mounting the dialog & its `useLiveSummary` query when `open === true`.
  */
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        onOpenChange(!open)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onOpenChange, open])
+
+  if (!open) return null
+  return <CommandPaletteDialog onOpenChange={onOpenChange} />
+}
+
+/**
+ * Linear-style command palette (Cmd/Ctrl+K), mounted only while open so
+ * `useLiveSummary` does not poll continuously across every route.
+ */
+function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const themePreference = useThemePreference()
@@ -96,19 +113,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const [activeIndex, setActiveIndex] = useState(0)
   const itemRefs = useRef(new Map<string, HTMLElement>())
 
-  const modalState = useOverlayState({ isOpen: open, onOpenChange })
+  const modalState = useOverlayState({ isOpen: true, onOpenChange })
 
-  const logout = useMutation({
-    mutationFn: () => api.post('/api/logout'),
-    onSettled: () => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, { status: 'unauthenticated' })
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-      navigate('/login', { replace: true })
-    },
-    onError: (error: Error) => {
-      toast.danger(friendlyErrorMessage(error, 'Logout failed'))
-    },
-  })
+  const switchAccount = useSwitchAccount()
+  const switchMutate = switchAccount.mutate
+  const logout = useLogout()
   const logoutMutate = logout.mutate
 
   const runAsyncAction = useCallback(
@@ -325,20 +334,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         icon: UserRoundIcon,
         hint: `TOKEN_${account.index + 1}`,
         section: 'Switch Account' as const,
-        run: () =>
-          runAsyncAction(
-            async () => {
-              await api.post('/switch-account', { index: account.index })
-              await queryClient.cancelQueries()
-              queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-              await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY })
-              await queryClient.invalidateQueries({
-                predicate: (q) => q.queryKey[0] !== 'session',
-              })
-            },
-            `Switched to ${account.username}`,
-            'Failed to switch account',
-          ),
+        run: () => {
+          onOpenChange(false)
+          switchMutate(account.index)
+        },
       }))
 
     // Appearance & Session
@@ -420,6 +419,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     runAsyncAction,
     session,
     summary,
+    switchMutate,
     themePreference,
   ])
 
@@ -452,30 +452,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const clampedActiveIndex = ordered.length > 0 ? Math.min(activeIndex, ordered.length - 1) : 0
   const activeCommand = ordered[clampedActiveIndex]
 
-  const [prevOpen, setPrevOpen] = useState(open)
-  if (open !== prevOpen) {
-    setPrevOpen(open)
-    if (open) {
-      setQuery('')
-      setActiveIndex(0)
-    }
-  }
-
   useEffect(() => {
-    if (!open || !activeCommand) return
+    if (!activeCommand) return
     itemRefs.current.get(activeCommand.id)?.scrollIntoView({ block: 'nearest' })
-  }, [activeCommand, open])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onOpenChange, open])
+  }, [activeCommand])
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {

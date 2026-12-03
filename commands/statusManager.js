@@ -98,15 +98,6 @@ function getStatusFile(accountIndex) {
     return path.join(DATA_DIR, `status_${normalized}.json`);
 }
 
-function safeReadJson(file) {
-    if (!fs.existsSync(file)) return null;
-    try {
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch (_) {
-        return null;
-    }
-}
-
 function sanitizeData(data = {}) {
     return {
         ...defaultData,
@@ -131,12 +122,15 @@ function getStatusStore(accountIndex) {
 function loadData(accountIndex) {
     // hasFile() — bukan fs.existsSync — supaya loadData() sesaat setelah
     // saveData() (flush debounce belum menulis) tetap membaca cache store.
-    if (getStatusStore(accountIndex).hasFile()) return getStatusStore(accountIndex).get();
+    const store = getStatusStore(accountIndex);
+    if (store.hasFile()) return store.get();
 
     // Backward compatibility: old installs only have data/status.json.
-    // It is used as seed only until the selected account saves its own status_N.json.
-    const legacyData = safeReadJson(LEGACY_STATUS_FILE);
-    if (legacyData) return sanitizeData(legacyData);
+    // Cached via jsonStore to avoid fs.readFileSync on every 30s RPC heartbeat.
+    if (store.file !== LEGACY_STATUS_FILE) {
+        const legacyStore = getStatusStore(null);
+        if (legacyStore.hasFile()) return legacyStore.get();
+    }
 
     return { ...defaultData };
 }

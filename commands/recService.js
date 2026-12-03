@@ -480,6 +480,7 @@ const activeSessions = new Map();
 const startingSessions = new Set();
 const playbackPlayers = new Map();
 const playbackProcesses = new Map();
+const activeMergeProcesses = new Set();
 
 function sessionKey(client, guildId) {
     const accountId = client?.user?.id || 'default';
@@ -543,6 +544,7 @@ function mergeRawToMp3(tracks, outputPath, timeoutMs = FFMPEG_MERGE_TIMEOUT_MS) 
             windowsHide: true,
             env: buildMinimalFfmpegEnv(),
         });
+        activeMergeProcesses.add(proc);
 
         const clearTimers = () => {
             clearTimeout(timer);
@@ -555,6 +557,7 @@ function mergeRawToMp3(tracks, outputPath, timeoutMs = FFMPEG_MERGE_TIMEOUT_MS) 
         const finishResolve = () => {
             if (settled) return;
             settled = true;
+            activeMergeProcesses.delete(proc);
             clearTimers();
             resolve();
         };
@@ -562,6 +565,7 @@ function mergeRawToMp3(tracks, outputPath, timeoutMs = FFMPEG_MERGE_TIMEOUT_MS) 
         const finishReject = (err) => {
             if (settled) return;
             settled = true;
+            activeMergeProcesses.delete(proc);
             clearTimers();
             unlinkQuietly(outputPath);
             reject(err);
@@ -781,6 +785,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
         const initialFilter = getRecorderFilter(client);
 
         const session = {
+            client,
             accountId: client.user.id,
             sessionId, sessionDir,
             channelId: c ? c.id : '',
@@ -842,6 +847,7 @@ async function startRecordingDirect(client, guildId, channelId, authorStr) {
                 if (!stream || !stream.writable || stream.writableNeedDrain) return;
                 stream.write(SILENCE_FRAME);
             }, 20);
+            if (typeof u.silenceInterval.unref === 'function') u.silenceInterval.unref();
         }
 
         function endSilence(userId) {
@@ -1305,6 +1311,99 @@ function setSelfMuteDirect(client, guildId, muted = undefined) {
     return { isMuted: nextMuted };
 }
 
+async function stopAll() {
+    for (const player of playbackPlayers.values()) {
+        try { player.stop(); } catch {}
+    }
+    playbackPlayers.clear();
+
+    for (const proc of playbackProcesses.values()) {
+        try {
+            if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
+        } catch {}
+    }
+    playbackProcesses.clear();
+
+    for (const proc of activeMergeProcesses) {
+        try {
+            if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
+        } catch {}
+    }
+    activeMergeProcesses.clear();
+
+    const closePromises = [];
+    const sessions = Array.from(activeSessions.entries());
+    activeSessions.clear();
+    startingSessions.clear();
+
+    for (const [, session] of sessions) {
+        session.active = false;
+        if (typeof session.clearDisconnectTimer === 'function') {
+            try { session.clearDisconnectTimer(); } catch {}
+        }
+        try {
+            if (session.connection) {
+                const { VoiceConnectionStatus } = getVoice();
+                if (session.onConnectionDestroyed) {
+                    session.connection.off(VoiceConnectionStatus.Destroyed, session.onConnectionDestroyed);
+                }
+                if (session.onConnectionDisconnected) {
+                    session.connection.off(VoiceConnectionStatus.Disconnected, session.onConnectionDisconnected);
+                }
+                if (session.onConnectionReady) {
+                    session.connection.off(VoiceConnectionStatus.Ready, session.onConnectionReady);
+                }
+            }
+        } catch {}
+        try {
+            if (session.onSpeakingStart && session.connection?.receiver?.speaking) {
+                session.connection.receiver.speaking.off('start', session.onSpeakingStart);
+            }
+        } catch {}
+        if (session.activeOpusStreams) {
+            for (const stream of session.activeOpusStreams) {
+                try { stream.destroy(); } catch {}
+            }
+            session.activeOpusStreams.clear();
+        }
+        if (session.activeStreamsByUser) session.activeStreamsByUser.clear();
+        if (session.activeSubscriptions) session.activeSubscriptions.clear();
+
+        const sessionClosePromises = [];
+        if (session.userStreams) {
+            for (const [, userData] of session.userStreams) {
+                if (userData.silenceInterval) {
+                    clearInterval(userData.silenceInterval);
+                    userData.silenceInterval = null;
+                }
+                if (typeof userData.encoder?.delete === 'function') {
+                    try { userData.encoder.delete(); } catch {}
+                }
+                sessionClosePromises.push(closeWriteStreamSafe(userData.writeStream, 1500));
+            }
+        }
+        if (session.client && session.guildId) {
+            try { voiceOwnership.release(session.client, session.guildId, 'recorder'); } catch {}
+        }
+        closePromises.push(
+            Promise.allSettled(sessionClosePromises).then(() => {
+                if (session.userStreams) {
+                    for (const [, userData] of session.userStreams) {
+                        unlinkQuietly(userData.pcmPath);
+                    }
+                }
+                try {
+                    if (session.sessionDir) fs.rmSync(session.sessionDir, { recursive: true, force: true });
+                } catch {}
+            })
+        );
+    }
+
+    if (closePromises.length > 0) {
+        await Promise.allSettled(closePromises);
+    }
+}
+
 module.exports = {
     activeSessions,
     playbackPlayers,
@@ -1324,5 +1423,7 @@ module.exports = {
     playRecordingDirect,
     stopPlaybackDirect,
     deleteRecordingDirect,
-    resolveRecordingPath
+    resolveRecordingPath,
+    stopAll,
+    close: stopAll
 };

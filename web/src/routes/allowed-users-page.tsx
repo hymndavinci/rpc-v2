@@ -6,11 +6,11 @@ import { Table, toast } from '@heroui/react'
 import {
   allowedUsersQueryKey,
   fetchAllowedUsers,
-  getErrorMessage,
   mutateAllowedUsers,
   type EntityMatch,
   type AllowedUser,
 } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import { PageHeader } from '@/components/commands/page-header'
 import { ListStates } from '@/components/commands/list-states'

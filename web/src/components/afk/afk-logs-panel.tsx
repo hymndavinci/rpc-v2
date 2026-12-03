@@ -4,7 +4,7 @@ import { CoffeeIcon, ExternalLinkIcon, SearchIcon, TriangleAlertIcon } from 'luc
 import type { AfkLog } from '@/api/afk'
 import { ConfirmDeleteButton } from '@/components/commands/confirm-delete-button'
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/commands/list-states'
-import { isSafeDiscordLink } from '@/components/home/live-logs-panel'
+import { isSafeDiscordLink } from '@/lib/discord-links'
 import {
   AlertDialog,
   AlertDialogAction,

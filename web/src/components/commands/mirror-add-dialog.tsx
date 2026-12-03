@@ -7,10 +7,10 @@ import {
   mirrorQueryKey,
   addMirrorRule,
   deleteMirrorRule,
-  getErrorMessage,
   type EntityMatch,
   type MirrorRule,
 } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import { EntityField } from '@/components/commands/entity-validator'
 import { Button } from '@/components/ui/button'

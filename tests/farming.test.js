@@ -4,9 +4,30 @@ require('./helpers/env');
 require('./helpers/stubs');
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
+
+// Isolate farming test persistence inside os.tmpdir() so tests never pollute real data/.
+const REAL_DATA_DIR = path.resolve(__dirname, '..', 'data');
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hymnplus-farming-test-'));
+const jsonStore = require('../utils/jsonStore');
+const origGetStore = jsonStore.getStore;
+const redirectedStores = new Set();
+
+jsonStore.getStore = function redirectedGetStore(filePath, options) {
+    const resolved = path.resolve(filePath);
+    if (
+        path.dirname(resolved) === REAL_DATA_DIR &&
+        /^(?:fisher|owo)_\d+\.json$/.test(path.basename(resolved))
+    ) {
+        const store = origGetStore(path.join(TMP_DATA_DIR, path.basename(resolved)), options);
+        redirectedStores.add(store);
+        return store;
+    }
+    return origGetStore(filePath, options);
+};
 
 const {
     DEFAULT_BREAK_CONFIG,
@@ -35,7 +56,6 @@ const {
 } = require('../farming/captchaSolver');
 const farmingRoutes = require('../dashboard/farming.routes');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
 const TEST_ACCOUNT_NUMS = [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111, 9112, 9113, 9114, 9115, 9116, 9117, 9118, 9119, 9120];
 
 const createdManagers = [fisherSingleton, owoSingleton];
@@ -44,29 +64,21 @@ function cleanupTestData() {
     for (const mgr of createdManagers) {
         try { mgr.stopAll(); } catch {}
     }
+    for (const store of redirectedStores) {
+        try { store.invalidate(); } catch {}
+    }
+    redirectedStores.clear();
     for (const accNum of TEST_ACCOUNT_NUMS) {
-        try {
-            const fStore = fisherSingleton._getStore(accNum);
-            fStore.invalidate();
-        } catch {}
-        try {
-            const oStore = owoSingleton._getStore(accNum);
-            oStore.invalidate();
-        } catch {}
-
         for (const mgr of createdManagers) {
             if (typeof mgr._getStore === 'function') {
                 try { mgr._getStore(accNum).invalidate(); } catch {}
             }
         }
-
-        for (const prefix of ['fisher_', 'owo_']) {
-            const p = path.join(DATA_DIR, `${prefix}${accNum}.json`);
-            try {
-                if (fs.existsSync(p)) fs.unlinkSync(p);
-            } catch {}
-        }
     }
+    jsonStore.getStore = origGetStore;
+    try {
+        fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true });
+    } catch {}
 }
 
 after(() => {

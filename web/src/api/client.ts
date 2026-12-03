@@ -1,12 +1,14 @@
 export class ApiError extends Error {
   readonly status: number
   readonly success: false
+  readonly path?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, path?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.success = false
+    this.path = path
   }
 }
 
@@ -124,6 +126,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       throw new ApiError(
         response.status,
         extractMessage(body, `Request failed with status ${response.status}`),
+        path,
       )
     }
 
@@ -156,6 +159,7 @@ async function download(path: string, options?: ApiRequestOptions): Promise<Blob
     throw new ApiError(
       response.status,
       extractMessage(body, `Download failed with status ${response.status}`),
+      path,
     )
   }
   return response.blob()

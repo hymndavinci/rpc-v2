@@ -6,6 +6,77 @@ const { getRequestAccountIndex } = require('./commands-shared');
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ALLOWED_RPC_TYPES = new Set(['PLAYING', 'STREAMING', 'LISTENING', 'WATCHING', 'COMPETING', 'CUSTOM']);
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
+const FORMAT_TO_EXT = {
+    jpeg: '.jpg',
+    png: '.png',
+    gif: '.gif',
+    webp: '.webp',
+};
+
+let _sharp = null;
+function getSharp() {
+    if (!_sharp) _sharp = require('sharp');
+    return _sharp;
+}
+
+function safeUnlink(filePath) {
+    if (!filePath) return;
+    try {
+        fs.rmSync(filePath, { force: true, maxRetries: 3, retryDelay: 50 });
+    } catch { /* ignore cleanup error */ }
+}
+
+async function validateAndSanitizeRpcImage(uploadedFile, uploadDir) {
+    const sharp = getSharp();
+    const inputPath = uploadedFile.path;
+    const inputBuffer = await fs.promises.readFile(inputPath);
+    const meta = await sharp(inputBuffer, { animated: true }).metadata();
+    const format = String(meta?.format || '').toLowerCase();
+    const targetExt = FORMAT_TO_EXT[format];
+    if (!targetExt || !meta?.width || !meta?.height) {
+        throw new Error('Invalid or unsupported image file');
+    }
+
+    const baseName = path.basename(uploadedFile.filename, path.extname(uploadedFile.filename));
+    const finalFilename = `${baseName}${targetExt}`;
+    const finalPath = path.join(uploadDir, finalFilename);
+    const tmpPath = path.join(uploadDir, `${finalFilename}.tmp-${process.pid}-${Date.now()}`);
+    const isAnimated = Boolean(meta.pages && meta.pages > 1);
+
+    try {
+        if (format === 'gif') {
+            if (sharp.format?.gif?.output?.file) {
+                await sharp(inputBuffer, { animated: true }).gif().toFile(tmpPath);
+                await fs.promises.rename(tmpPath, finalPath);
+                if (finalPath !== inputPath) safeUnlink(inputPath);
+            } else {
+                // Verify real pixel decoding when libvips lacks GIF write support.
+                await sharp(inputBuffer).stats();
+                if (finalPath !== inputPath) {
+                    await fs.promises.rename(inputPath, finalPath);
+                }
+            }
+        } else if (format === 'jpeg') {
+            await sharp(inputBuffer).rotate().jpeg({ quality: 90 }).toFile(tmpPath);
+            await fs.promises.rename(tmpPath, finalPath);
+            if (finalPath !== inputPath) safeUnlink(inputPath);
+        } else if (format === 'png') {
+            await sharp(inputBuffer).rotate().png().toFile(tmpPath);
+            await fs.promises.rename(tmpPath, finalPath);
+            if (finalPath !== inputPath) safeUnlink(inputPath);
+        } else if (format === 'webp') {
+            let pipeline = sharp(inputBuffer, { animated: isAnimated });
+            if (!isAnimated) pipeline = pipeline.rotate();
+            await pipeline.webp({ quality: 90 }).toFile(tmpPath);
+            await fs.promises.rename(tmpPath, finalPath);
+            if (finalPath !== inputPath) safeUnlink(inputPath);
+        }
+        return { filename: finalFilename, path: finalPath };
+    } catch (err) {
+        safeUnlink(tmpPath);
+        throw err;
+    }
+}
 
 module.exports = (app, ctx = {}) => {
     const { rpcUpload, RPC_UPLOAD_DIR } = ctx;
@@ -136,21 +207,34 @@ module.exports = (app, ctx = {}) => {
 
     // Upload RPC image (large or small)
     app.post('/api/rpc/upload-image', (req, res) => {
-        rpcUpload.single('image')(req, res, (err) => {
+        rpcUpload.single('image')(req, res, async (err) => {
             if (err) {
                 console.error('[RPC Upload] failed:', err.message);
                 return res.status(400).json({ success: false, message: err.message });
             }
-    
+
             if (!req.file) {
                 console.error('[RPC Upload] failed: no file uploaded');
                 return res.status(400).json({ success: false, message: 'No file uploaded' });
             }
-    
+
+            const targetDir = RPC_UPLOAD_DIR || path.dirname(req.file.path);
+            let sanitized;
+            try {
+                sanitized = await validateAndSanitizeRpcImage(req.file, targetDir);
+            } catch (sanitizeErr) {
+                safeUnlink(req.file.path);
+                console.error('[RPC Upload] invalid image rejected:', sanitizeErr.message);
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid image file. Only valid JPEG, PNG, GIF, or WebP images are allowed.',
+                });
+            }
+
             const publicBase = getDashboardPublicBase(req);
-            const url = `${publicBase}/uploads/rpc/${req.file.filename}`;
-            console.log(`[RPC Upload] saved ${req.file.filename} -> ${url}`);
-            res.json({ success: true, url, filename: req.file.filename });
+            const url = `${publicBase}/uploads/rpc/${sanitized.filename}`;
+            console.log(`[RPC Upload] saved ${sanitized.filename} -> ${url}`);
+            res.json({ success: true, url, filename: sanitized.filename });
         });
     });
     

@@ -93,13 +93,12 @@ function sendToWebhook(content, type) {
     enqueueLog(type, content);
 }
 
-function flushLogQueue() {
-    if (flushInFlight) return flushInFlight;
-    if (logQueue.length === 0) return Promise.resolve();
+function flushOneBatch(timeoutMs = 3000) {
+    if (logQueue.length === 0) return Promise.resolve(false);
     const webhookUrl = process.env.WEBHOOK;
     if (!webhookUrl) {
         logQueue.length = 0;
-        return Promise.resolve();
+        return Promise.resolve(false);
     }
 
     const batch = logQueue.splice(0, MAX_EMBEDS_PER_POST);
@@ -152,14 +151,14 @@ function flushLogQueue() {
     const https = require('https');
     const { URL } = require('url');
 
-    let settled = false;
-    let currentPromise = null;
-    currentPromise = new Promise((resolve) => {
-        const done = () => {
+    const reqTimeoutMs = Math.max(100, Math.min(3000, Number(timeoutMs) || 3000));
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const done = (canContinue) => {
             if (!settled) {
                 settled = true;
-                if (flushInFlight && flushInFlight === currentPromise) flushInFlight = null;
-                resolve();
+                resolve(Boolean(canContinue));
             }
         };
 
@@ -184,33 +183,74 @@ function flushLogQueue() {
 
             const req = transport.request(options, (res) => {
                 // 429 dari Discord: jangan kirim ulang batch yang sama (log boleh
-                // hilang, socket churn tidak). Batch berikutnya jalan normal.
+                // hilang, socket churn tidak). Stop draining agar tidak terus 429.
+                const okToContinue = res.statusCode >= 200 && res.statusCode < 300;
                 res.resume();
-                res.once('end', done);
-                res.once('close', done);
+                res.once('end', () => done(okToContinue));
+                res.once('close', () => done(okToContinue));
             });
 
-            req.setTimeout(3000, () => {
+            req.setTimeout(reqTimeoutMs, () => {
                 req.destroy();
-                done();
+                done(false);
             });
 
             req.on('error', (err) => {
                 originalError('Failed to send log to webhook:', redactSecrets(err.message));
-                done();
+                done(false);
             });
 
-            req.once('close', done);
+            req.once('close', () => done(false));
 
             req.write(payloadStr);
             req.end();
         } catch (err) {
             originalError('Failed to send log to webhook url error:', redactSecrets(err.message));
-            done();
+            done(false);
         }
     });
+}
 
-    if (!settled) flushInFlight = currentPromise;
+function flushLogQueue(options = {}) {
+    const opts = typeof options === 'number'
+        ? { timeoutMs: options }
+        : (options && typeof options === 'object' ? options : {});
+    const maxBatches = Number.isFinite(opts.maxBatches) && opts.maxBatches > 0
+        ? Math.floor(opts.maxBatches)
+        : 50;
+    const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+        ? opts.timeoutMs
+        : 2500;
+
+    // Periodic single-batch flushes skip if a flush is already active
+    if (flushInFlight && maxBatches === 1) return flushInFlight;
+
+    const deadline = Date.now() + timeoutMs;
+    const prevInFlight = flushInFlight;
+
+    let currentPromise = null;
+    currentPromise = (async () => {
+        try {
+            if (prevInFlight) {
+                await prevInFlight.catch(() => {});
+            }
+
+            let sentBatches = 0;
+            while (logQueue.length > 0 && sentBatches < maxBatches) {
+                const remainingMs = deadline - Date.now();
+                if (remainingMs <= 0) break;
+                const okToContinue = await flushOneBatch(remainingMs);
+                sentBatches += 1;
+                if (!okToContinue) break;
+            }
+        } finally {
+            if (flushInFlight === currentPromise) {
+                flushInFlight = null;
+            }
+        }
+    })();
+
+    flushInFlight = currentPromise;
     return currentPromise;
 }
 
@@ -234,9 +274,16 @@ function initLogger() {
     };
 
     if (!flushTimer) {
-        flushTimer = setInterval(() => { void flushLogQueue(); }, FLUSH_INTERVAL_MS);
+        flushTimer = setInterval(() => { void flushLogQueue({ maxBatches: 1 }); }, FLUSH_INTERVAL_MS);
         if (typeof flushTimer.unref === 'function') flushTimer.unref();
     }
 }
 
-module.exports = { initLogger, redactSecrets, flushLogQueue, _logQueue: logQueue };
+function stopLogger() {
+    if (flushTimer) {
+        clearInterval(flushTimer);
+        flushTimer = null;
+    }
+}
+
+module.exports = { initLogger, stopLogger, redactSecrets, flushLogQueue, _logQueue: logQueue, _enqueueLog: enqueueLog };

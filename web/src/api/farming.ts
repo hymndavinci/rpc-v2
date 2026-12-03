@@ -1,8 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { api, createQueryRetry } from './client'
+import { api, createQueryRetry, type ApiRequestOptions } from './client'
+import {
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  asStringList,
+  optionalNumber,
+  optionalString,
+} from './normalize'
 
 export const FARMING_POLL_MS = 4_000
+export const FARMING_POLL_IDLE_MS = 15_000
 
 const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/
 
@@ -287,36 +297,6 @@ export const DEFAULT_OWO_CONFIG: OwoConfig = {
 }
 
 const VALID_RARITY_SET = new Set<string>(OWO_RARITIES)
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function optionalNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function asBoolean(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback
-}
-
-function asStringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
-}
 
 function normalizeRunStatus(value: unknown): FarmingRunStatus {
   if (
@@ -608,8 +588,10 @@ function normalizeChannel(raw: unknown): FarmingChannelOption | null {
   }
 }
 
-export async function fetchFarmingGuilds(): Promise<FarmingGuildOption[]> {
-  const rec = asRecord(await api.get<unknown>('/api/farming/guilds'))
+export async function fetchFarmingGuilds(
+  options?: ApiRequestOptions,
+): Promise<FarmingGuildOption[]> {
+  const rec = asRecord(await api.get<unknown>('/api/farming/guilds', { signal: options?.signal }))
   const list = Array.isArray(rec.guilds) ? rec.guilds : []
   return list.map(normalizeGuild).filter((item): item is FarmingGuildOption => item !== null)
 }
@@ -617,15 +599,20 @@ export async function fetchFarmingGuilds(): Promise<FarmingGuildOption[]> {
 export function useFarmingGuilds(accountIndex: number | null) {
   return useQuery({
     queryKey: farmingKeys.guilds(accountIndex),
-    queryFn: fetchFarmingGuilds,
+    queryFn: ({ signal }) => fetchFarmingGuilds({ signal }),
     staleTime: 30_000,
     retry: createQueryRetry(1),
   })
 }
 
-export async function fetchFarmingChannels(guildId: string): Promise<FarmingChannelOption[]> {
+export async function fetchFarmingChannels(
+  guildId: string,
+  options?: ApiRequestOptions,
+): Promise<FarmingChannelOption[]> {
   const rec = asRecord(
-    await api.get<unknown>(`/api/farming/channels/${encodeURIComponent(guildId)}`),
+    await api.get<unknown>(`/api/farming/channels/${encodeURIComponent(guildId)}`, {
+      signal: options?.signal,
+    }),
   )
   const list = Array.isArray(rec.channels) ? rec.channels : []
   return list.map(normalizeChannel).filter((item): item is FarmingChannelOption => item !== null)
@@ -635,7 +622,7 @@ export function useFarmingChannels(accountIndex: number | null, guildId: string)
   const trimmed = guildId.trim()
   return useQuery({
     queryKey: farmingKeys.channels(accountIndex, trimmed),
-    queryFn: () => fetchFarmingChannels(trimmed),
+    queryFn: ({ signal }) => fetchFarmingChannels(trimmed, { signal }),
     enabled: DISCORD_SNOWFLAKE_RE.test(trimmed),
     staleTime: 15_000,
     retry: createQueryRetry(1),
@@ -644,15 +631,23 @@ export function useFarmingChannels(accountIndex: number | null, guildId: string)
 
 // --- Virtual Fisher ---
 
-export async function fetchFisherStatus(): Promise<FisherStatusData> {
-  return normalizeFisherStatus(await api.get<unknown>('/api/farming/fisher/status'))
+export async function fetchFisherStatus(
+  options?: ApiRequestOptions,
+): Promise<FisherStatusData> {
+  return normalizeFisherStatus(
+    await api.get<unknown>('/api/farming/fisher/status', { signal: options?.signal }),
+  )
 }
 
 export function useFisherStatus(hidden: boolean, accountIndex: number | null) {
   return useQuery({
     queryKey: farmingKeys.fisherStatus(accountIndex),
-    queryFn: fetchFisherStatus,
-    refetchInterval: hidden ? false : FARMING_POLL_MS,
+    queryFn: ({ signal }) => fetchFisherStatus({ signal }),
+    refetchInterval: (query) => {
+      if (hidden) return false
+      const status = query.state.data?.runtime.status
+      return status && status !== 'STOPPED' ? FARMING_POLL_MS : FARMING_POLL_IDLE_MS
+    },
     retry: createQueryRetry(1),
   })
 }
@@ -687,15 +682,21 @@ export async function triggerFisherAction(action: FisherAction): Promise<unknown
 
 // --- OwO Bot ---
 
-export async function fetchOwoStatus(): Promise<OwoStatusData> {
-  return normalizeOwoStatus(await api.get<unknown>('/api/farming/owo/status'))
+export async function fetchOwoStatus(options?: ApiRequestOptions): Promise<OwoStatusData> {
+  return normalizeOwoStatus(
+    await api.get<unknown>('/api/farming/owo/status', { signal: options?.signal }),
+  )
 }
 
 export function useOwoStatus(hidden: boolean, accountIndex: number | null) {
   return useQuery({
     queryKey: farmingKeys.owoStatus(accountIndex),
-    queryFn: fetchOwoStatus,
-    refetchInterval: hidden ? false : FARMING_POLL_MS,
+    queryFn: ({ signal }) => fetchOwoStatus({ signal }),
+    refetchInterval: (query) => {
+      if (hidden) return false
+      const status = query.state.data?.runtime.status
+      return status && status !== 'STOPPED' ? FARMING_POLL_MS : FARMING_POLL_IDLE_MS
+    },
     retry: createQueryRetry(1),
   })
 }

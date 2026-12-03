@@ -1,6 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 
-import { api, ApiError } from './client'
+import { friendlyErrorMessage } from '@/lib/errors'
+import { api, ApiError, type ApiRequestOptions } from './client'
+import { asRecord, optionalNumber, optionalString } from './normalize'
 
 export const SESSION_QUERY_KEY = ['session'] as const
 
@@ -34,22 +37,18 @@ export type SessionState =
   | { status: 'unauthenticated' }
 
 function toUsername(value: unknown): string | null {
-  if (typeof value === 'string' && value.trim() !== '') return value
+  const direct = optionalString(value)
+  if (direct) return direct
   if (value && typeof value === 'object') {
-    const username = (value as Record<string, unknown>).username
-    if (typeof username === 'string' && username.trim() !== '') return username
+    return optionalString(asRecord(value).username)
   }
   return null
-}
-
-function toOptionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
 function normalizeSession(raw: unknown): SessionState {
   if (!raw || typeof raw !== 'object') return { status: 'unauthenticated' }
 
-  const body = raw as Record<string, unknown>
+  const body = asRecord(raw)
 
   if (body.waiting === true) return { status: 'waiting' }
 
@@ -70,7 +69,7 @@ function normalizeSession(raw: unknown): SessionState {
         }
       }
       if (!entry || typeof entry !== 'object') return null
-      const record = entry as Record<string, unknown>
+      const record = asRecord(entry)
       const name = toUsername(record.username ?? record.name)
       if (!name) return null
       const idx =
@@ -84,8 +83,8 @@ function normalizeSession(raw: unknown): SessionState {
         username: name,
         ready,
         isMain: typeof record.isMain === 'boolean' ? record.isMain : resolvedIndex === 0,
-        avatarUrl: toOptionalString(record.avatarUrl),
-        status: toOptionalString(record.status) ?? (ready ? 'online' : 'offline'),
+        avatarUrl: optionalString(record.avatarUrl),
+        status: optionalString(record.status) ?? (ready ? 'online' : 'offline'),
       }
     })
     .filter((entry): entry is SessionAccount => entry !== null)
@@ -95,25 +94,23 @@ function normalizeSession(raw: unknown): SessionState {
     status: 'authenticated',
     data: {
       username,
-      tag: toOptionalString(body.tag),
-      discriminator: toOptionalString(body.discriminator),
-      avatarUrl: toOptionalString(body.avatarUrl),
+      tag: optionalString(body.tag),
+      discriminator: optionalString(body.discriminator),
+      avatarUrl: optionalString(body.avatarUrl),
       accounts,
-      activeAccount:
-        typeof body.activeAccount === 'number' ? body.activeAccount : null,
-      guildCount: typeof body.guildCount === 'number' ? body.guildCount : null,
-      commandCount:
-        typeof body.commandCount === 'number' ? body.commandCount : null,
-      status: toOptionalString(body.status),
-      customStatus: toOptionalString(body.customStatus),
-      emoji: toOptionalString(body.emoji),
+      activeAccount: optionalNumber(body.activeAccount),
+      guildCount: optionalNumber(body.guildCount),
+      commandCount: optionalNumber(body.commandCount),
+      status: optionalString(body.status),
+      customStatus: optionalString(body.customStatus),
+      emoji: optionalString(body.emoji),
     },
   }
 }
 
-async function fetchSessionState(): Promise<SessionState> {
+async function fetchSessionState(options?: ApiRequestOptions): Promise<SessionState> {
   try {
-    return normalizeSession(await api.get('/api/session'))
+    return normalizeSession(await api.get('/api/session', { signal: options?.signal }))
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return { status: 'unauthenticated' }
@@ -125,12 +122,60 @@ async function fetchSessionState(): Promise<SessionState> {
 export function useSession() {
   return useQuery({
     queryKey: SESSION_QUERY_KEY,
-    queryFn: fetchSessionState,
+    queryFn: ({ signal }) => fetchSessionState({ signal }),
     retry: false,
     staleTime: 30_000,
     // While the backend is still loading accounts, keep polling so the
     // waiting screen actually opens on its own instead of stalling.
     refetchInterval: (query) =>
       query.state.data?.status === 'waiting' ? 4_000 : false,
+  })
+}
+
+function showLazyToast(kind: 'success' | 'danger', message: string) {
+  void import('@heroui/react').then(({ toast }) => {
+    toast[kind](message)
+  })
+}
+
+export function useSwitchAccount() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (index: number) => api.post('/switch-account', { index }),
+    onSuccess: async (_data, index) => {
+      const current = queryClient.getQueryData<SessionState>(SESSION_QUERY_KEY)
+      const label =
+        current?.status === 'authenticated'
+          ? (current.data.accounts.find((account) => account.index === index)?.username ??
+            `token ${index + 1}`)
+          : `token ${index + 1}`
+
+      await queryClient.cancelQueries()
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+      await queryClient.refetchQueries({ queryKey: SESSION_QUERY_KEY })
+      await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+      showLazyToast('success', `Switched to ${label}`)
+    },
+    onError: (error: Error) => {
+      showLazyToast('danger', friendlyErrorMessage(error, 'Failed to switch account'))
+    },
+  })
+}
+
+export function useLogout() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => api.post('/api/logout'),
+    onSettled: () => {
+      queryClient.setQueryData<SessionState>(SESSION_QUERY_KEY, { status: 'unauthenticated' })
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+      navigate('/login', { replace: true })
+    },
+    onError: (error: Error) => {
+      showLazyToast('danger', friendlyErrorMessage(error, 'Logout failed'))
+    },
   })
 }

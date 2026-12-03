@@ -12,7 +12,14 @@ const { assertPublicHttpUrl, safeDnsLookup } = require('./worker/src/urlGuard');
 const DATA_PATH = path.join(__dirname, 'data', 'uptime-monitors.json');
 const MAX_HISTORY = 30; // keep last 30 checks per monitor
 const MAX_REDIRECTS = 5;
-const safeDispatcher = new Agent({ connect: { lookup: safeDnsLookup } });
+let safeDispatcher = null;
+
+function getSafeDispatcher() {
+    if (!safeDispatcher) {
+        safeDispatcher = new Agent({ connect: { lookup: safeDnsLookup } });
+    }
+    return safeDispatcher;
+}
 
 // ─── Persistence ─────────────────────────────────────────────────────────────
 // Cache in-memory + debounce flush via jsonStore (#21). Ping monitor yang
@@ -56,7 +63,7 @@ async function checkMonitor(monitor) {
             const res = await fetch(currentUrl, {
                 method: 'GET',
                 redirect: 'manual',
-                dispatcher: safeDispatcher,
+                dispatcher: getSafeDispatcher(),
                 signal: controller.signal,
                 headers: { 'User-Agent': 'Hymn+/1.0 UptimeMonitor' },
             });
@@ -176,6 +183,7 @@ function getStats(monitor) {
 // ─── Background Scheduler ─────────────────────────────────────────────────────
 
 let schedulerRunning = false;
+let syncTimer = null;
 const timers = new Map();
 
 function scheduleMonitor(monitor) {
@@ -212,8 +220,30 @@ function startScheduler() {
 
     scheduleAll();
     // Re-sync every 5 min to pick up added/removed monitors
-    const syncTimer = setInterval(scheduleAll, 5 * 60 * 1000);
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = setInterval(scheduleAll, 5 * 60 * 1000);
     if (typeof syncTimer.unref === 'function') syncTimer.unref();
 }
 
-module.exports = { getMonitors, addMonitor, removeMonitor, pingMonitor, getStats, startScheduler };
+async function close() {
+    schedulerRunning = false;
+    if (syncTimer) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+    }
+    for (const t of timers.values()) {
+        clearInterval(t);
+    }
+    timers.clear();
+    if (safeDispatcher) {
+        const dispatcher = safeDispatcher;
+        safeDispatcher = null;
+        if (typeof dispatcher.close === 'function') {
+            try { await dispatcher.close(); } catch {}
+        } else if (typeof dispatcher.destroy === 'function') {
+            try { await dispatcher.destroy(); } catch {}
+        }
+    }
+}
+
+module.exports = { getMonitors, addMonitor, removeMonitor, pingMonitor, getStats, startScheduler, stopAll: close, close };

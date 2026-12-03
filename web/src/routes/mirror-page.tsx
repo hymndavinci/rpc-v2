@@ -8,9 +8,9 @@ import {
   deleteMirrorRule,
   fetchMirrorRules,
   addMirrorRule,
-  getErrorMessage,
   type MirrorRule,
 } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import { PageHeader } from '@/components/commands/page-header'
 import { ListStates } from '@/components/commands/list-states'
@@ -62,29 +62,29 @@ export function MirrorPage() {
   const { data: session } = useSession()
   const accountKey =
     session && session.status === 'authenticated' ? session.data.activeAccount : null
-  const query = useQuery({ queryKey: mirrorQueryKey(accountKey), queryFn: fetchMirrorRules })
+  const query = useQuery({
+    queryKey: mirrorQueryKey(accountKey),
+    queryFn: ({ signal }) => fetchMirrorRules({ signal }),
+  })
 
   const [paused, setPaused] = useState<Record<string, MirrorRule>>(() =>
     loadPausedRules(accountKey),
   )
   const [search, setSearch] = useState('')
   const [editingRule, setEditingRule] = useState<MirrorRule | null>(null)
+  const [prevAccountKey, setPrevAccountKey] = useState(accountKey)
 
-  // Read through a ref so the persist effect below only re-runs when the
-  // paused set itself changes — on an account switch the load effect runs
-  // first, and persisting the stale set under the new account's key would
-  // leak one account's paused rules into another. Updated in an effect
-  // (declared before the load effect so it runs first on account change).
+  if (accountKey !== prevAccountKey) {
+    setPrevAccountKey(accountKey)
+    setPaused(loadPausedRules(accountKey))
+    setEditingRule(null)
+  }
+
+  // Read through a ref so the persist effect below only writes under the
+  // account that owns the current paused set.
   const accountKeyRef = useRef(accountKey)
   useEffect(() => {
     accountKeyRef.current = accountKey
-  }, [accountKey])
-
-  // Locally paused cards belong to one account's rules; load that account's
-  // saved set and close any stale edit dialog when the active account changes.
-  useEffect(() => {
-    setPaused(loadPausedRules(accountKey))
-    setEditingRule(null)
   }, [accountKey])
 
   // Persist every pause/resume/delete so a refresh keeps the paused cards.

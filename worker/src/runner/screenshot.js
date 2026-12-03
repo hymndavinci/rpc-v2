@@ -75,7 +75,7 @@ async function externalScreenshot(job, outputPath, url, width, height, cacheBust
         try {
             store.addLog(job.id, `External screenshot fallback: ${new URL(serviceUrl).hostname}`);
             try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch {}
-            await downloadToFile(serviceUrl, tmpPath, 120_000);
+            await downloadToFile(serviceUrl, tmpPath, 120_000, job.signal);
             await normalizeImageToPng(tmpPath, outputPath);
             await assertValidImageFile(outputPath, 'external screenshot');
             return;
@@ -387,9 +387,12 @@ function clampDelayMs(value) {
 }
 
 function throwIfCancelled(job) {
-    const current = store.get(job.id);
-    if (current && current.status === 'cancelled') {
+    if (job.signal && job.signal.aborted) {
         throw new Error('Job dibatalkan');
+    }
+    const current = store.get(job.id);
+    if (current && (current.status === 'cancelled' || current.status === 'failed')) {
+        throw new Error(current.status === 'failed' ? 'Job timeout atau gagal' : 'Job dibatalkan');
     }
 }
 

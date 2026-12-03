@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog'
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
 
 interface AfkSettingsCardProps {
@@ -49,7 +50,7 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
   // immediately); disable Save until it differs from the server value.
   const normalizedReason = reason.trim()
   const reasonDirty = normalizedReason !== settings.reason
-  useUnsavedChanges(reasonDirty)
+  const unsavedPrompt = useUnsavedChanges(reasonDirty)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -147,6 +148,7 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
           />
         </div>
       </CardContent>
+      <UnsavedChangesDialog prompt={unsavedPrompt} />
     </Card>
   )
 }

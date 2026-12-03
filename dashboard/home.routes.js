@@ -1,14 +1,5 @@
-const fs = require('fs');
-const path = require('path');
-const { getStore } = require('../utils/jsonStore');
 const voiceOwnership = require('../utils/voiceOwnership');
-
-const afkLogPath = path.join(__dirname, '..', 'data', 'afklog.json');
-const afkLogStore = getStore(afkLogPath, {
-    defaultValue: () => [],
-    indent: 2,
-    normalize: (data) => (Array.isArray(data) ? data : []),
-});
+const { afkLogStore, getAfkStore } = require('./afk.routes');
 
 function getRequestAccountIndex(req) {
     // Sumber kebenaran utama: req.accountIndex dari auth guard (sudah
@@ -136,14 +127,11 @@ module.exports = (app, ctx = {}) => {
 
         const afk = { isOn: false, reason: '', logsEnabled: false };
         try {
-            const afkPath = path.join(__dirname, '..', 'data', `afk_${accNum}.json`);
-            if (fs.existsSync(afkPath)) {
-                const parsed = JSON.parse(fs.readFileSync(afkPath, 'utf8'));
-                if (parsed && typeof parsed === 'object') {
-                    afk.isOn = Boolean(parsed.isOn);
-                    afk.reason = typeof parsed.reason === 'string' ? parsed.reason : '';
-                    afk.logsEnabled = Boolean(parsed.logsEnabled);
-                }
+            const parsed = getAfkStore(accNum).peek();
+            if (parsed && typeof parsed === 'object') {
+                afk.isOn = Boolean(parsed.isOn);
+                afk.reason = typeof parsed.reason === 'string' ? parsed.reason : '';
+                afk.logsEnabled = Boolean(parsed.logsEnabled);
             }
         } catch { /* fallback defaults */ }
 

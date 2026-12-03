@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
 
-import { getErrorMessage, type EntityMatch } from '@/api/commands'
+import type { EntityMatch } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import {
   welcomerQueryKey,
@@ -15,11 +16,11 @@ import {
 } from '@/api/welcomer'
 import { EntityField } from '@/components/commands/entity-validator'
 import { WelcomerGuildSelect } from '@/components/welcomer/welcomer-guild-select'
+import { normalizeHexColor } from '@/components/welcomer/welcomer-color'
 import {
   TextColorField,
   WelcomeMessageField,
   WelcomeTypeTabs,
-  normalizeHexColor,
 } from '@/components/welcomer/welcomer-fields'
 import { Button } from '@/components/ui/button'
 import {
@@ -70,18 +71,25 @@ export function WelcomerSetupDialog({
   const [cardMessage, setCardMessage] = useState(defaultConfig.cardMessage)
   const [background, setBackground] = useState('custom')
 
-  useEffect(() => {
-    if (!open) return
-    setGuildId(initial?.guildId ?? '')
-    setChannelMatch(null)
-    setChannelInput('')
-    setClearSignal((current) => current + 1)
-    setWelcomeType(initial?.welcomeType ?? defaultConfig.welcomeType)
-    setTextcolor(normalizeHexColor(initial?.textcolor ?? defaultConfig.textcolor))
-    setTextMessage(initial?.textMessage ?? defaultConfig.textMessage)
-    setCardMessage(initial?.cardMessage ?? defaultConfig.cardMessage)
-    setBackground(initial?.background || 'custom')
-  }, [open, initial, defaultConfig])
+  const [prevSyncKey, setPrevSyncKey] = useState<{
+    open: boolean
+    initial: WelcomerSetup | null | undefined
+  }>({ open: false, initial })
+
+  if (open !== prevSyncKey.open || (open && initial !== prevSyncKey.initial)) {
+    setPrevSyncKey({ open, initial })
+    if (open) {
+      setGuildId(initial?.guildId ?? '')
+      setChannelMatch(null)
+      setChannelInput('')
+      setClearSignal((current) => current + 1)
+      setWelcomeType(initial?.welcomeType ?? defaultConfig.welcomeType)
+      setTextcolor(normalizeHexColor(initial?.textcolor ?? defaultConfig.textcolor))
+      setTextMessage(initial?.textMessage ?? defaultConfig.textMessage)
+      setCardMessage(initial?.cardMessage ?? defaultConfig.cardMessage)
+      setBackground(initial?.background || 'custom')
+    }
+  }
 
   // Empty field in edit mode keeps the stored channel; typing requires a valid match.
   const replacingChannel = channelInput.trim() !== ''

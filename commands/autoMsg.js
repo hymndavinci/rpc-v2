@@ -150,6 +150,7 @@ async function startTimer(client, channelId, messageContent, intervalVal, unit) 
             console.error(`[Auto Msg] Failed to send to ${targetType} ${channelId}:`, e.message);
         }
     }, ms);
+    if (typeof timer.unref === 'function') timer.unref();
 
     activeTimers.set(`${client.user?.id || 'unknown'}:${channelId}`, timer);
     return true;
@@ -201,4 +202,11 @@ function getList(accountIndex) {
     return loadData(accountIndex);
 }
 
-module.exports = { initialize, startTimer, stopTimer, addAutoMsg, removeAutoMsg, getList };
+function stopAll() {
+    for (const timer of activeTimers.values()) {
+        clearInterval(timer);
+    }
+    activeTimers.clear();
+}
+
+module.exports = { initialize, startTimer, stopTimer, stopAll, close: stopAll, addAutoMsg, removeAutoMsg, getList };

@@ -18,8 +18,8 @@ import {
   type ClonerGuildInfo,
   type ClonerGuildOption,
 } from '@/api/cloner'
-import { getErrorMessage } from '@/api/commands'
 import { useSession } from '@/api/session'
+import { friendlyErrorMessage } from '@/lib/errors'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -246,42 +246,62 @@ export function GuildIdField({
   const { data: session } = useSession()
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
   const guildsQuery = useDiscordGuilds(activeAccount)
-  const [status, setStatus] = useState<FieldStatus>({ state: 'idle' })
-  const latestIdRef = useRef('')
+  const trimmedId = value.trim()
+  const [asyncResult, setAsyncResult] = useState<
+    | { id: string; state: 'valid'; info: ClonerGuildInfo }
+    | { id: string; state: 'invalid'; message: string }
+    | null
+  >(null)
+  const [prevTrimmedId, setPrevTrimmedId] = useState(trimmedId)
+  if (trimmedId !== prevTrimmedId) {
+    setPrevTrimmedId(trimmedId)
+    if (asyncResult !== null) {
+      setAsyncResult(null)
+    }
+  }
+  const latestIdRef = useRef(trimmedId)
   const resolvedRef = useRef(onResolved)
 
   useEffect(() => {
     resolvedRef.current = onResolved
   }, [onResolved])
 
-  const lookup = useMutation({
+  const { mutate: runLookup } = useMutation({
     mutationFn: fetchClonerGuild,
     onSuccess: (info, id) => {
       if (latestIdRef.current !== id) return
-      setStatus({ state: 'valid', info })
+      setAsyncResult({ id, state: 'valid', info })
       resolvedRef.current(info)
     },
     onError: (error, id) => {
       if (latestIdRef.current !== id) return
-      setStatus({ state: 'invalid', message: getErrorMessage(error, 'Guild not found.') })
+      setAsyncResult({
+        id,
+        state: 'invalid',
+        message: friendlyErrorMessage(error, 'Guild not found.'),
+      })
       resolvedRef.current(null)
     },
   })
 
   useEffect(() => {
-    const id = value.trim()
-    latestIdRef.current = id
-    if (!SNOWFLAKE_PATTERN.test(id)) {
-      setStatus({ state: 'idle' })
+    latestIdRef.current = trimmedId
+    if (!SNOWFLAKE_PATTERN.test(trimmedId)) {
       resolvedRef.current(null)
       return
     }
-    setStatus({ state: 'checking' })
     resolvedRef.current(null)
-    const timer = setTimeout(() => lookup.mutate(id), VALIDATION_DEBOUNCE_MS)
+    const timer = setTimeout(() => runLookup(trimmedId), VALIDATION_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-    // `lookup.mutate` is stable; re-run only when the typed ID changes.
-  }, [value, lookup.mutate])
+  }, [trimmedId, runLookup])
+
+  const status: FieldStatus = !SNOWFLAKE_PATTERN.test(trimmedId)
+    ? { state: 'idle' }
+    : asyncResult?.id === trimmedId
+      ? asyncResult.state === 'valid'
+        ? { state: 'valid', info: asyncResult.info }
+        : { state: 'invalid', message: asyncResult.message }
+      : { state: 'checking' }
 
   return (
     <div className="w-full">

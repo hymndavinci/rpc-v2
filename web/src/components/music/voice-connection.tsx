@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Chip } from '@heroui/react'
 import {
   HeadphoneOffIcon,
@@ -92,12 +92,7 @@ export function VoiceConnection({
 }: VoiceConnectionProps) {
   const canJoin = selectedGuildId !== '' && selectedChannelId !== '' && !joinPending
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
-
-  useEffect(() => {
-    if (!connected) {
-      setLeaveDialogOpen(false)
-    }
-  }, [connected])
+  const effectiveLeaveDialogOpen = connected && leaveDialogOpen
 
   if (connected) {
     const leaveButton = (
@@ -181,7 +176,7 @@ export function VoiceConnection({
             </Button>
           )}
           {leaveButton}
-          <AlertDialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
+          <AlertDialog open={effectiveLeaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
             <AlertDialogContent size="sm">
               <AlertDialogHeader>
                 <AlertDialogMedia>

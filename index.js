@@ -82,17 +82,18 @@ const timedMsg = require('./commands/timedMsg');
 const waifuManager = require('./commands/waifuManager');
 const welcomerManager = require('./commands/welcomerManager');
 const { handleMessageCreate } = require('./events/messageCreate');
-const { startQuestCatalogWatcher } = require('./quests/catalogWatcher');
+const { startQuestCatalogWatcher, stopAll: stopQuestCatalogWatchers } = require('./quests/catalogWatcher');
 const { manager: streamBadgeManager } = require('./streaming/manager');
 const { manager: fisherManager, VIRTUAL_FISHER_ID, normalizeRawGatewayMessage } = require('./farming/fisherManager');
 const { manager: owoManager, OWO_BOT_ID } = require('./farming/owoManager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
 
-// Mode resource ditentukan lewat utils/config.js:
-//   node boot.js  -> boot.js memaksa SLIM_MODE=0 (FULL RESOURCE)
-//   node index.js -> default SLIM MODE (hemat RAM/storage untuk host kecil)
-// Override manual: set SLIM_MODE=0 di .env untuk full walau start via index.js.
+// Mode resource ditentukan lewat utils/config.js (override eksplisit di env / .env selalu dihormati):
+//   node boot.js                  -> default SLIM_MODE=0 (FULL RESOURCE: Chromium + embedded worker)
+//   node start.js / node index.js -> default SLIM_MODE=1 (SLIM MODE: hemat RAM/storage untuk host kecil)
+// Override manual: set SLIM_MODE=0 di .env untuk full walau start via start.js/index.js,
+// atau set SLIM_MODE=1 di .env untuk slim walau start via boot.js.
 // SLIM_MODE aktif berarti:
 //   - LOW_MEMORY_MODE dipaksa aktif (cache limits + sweeper agresif)
 //   - boot.js tidak mengunduh browser Chromium (~280MB storage)
@@ -313,18 +314,33 @@ function startClient(token, index) {
             safeInit('RPC', () => {
                 const res = rpcManager.initialize(client, index);
 
-                if (client._rpcHeartbeat) clearInterval(client._rpcHeartbeat);
+                if (client._rpcHeartbeat) {
+                    clearTimeout(client._rpcHeartbeat);
+                    client._rpcHeartbeat = null;
+                }
+                client._rpcHeartbeatStopped = false;
+                client._rpcHeartbeatInFlight = false;
 
                 const rpcHeartbeatMs = Math.max(15_000, Number.parseInt(process.env.RPC_HEARTBEAT_MS || '30000', 10) || 30_000);
-                client._rpcHeartbeat = setInterval(async () => {
-                    try {
-                        const data = rpcManager.loadData(index);
-                        await rpcManager.setPresence(client, data, index);
-                    } catch (e) {
-                        console.error(`[Akun ${index}] RPC heartbeat error:`, e.message);
-                    }
-                }, rpcHeartbeatMs);
-                if (typeof client._rpcHeartbeat.unref === 'function') client._rpcHeartbeat.unref();
+                const scheduleRpcHeartbeat = () => {
+                    if (client._rpcHeartbeatStopped) return;
+                    client._rpcHeartbeat = setTimeout(async () => {
+                        client._rpcHeartbeat = null;
+                        if (client._rpcHeartbeatStopped || client._rpcHeartbeatInFlight) return;
+                        client._rpcHeartbeatInFlight = true;
+                        try {
+                            const data = rpcManager.loadData(index);
+                            await rpcManager.setPresence(client, data, index);
+                        } catch (e) {
+                            console.error(`[Akun ${index}] RPC heartbeat error:`, e.message);
+                        } finally {
+                            client._rpcHeartbeatInFlight = false;
+                            scheduleRpcHeartbeat();
+                        }
+                    }, rpcHeartbeatMs);
+                    if (typeof client._rpcHeartbeat.unref === 'function') client._rpcHeartbeat.unref();
+                };
+                scheduleRpcHeartbeat();
 
                 return res;
             });
@@ -587,27 +603,83 @@ function withTimeout(promise, ms) {
 }
 
 async function cleanupBeforeExit() {
-    try { streamBadgeManager.stopAll({ forceImmediate: true }); } catch (_) {}
-    try { fisherManager.stopAll(); } catch (_) {}
-    try { owoManager.stopAll(); } catch (_) {}
+    clearInterval(memMonitorTimer);
+    clearInterval(lowMemSweepTimer);
+
+    try { streamBadgeManager.stopAll({ forceImmediate: true }); } catch {}
+    try { fisherManager.stopAll(); } catch {}
+    try { owoManager.stopAll(); } catch {}
+    try { if (typeof autoMsg.stopAll === 'function') autoMsg.stopAll(); } catch {}
+    try { if (typeof timedMsg.stopAll === 'function') timedMsg.stopAll(); } catch {}
+    try { if (typeof stopQuestCatalogWatchers === 'function') stopQuestCatalogWatchers(); } catch {}
+
     for (const c of clients) {
-        if (c?._rpcHeartbeat) {
-            clearInterval(c._rpcHeartbeat);
+        if (!c) continue;
+        c._rpcHeartbeatStopped = true;
+        if (c._rpcHeartbeat) {
+            clearTimeout(c._rpcHeartbeat);
             c._rpcHeartbeat = null;
         }
     }
-    try {
-        const jobStorePath = require.resolve('./worker/src/jobStore');
-        require.cache[jobStorePath]?.exports?.flushSnapshot?.();
-    } catch (_) {}
-    try {
-        const msgCreatePath = require.resolve('./events/messageCreate');
-        require.cache[msgCreatePath]?.exports?.flushActivityLog?.();
-    } catch (_) {}
-    try { require('./utils/jsonStore').flushAll(); } catch (_) {}
-    try { require('./utils/cloudflared').stopCloudflared(); } catch {}
 
     const teardownTasks = [];
+
+    try {
+        const recServicePath = require.resolve('./commands/recService');
+        const recExports = require.cache[recServicePath]?.exports;
+        const stopRec = typeof recExports?.stopAll === 'function'
+            ? recExports.stopAll
+            : (typeof recExports?.close === 'function' ? recExports.close : null);
+        if (stopRec) teardownTasks.push(withTimeout(stopRec(), 2500));
+    } catch {}
+
+    try {
+        const uptimePath = require.resolve('./uptimeMonitor');
+        const uptimeExports = require.cache[uptimePath]?.exports;
+        const stopUptime = typeof uptimeExports?.stopAll === 'function'
+            ? uptimeExports.stopAll
+            : (typeof uptimeExports?.close === 'function' ? uptimeExports.close : null);
+        if (stopUptime) teardownTasks.push(withTimeout(stopUptime(), 2500));
+    } catch {}
+
+    try {
+        const questRoutesPath = require.resolve('./dashboard/quest.routes');
+        const questRoutesExports = require.cache[questRoutesPath]?.exports;
+        if (typeof questRoutesExports?.stopAll === 'function') {
+            teardownTasks.push(withTimeout(questRoutesExports.stopAll(), 2500));
+        }
+    } catch {}
+
+    try {
+        const jobStorePath = require.resolve('./worker/src/jobStore');
+        const jobStoreExports = require.cache[jobStorePath]?.exports;
+        if (typeof jobStoreExports?.stopAll === 'function') {
+            teardownTasks.push(withTimeout(jobStoreExports.stopAll(), 2500));
+        }
+        if (typeof jobStoreExports?.flushSnapshot === 'function') {
+            jobStoreExports.flushSnapshot();
+        }
+    } catch {}
+
+    try {
+        const msgCreatePath = require.resolve('./events/messageCreate');
+        const msgCreateExports = require.cache[msgCreatePath]?.exports;
+        if (typeof msgCreateExports?.stopAll === 'function') {
+            msgCreateExports.stopAll();
+        } else if (typeof msgCreateExports?.flushActivityLog === 'function') {
+            msgCreateExports.flushActivityLog();
+        }
+    } catch {}
+
+    try { require('./utils/jsonStore').flushAll(); } catch {}
+    try { require('./utils/cloudflared').stopCloudflared(); } catch {}
+    try {
+        const startPath = require.resolve('./start');
+        const startExports = require.cache[startPath]?.exports;
+        if (typeof startExports?.stopLavalink === 'function') {
+            startExports.stopLavalink();
+        }
+    } catch {}
 
     // Hanya tutup shared browser bila modul worker benar-benar sudah pernah di-load;
     // jangan require('./worker/src/runner/base') saat shutdown karena memicu load
@@ -618,7 +690,7 @@ async function cleanupBeforeExit() {
         if (cachedBase && cachedBase.exports && typeof cachedBase.exports.closeSharedBrowser === 'function') {
             teardownTasks.push(withTimeout(cachedBase.exports.closeSharedBrowser(), 2500));
         }
-    } catch (_) {}
+    } catch {}
 
     if (dashboardServer && typeof dashboardServer.close === 'function') {
         teardownTasks.push(
@@ -626,7 +698,7 @@ async function cleanupBeforeExit() {
                 new Promise((resolve) => {
                     try {
                         dashboardServer.close(() => resolve());
-                    } catch (_) {
+                    } catch {
                         resolve();
                     }
                 }),
@@ -637,10 +709,11 @@ async function cleanupBeforeExit() {
 
     try {
         const logger = require('./logger');
+        if (typeof logger.stopLogger === 'function') logger.stopLogger();
         if (typeof logger.flushLogQueue === 'function') {
-            teardownTasks.push(withTimeout(logger.flushLogQueue(), 2500));
+            teardownTasks.push(withTimeout(logger.flushLogQueue({ timeoutMs: 2500 }), 2500));
         }
-    } catch (_) {}
+    } catch {}
 
     for (const c of clients) {
         if (!c) continue;

@@ -99,11 +99,6 @@ export function RpcPreview() {
   const [mountedAt] = useState(() => Date.now())
   const [now, setNow] = useState(mountedAt)
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-
   const values = useWatch({ control })
   const enabled = values.enabled === true
   const gameSpoofing = values.gameSpoofing === true
@@ -112,6 +107,15 @@ export function RpcPreview() {
 
   const startOffsetMs = timeUnitToMs(values.startTimeValue ?? '', values.startUnit ?? 'none')
   const endOffsetMs = timeUnitToMs(values.endTimeValue ?? '', values.endUnit ?? 'minute')
+  const showProgress = !gameSpoofing && values.enableProgressBar === true && endOffsetMs > 0
+  const needsTick = startOffsetMs > 0 || showProgress
+
+  useEffect(() => {
+    if (!needsTick) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [needsTick])
+
   const elapsedSeconds =
     startOffsetMs > 0 ? Math.floor(startOffsetMs / 1000) + Math.floor((now - mountedAt) / 1000) : 0
 
@@ -122,7 +126,6 @@ export function RpcPreview() {
   const smallImage = gameSpoofing ? '' : values.smallImage || ''
   const largeText = gameSpoofing ? '' : formatText(values.largeText || '')
   const smallText = gameSpoofing ? '' : formatText(values.smallText || '')
-  const showProgress = !gameSpoofing && values.enableProgressBar === true && endOffsetMs > 0
   const header = gameSpoofing ? HEADER_BY_TYPE.PLAYING : (HEADER_BY_TYPE[values.type ?? ''] ?? HEADER_BY_TYPE.PLAYING)
 
   const buttons = gameSpoofing

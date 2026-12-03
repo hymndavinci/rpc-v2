@@ -4,7 +4,7 @@ import { LoaderCircleIcon, XIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
 
 import type { EntityMatch } from '@/api/commands'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import {
   autoMsgQueryKey,
   addAutoMsgJob,

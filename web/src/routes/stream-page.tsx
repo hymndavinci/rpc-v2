@@ -22,10 +22,8 @@ import {
   Undo2Icon,
   UploadIcon,
   Volume2Icon,
-  XCircleIcon,
 } from 'lucide-react'
 
-import { getErrorMessage } from '@/api/commands'
 import { useSession } from '@/api/session'
 import {
   clearStreamLogs,
@@ -41,17 +39,28 @@ import {
   useStreamStatus,
   useStreamVideos,
 } from '@/api/stream'
-import type {
-  StreamConfig,
-  StreamConfigPatch,
-  StreamPreset,
-  StreamRunStatus,
-  StreamStatusData,
-  StreamType,
-} from '@/api/stream'
+import type { StreamConfigPatch, StreamStatusData } from '@/api/stream'
 import { ErrorState, TableSkeleton } from '@/components/commands/list-states'
 import { PageHeader } from '@/components/commands/page-header'
-import { useTickingNow } from '@/components/music/use-ticking-now'
+import {
+  COLOR_PRESETS,
+  DEFAULT_FORM_STATE,
+  DEFAULT_LOCAL_VIDEO,
+  areFormsEqual,
+  colorToPickerHex,
+  configToFormState,
+  formStateToPatch,
+  formatActiveTelemetry,
+  inferVideoSourceMode,
+  pickerHexTo0x,
+  type StreamFormState,
+  type VideoSourceMode,
+} from '@/components/stream/stream-helpers'
+import {
+  SessionDurationText,
+  StatusBadge,
+  TotalStreamedText,
+} from '@/components/stream/stream-status-widgets'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -87,248 +96,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog'
 import { useDocumentHidden } from '@/hooks/use-document-hidden'
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
+import { friendlyErrorMessage } from '@/lib/errors'
+import { formatFileSize } from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-interface StreamFormState {
-  guildId: string
-  channelId: string
-  preset: string
-  streamType: StreamType
-  color: string
-  customInput: string
-  autoReconnect: boolean
-  autoStart: boolean
-}
-
-type VideoSourceMode = 'solid' | 'local'
-
-const DEFAULT_FORM_STATE: StreamFormState = {
-  guildId: '',
-  channelId: '',
-  preset: 'ultra-light',
-  streamType: 'go-live',
-  color: '0x11111b',
-  customInput: '',
-  autoReconnect: true,
-  autoStart: false,
-}
-
-const DEFAULT_LOCAL_VIDEO = 'data/stream-default.mp4'
-
-const COLOR_PRESETS = [
-  { value: '0x11111b', hex: '#11111b', label: 'Midnight' },
-  { value: '0x0f172a', hex: '#0f172a', label: 'Slate' },
-  { value: '0x18181b', hex: '#18181b', label: 'Zinc' },
-  { value: '0x1e1b4b', hex: '#1e1b4b', label: 'Indigo' },
-  { value: '0x052e16', hex: '#052e16', label: 'Forest' },
-  { value: '0x000000', hex: '#000000', label: 'Black' },
-] as const
-
-const BADGE_MILESTONE_HOURS = [12, 24, 100, 250, 500, 1000] as const
-
-function configToFormState(config: StreamConfig): StreamFormState {
-  const trimmedInput = config.customInput.trim()
-  return {
-    guildId: config.guildId,
-    channelId: config.channelId,
-    preset: config.preset,
-    streamType: config.streamType,
-    color: config.color,
-    customInput: trimmedInput.includes('://') ? '' : config.customInput,
-    autoReconnect: config.autoReconnect,
-    autoStart: config.autoStart,
-  }
-}
-
-function formStateToPatch(form: StreamFormState): StreamConfigPatch {
-  return {
-    guildId: form.guildId.trim(),
-    channelId: form.channelId.trim(),
-    preset: form.preset,
-    streamType: form.streamType,
-    color: form.color.trim() || '0x11111b',
-    customInput: form.customInput.trim(),
-    autoReconnect: form.autoReconnect,
-    autoStart: form.autoStart,
-  }
-}
-
-function areFormsEqual(a: StreamFormState, b: StreamFormState): boolean {
-  const pa = formStateToPatch(a)
-  const pb = formStateToPatch(b)
-  return (
-    pa.guildId === pb.guildId &&
-    pa.channelId === pb.channelId &&
-    pa.preset === pb.preset &&
-    pa.streamType === pb.streamType &&
-    pa.color === pb.color &&
-    pa.customInput === pb.customInput &&
-    pa.autoReconnect === pb.autoReconnect &&
-    pa.autoStart === pb.autoStart
-  )
-}
-
-function inferVideoSourceMode(customInput: string): VideoSourceMode {
-  const trimmed = customInput.trim()
-  if (trimmed === '' || trimmed.includes('://')) return 'solid'
-  return 'local'
-}
-
-function formatSessionDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000))
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':')
-}
-
-function formatTotalDuration(ms: number): string {
-  const totalMinutes = Math.max(0, Math.floor(ms / 60_000))
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  return `${hours}h ${minutes}m`
-}
-
-function colorToPickerHex(raw: string): string {
-  const cleaned = raw.trim().replace(/^0x/i, '').replace(/^#/, '')
-  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    return `#${cleaned.toLowerCase()}`
-  }
-  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
-    const expanded = cleaned
-      .split('')
-      .map((ch) => `${ch}${ch}`)
-      .join('')
-      .toLowerCase()
-    return `#${expanded}`
-  }
-  return '#11111b'
-}
-
-function pickerHexTo0x(hex: string): string {
-  return `0x${hex.replace(/^#/, '').toLowerCase()}`
-}
-
-function formatActiveTelemetry(preset: StreamPreset | undefined, streamType: StreamType): string {
-  const modeLabel = streamType === 'camera' ? 'Camera' : 'Go Live'
-  if (!preset) return modeLabel
-  return `${preset.width}×${preset.height} · ${preset.fps} FPS · ~${preset.bitrate} kbps · ${modeLabel}`
-}
-
-function getBadgeMilestoneProgress(totalMs: number) {
-  const totalHours = Math.max(0, totalMs / 3_600_000)
-  const nextTier = BADGE_MILESTONE_HOURS.find((tier) => totalHours < tier) ?? null
-
-  if (nextTier === null) {
-    return {
-      percent: 100,
-      label: '1000h max milestone reached',
-    }
-  }
-
-  const nextIndex = BADGE_MILESTONE_HOURS.indexOf(nextTier)
-  const prevTier = nextIndex > 0 ? BADGE_MILESTONE_HOURS[nextIndex - 1] : 0
-  const percent = Math.min(
-    100,
-    Math.max(0, Math.round(((totalHours - prevTier) / (nextTier - prevTier)) * 100)),
-  )
-  const remainingHours = Math.max(0, nextTier - totalHours)
-  const remainingText =
-    remainingHours < 1
-      ? `${Math.max(1, Math.ceil(remainingHours * 60))}m left`
-      : `${remainingHours >= 10 ? Math.round(remainingHours) : remainingHours.toFixed(1)}h left`
-
-  return {
-    percent,
-    label: `${remainingText} to ${nextTier}h tier`,
-  }
-}
-
-function StatusBadge({ status }: { status: StreamRunStatus }) {
-  switch (status) {
-    case 'streaming':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <span className="relative flex size-2" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-200 opacity-85" />
-            <span className="relative inline-flex size-2 rounded-full bg-white" />
-          </span>
-          LIVE
-        </span>
-      )
-    case 'connecting':
-      return (
-        <Badge variant="secondary">
-          <LoaderCircleIcon aria-hidden="true" className="size-3 animate-spin" />
-          Connecting
-        </Badge>
-      )
-    case 'reconnecting':
-      return (
-        <Badge variant="secondary">
-          <RefreshCwIcon aria-hidden="true" className="size-3 animate-spin" />
-          Reconnecting
-        </Badge>
-      )
-    case 'error':
-      return (
-        <Badge variant="destructive">
-          <XCircleIcon aria-hidden="true" className="size-3" />
-          Error
-        </Badge>
-      )
-    default:
-      return <Badge variant="outline">Idle</Badge>
-  }
-}
-
-function SessionDurationText({
-  isStreaming,
-  sessionElapsedMs,
-  dataUpdatedAt,
-}: {
-  isStreaming: boolean
-  sessionElapsedMs: number
-  dataUpdatedAt: number
-}) {
-  const tickNow = useTickingNow(isStreaming)
-  const tickDelta =
-    isStreaming && dataUpdatedAt > 0 ? Math.max(0, tickNow - dataUpdatedAt) : 0
-  const liveSessionMs = isStreaming ? sessionElapsedMs + tickDelta : sessionElapsedMs
-  return <>{formatSessionDuration(liveSessionMs)}</>
-}
-
-function TotalStreamedText({
-  isStreaming,
-  totalStreamMs,
-  dataUpdatedAt,
-}: {
-  isStreaming: boolean
-  totalStreamMs: number
-  dataUpdatedAt: number
-}) {
-  const tickNow = useTickingNow(isStreaming)
-  const tickDelta =
-    isStreaming && dataUpdatedAt > 0 ? Math.max(0, tickNow - dataUpdatedAt) : 0
-  const liveTotalMs = isStreaming ? totalStreamMs + tickDelta : totalStreamMs
-  const milestone = getBadgeMilestoneProgress(liveTotalMs)
-
-  return (
-    <>
-      <div className="mt-2 min-h-7 font-mono text-lg leading-7 font-medium tabular-nums">
-        {formatTotalDuration(liveTotalMs)}
-      </div>
-      <Progress
-        value={milestone.percent}
-        className="mt-2 h-1.5"
-        aria-label={`Streaming badge milestone progress: ${milestone.percent} percent`}
-      />
-      <p className="mt-1 truncate text-xs text-muted-foreground">{milestone.label}</p>
-    </>
-  )
-}
 
 export function StreamPage() {
   const queryClient = useQueryClient()
@@ -363,7 +136,7 @@ export function StreamPage() {
   const hasDraftForScope = draft !== null && draft.scope === accountScope
   const form = hasDraftForScope ? draft.values : serverForm
   const isDirty = !areFormsEqual(form, serverForm)
-  useUnsavedChanges(isDirty)
+  const unsavedPrompt = useUnsavedChanges(isDirty)
 
   const sourceMode: VideoSourceMode =
     videoModeOverride && videoModeOverride.scope === accountScope
@@ -397,7 +170,7 @@ export function StreamPage() {
       toast.success('Stream configuration saved')
     },
     onError: (error) =>
-      toast.danger(getErrorMessage(error, 'Could not save stream configuration.')),
+      toast.danger(friendlyErrorMessage(error, 'Could not save stream configuration.')),
   })
 
   const startMutation = useMutation({
@@ -413,7 +186,7 @@ export function StreamPage() {
       await Promise.all([invalidateStatus(targetAccount), invalidateLiveSummary()])
       toast.success('Stream started')
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not start stream.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not start stream.')),
   })
 
   const stopMutation = useMutation({
@@ -427,7 +200,7 @@ export function StreamPage() {
       await Promise.all([invalidateStatus(targetAccount), invalidateLiveSummary()])
       toast.success('Stream stopped')
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not stop stream.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not stop stream.')),
   })
 
   const saveAndRestartMutation = useMutation({
@@ -447,7 +220,7 @@ export function StreamPage() {
       toast.success('Configuration saved and stream restarted')
     },
     onError: (error) =>
-      toast.danger(getErrorMessage(error, 'Could not save and restart stream.')),
+      toast.danger(friendlyErrorMessage(error, 'Could not save and restart stream.')),
     onSettled: async (_data, error, _vars, context) => {
       const targetAccount = context?.targetAccount ?? activeAccount
       const targetScope = targetAccount === null ? 'none' : String(targetAccount)
@@ -484,7 +257,7 @@ export function StreamPage() {
       await invalidateStatus(targetAccount)
       toast.success('Stream logs cleared')
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not clear stream logs.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not clear stream logs.')),
   })
 
   const resetStatsMutation = useMutation({
@@ -496,7 +269,7 @@ export function StreamPage() {
       await invalidateStatus(targetAccount)
       toast.success('Stream stats reset')
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not reset stream stats.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not reset stream stats.')),
   })
 
   const deleteVideoMutation = useMutation({
@@ -511,7 +284,7 @@ export function StreamPage() {
       }
       toast.success('Video removed')
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not delete video.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not delete video.')),
   })
 
   const handleVideoFile = async (file: File | undefined) => {
@@ -527,7 +300,7 @@ export function StreamPage() {
       setVideoModeOverride({ scope: accountScope, mode: 'local' })
       toast.success(`Uploaded ${video.name}`)
     } catch (error) {
-      toast.danger(getErrorMessage(error, 'Could not upload video.'))
+      toast.danger(friendlyErrorMessage(error, 'Could not upload video.'))
     } finally {
       setUploadPercent(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -539,12 +312,6 @@ export function StreamPage() {
     setDragActive(false)
     const file = e.dataTransfer.files?.[0]
     if (file) void handleVideoFile(file)
-  }
-
-  const formatFileSize = (bytes: number): string => {
-    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
-    return `${bytes} B`
   }
 
   const busy =
@@ -929,7 +696,7 @@ export function StreamPage() {
                       {guildsQuery.isError && (
                         <p role="alert" className="text-xs text-destructive">
                           Could not load servers:{' '}
-                          {getErrorMessage(guildsQuery.error, 'Please try again.')}
+                          {friendlyErrorMessage(guildsQuery.error, 'Please try again.')}
                         </p>
                       )}
                     </div>
@@ -973,7 +740,7 @@ export function StreamPage() {
                       {channelsQuery.isError && (
                         <p role="alert" className="text-xs text-destructive">
                           Could not load voice channels:{' '}
-                          {getErrorMessage(channelsQuery.error, 'Please try again.')}
+                          {friendlyErrorMessage(channelsQuery.error, 'Please try again.')}
                         </p>
                       )}
                     </div>
@@ -1450,6 +1217,8 @@ export function StreamPage() {
           />
         </>
       )}
+      <UnsavedChangesDialog prompt={unsavedPrompt} />
     </div>
   )
 }
+

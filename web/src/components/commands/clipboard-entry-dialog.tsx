@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
@@ -6,10 +6,10 @@ import { toast } from '@heroui/react'
 import {
   CLIPBOARD_QUERY_KEY,
   addClipboardEntry,
-  getErrorMessage,
   removeClipboardEntry,
   type ClipboardEntry,
 } from '@/api/commands'
+import { friendlyErrorMessage } from '@/lib/errors'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,14 +41,16 @@ export function ClipboardEntryDialog({ open, onOpenChange, initial }: ClipboardE
   const [errors, setErrors] = useState<{ trigger?: string; response?: string }>({})
 
   const isEditing = initial !== null && initial !== undefined
-
-  useEffect(() => {
+  const formSyncKey = open ? `${initial?.trigger ?? ''}::${initial?.response ?? ''}` : null
+  const [prevSyncKey, setPrevSyncKey] = useState<string | null>(null)
+  if (formSyncKey !== prevSyncKey) {
+    setPrevSyncKey(formSyncKey)
     if (open) {
       setTrigger(initial?.trigger ?? '')
       setResponse(initial?.response ?? '')
       setErrors({})
     }
-  }, [open, initial])
+  }
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: CLIPBOARD_QUERY_KEY })
 
@@ -64,7 +66,7 @@ export function ClipboardEntryDialog({ open, onOpenChange, initial }: ClipboardE
       toast.success(isEditing ? 'Mapping updated' : 'Mapping added')
       onOpenChange(false)
     },
-    onError: (error) => toast.danger(getErrorMessage(error, 'Could not save the mapping.')),
+    onError: (error) => toast.danger(friendlyErrorMessage(error, 'Could not save the mapping.')),
   })
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {

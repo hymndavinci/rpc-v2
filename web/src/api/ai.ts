@@ -1,4 +1,5 @@
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import { asNonEmptyStringList, asNumber, asRecord, asString } from './normalize'
 
 export function aiConfigQueryKey(accountIndex: number | null) {
   return ['ai', 'config', accountIndex] as const
@@ -70,24 +71,6 @@ const ENRICHMENT_KEYS = [
   'enrichedBlockedUsers',
 ] as const
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-    : []
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
 function normalizeFreeWill(value: unknown): FreeWillChannel[] {
   if (!Array.isArray(value)) return []
   return value
@@ -120,8 +103,8 @@ function normalizeEnrichedServers(value: unknown): EnrichedServer[] {
  * Known config fields are extracted; enrichment lists are dropped from the
  * save payload while any other custom keys round-trip untouched.
  */
-export async function fetchAi(): Promise<AiData> {
-  const raw = await api.get<unknown>('/api/ai')
+export async function fetchAi(options?: ApiRequestOptions): Promise<AiData> {
+  const raw = await api.get<unknown>('/api/ai', { signal: options?.signal })
   const body = asRecord(raw)
 
   const extra: Record<string, unknown> = {}
@@ -133,20 +116,20 @@ export async function fetchAi(): Promise<AiData> {
 
   const config: AiConfig = {
     global: body.global === true,
-    enabledServers: asStringArray(body.enabledServers),
-    enabledChannels: asStringArray(body.enabledChannels),
-    dmUsers: asStringArray(body.dmUsers),
-    enabledGroups: asStringArray(body.enabledGroups),
-    enabledGroupsMention: asStringArray(body.enabledGroupsMention),
+    enabledServers: asNonEmptyStringList(body.enabledServers),
+    enabledChannels: asNonEmptyStringList(body.enabledChannels),
+    dmUsers: asNonEmptyStringList(body.dmUsers),
+    enabledGroups: asNonEmptyStringList(body.enabledGroups),
+    enabledGroupsMention: asNonEmptyStringList(body.enabledGroupsMention),
     freeWillChannels: normalizeFreeWill(body.freeWillChannels),
     aiName: asString(body.aiName, 'Hymn'),
     backstory: asString(body.backstory),
     personality: asString(body.personality),
     rules: asString(body.rules),
     modelType: body.modelType === 'fast' ? 'fast' : 'slow',
-    bannedWords: asStringArray(body.bannedWords),
+    bannedWords: asNonEmptyStringList(body.bannedWords),
     disablePing: body.disablePing === true,
-    blockedUsers: asStringArray(body.blockedUsers),
+    blockedUsers: asNonEmptyStringList(body.blockedUsers),
   }
 
   return {

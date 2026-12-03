@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@heroui/react'
 import { useFormContext } from 'react-hook-form'
 
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import {
   deleteRpcImage,
   fetchRpcImages,

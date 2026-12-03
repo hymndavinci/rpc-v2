@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { api, ApiError, createQueryRetry, readCsrfToken } from './client'
+import { api, ApiError, createQueryRetry, readCsrfToken, type ApiRequestOptions } from './client'
+import {
+  asNumber,
+  asRecord,
+  asString,
+  asStringList,
+  optionalNumber,
+  optionalString,
+} from './normalize'
 
 export const STREAM_POLL_ACTIVE_MS = 3_000
 export const STREAM_POLL_HIDDEN_MS = 8_000
@@ -128,32 +136,6 @@ export const DEFAULT_STREAM_PRESETS: StreamPreset[] = [
   },
 ]
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function optionalNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function asStringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
-}
-
 function normalizeRunStatus(value: unknown): StreamRunStatus {
   if (
     value === 'idle' ||
@@ -256,8 +238,12 @@ function normalizeChannel(raw: unknown): StreamChannelOption | null {
   }
 }
 
-export async function fetchStreamStatus(): Promise<StreamStatusData> {
-  return normalizeStreamStatus(await api.get<unknown>('/api/stream/status'))
+export async function fetchStreamStatus(
+  options?: ApiRequestOptions,
+): Promise<StreamStatusData> {
+  return normalizeStreamStatus(
+    await api.get<unknown>('/api/stream/status', { signal: options?.signal }),
+  )
 }
 
 const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/
@@ -265,7 +251,7 @@ const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/
 export function useStreamStatus(pollHidden: boolean, accountIndex: number | null) {
   return useQuery({
     queryKey: streamKeys.status(accountIndex),
-    queryFn: fetchStreamStatus,
+    queryFn: ({ signal }) => fetchStreamStatus({ signal }),
     refetchInterval: (query) => {
       if (pollHidden && query.state.data?.status === 'idle') return false
       return pollHidden ? STREAM_POLL_HIDDEN_MS : STREAM_POLL_ACTIVE_MS
@@ -275,8 +261,10 @@ export function useStreamStatus(pollHidden: boolean, accountIndex: number | null
   })
 }
 
-export async function fetchStreamGuilds(): Promise<StreamGuildOption[]> {
-  const rec = asRecord(await api.get<unknown>('/api/stream/guilds'))
+export async function fetchStreamGuilds(
+  options?: ApiRequestOptions,
+): Promise<StreamGuildOption[]> {
+  const rec = asRecord(await api.get<unknown>('/api/stream/guilds', { signal: options?.signal }))
   const list = Array.isArray(rec.guilds) ? rec.guilds : []
   return list.map(normalizeGuild).filter((item): item is StreamGuildOption => item !== null)
 }
@@ -284,15 +272,20 @@ export async function fetchStreamGuilds(): Promise<StreamGuildOption[]> {
 export function useStreamGuilds(accountIndex: number | null) {
   return useQuery({
     queryKey: streamKeys.guilds(accountIndex),
-    queryFn: fetchStreamGuilds,
+    queryFn: ({ signal }) => fetchStreamGuilds({ signal }),
     staleTime: 30_000,
     retry: createQueryRetry(1),
   })
 }
 
-export async function fetchStreamChannels(guildId: string): Promise<StreamChannelOption[]> {
+export async function fetchStreamChannels(
+  guildId: string,
+  options?: ApiRequestOptions,
+): Promise<StreamChannelOption[]> {
   const rec = asRecord(
-    await api.get<unknown>(`/api/stream/channels/${encodeURIComponent(guildId)}`),
+    await api.get<unknown>(`/api/stream/channels/${encodeURIComponent(guildId)}`, {
+      signal: options?.signal,
+    }),
   )
   const list = Array.isArray(rec.channels) ? rec.channels : []
   return list.map(normalizeChannel).filter((item): item is StreamChannelOption => item !== null)
@@ -302,7 +295,7 @@ export function useStreamChannels(accountIndex: number | null, guildId: string) 
   const trimmed = guildId.trim()
   return useQuery({
     queryKey: streamKeys.channels(accountIndex, trimmed),
-    queryFn: () => fetchStreamChannels(trimmed),
+    queryFn: ({ signal }) => fetchStreamChannels(trimmed, { signal }),
     enabled: DISCORD_SNOWFLAKE_RE.test(trimmed),
     staleTime: 15_000,
     retry: createQueryRetry(1),
@@ -344,8 +337,10 @@ function normalizeVideo(raw: unknown): StreamVideoItem | null {
   }
 }
 
-export async function fetchStreamVideos(): Promise<StreamVideosResponse> {
-  const rec = asRecord(await api.get<unknown>('/api/stream/videos'))
+export async function fetchStreamVideos(
+  options?: ApiRequestOptions,
+): Promise<StreamVideosResponse> {
+  const rec = asRecord(await api.get<unknown>('/api/stream/videos', { signal: options?.signal }))
   const list = Array.isArray(rec.videos) ? rec.videos : []
   return {
     maxUploadMb: Math.max(5, asNumber(rec.maxUploadMb, 100)),
@@ -356,7 +351,7 @@ export async function fetchStreamVideos(): Promise<StreamVideosResponse> {
 export function useStreamVideos() {
   return useQuery({
     queryKey: streamKeys.videos,
-    queryFn: fetchStreamVideos,
+    queryFn: ({ signal }) => fetchStreamVideos({ signal }),
     staleTime: 15_000,
     retry: createQueryRetry(1),
   })

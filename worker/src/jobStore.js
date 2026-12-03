@@ -4,6 +4,7 @@
  */
 
 const { nanoid } = require('nanoid');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { atomicWriteJson } = require('../../utils/atomicJson');
@@ -154,9 +155,88 @@ function remove(id) {
 
 // ── Process registry ──────────────────────────────────────────────────────────
 
+function killProcessTree(child) {
+    if (!child) return false;
+    const pid = child.pid;
+    if (typeof pid === 'number' && pid > 0) {
+        if (process.platform === 'win32') {
+            try {
+                const killer = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], {
+                    stdio: 'ignore',
+                    windowsHide: true,
+                });
+                if (typeof killer.unref === 'function') killer.unref();
+                killer.on('error', () => {
+                    try { child.kill('SIGKILL'); } catch {}
+                });
+                return true;
+            } catch {
+                try { child.kill('SIGKILL'); } catch {}
+                return true;
+            }
+        }
+        try {
+            process.kill(-pid, 'SIGKILL');
+            return true;
+        } catch (err) {
+            if (err && err.code === 'ESRCH') return false;
+        }
+    }
+    try {
+        child.kill('SIGKILL');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function registerProcess(jobId, child) { processes.set(jobId, child); }
 function unregisterProcess(jobId)      { processes.delete(jobId); }
 function getProcess(jobId)             { return processes.get(jobId) || null; }
+function killProcess(jobId) {
+    const child = processes.get(jobId);
+    processes.delete(jobId);
+    if (!child) return false;
+    return killProcessTree(child);
+}
+
+// ── AbortController & timeout registry ────────────────────────────────────────
+// Setiap job processing punya AbortController dan timeoutTimer terdaftar agar
+// cancel (/cancel) dan shutdown (stopAll) langsung membatalkan HTTP request
+// aktif dan membersihkan timer 15 menit tanpa menunggu timeout selesai.
+const abortControllers = new Map(); // Map<jobId, AbortController>
+const timeoutTimers = new Map();    // Map<jobId, NodeJS.Timeout>
+
+function registerAbortController(jobId, controller) {
+    if (controller) abortControllers.set(jobId, controller);
+    return controller;
+}
+function unregisterAbortController(jobId) { abortControllers.delete(jobId); }
+function getAbortController(jobId)        { return abortControllers.get(jobId) || null; }
+function getAbortSignal(jobId)            { return abortControllers.get(jobId)?.signal; }
+
+function registerJobTimeout(jobId, timer) {
+    clearJobTimeout(jobId);
+    if (timer) timeoutTimers.set(jobId, timer);
+}
+function clearJobTimeout(jobId) {
+    const timer = timeoutTimers.get(jobId);
+    timeoutTimers.delete(jobId);
+    if (timer) clearTimeout(timer);
+}
+
+function abortJob(jobId, reason) {
+    const controller = abortControllers.get(jobId);
+    abortControllers.delete(jobId);
+    clearJobTimeout(jobId);
+    if (controller && !controller.signal.aborted) {
+        try {
+            controller.abort(reason || new Error('Job dibatalkan'));
+        } catch {}
+        return true;
+    }
+    return false;
+}
 
 // ── Browser registry (#9) ─────────────────────────────────────────────────────
 // Playwright context per job (bukan browser — browser dipakai bersama/pool,
@@ -229,10 +309,40 @@ function stats() {
     };
 }
 
+// ── Shutdown ──────────────────────────────────────────────────────────────────
+
+async function stopAll() {
+    queue.length = 0;
+    const shutdownErr = new Error('Worker shutting down');
+
+    for (const jobId of Array.from(abortControllers.keys())) {
+        abortJob(jobId, shutdownErr);
+    }
+    for (const jobId of Array.from(timeoutTimers.keys())) {
+        clearJobTimeout(jobId);
+    }
+    for (const jobId of Array.from(processes.keys())) {
+        killProcess(jobId);
+    }
+
+    const browserClosures = [];
+    for (const jobId of Array.from(browsers.keys())) {
+        browserClosures.push(closeBrowser(jobId));
+    }
+    if (browserClosures.length > 0) {
+        await Promise.allSettled(browserClosures);
+    }
+
+    try { flushSnapshot(); } catch {}
+}
+
 module.exports = {
     create, get, getAll, patch, addLog, remove,
-    registerProcess, unregisterProcess, getProcess,
+    registerProcess, unregisterProcess, getProcess, killProcess, killProcessTree,
+    registerAbortController, unregisterAbortController, getAbortController, getAbortSignal, abortJob,
+    registerJobTimeout, clearJobTimeout,
     registerBrowser, unregisterBrowser, getBrowser, closeBrowser,
+    stopAll,
     flushSnapshot, scheduleSnapshot,
     dequeue, removeFromQueue, queueLength, incActive, decActive, getActive,
     cleanup, stats,

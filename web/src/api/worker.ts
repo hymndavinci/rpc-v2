@@ -47,9 +47,9 @@ function isUnconfigured(message: string): boolean {
   return /WORKER_(URL|SECRET)/i.test(message)
 }
 
-async function fetchHealth(): Promise<WorkerHealthState> {
+async function fetchHealth(signal?: AbortSignal): Promise<WorkerHealthState> {
   try {
-    const data = await api.get<WorkerHealthData>('/api/worker/health')
+    const data = await api.get<WorkerHealthData>('/api/worker/health', { signal })
     if (data.status === 'online') return { state: 'healthy', data }
     return {
       state: 'down',
@@ -67,9 +67,10 @@ async function fetchHealth(): Promise<WorkerHealthState> {
 export function useWorkerHealth() {
   return useQuery({
     queryKey: ['worker', 'health'],
-    queryFn: fetchHealth,
+    queryFn: ({ signal }) => fetchHealth(signal),
     retry: false,
-    refetchInterval: JOBS_POLL_MS,
+    refetchInterval: (query) =>
+      query.state.data?.state === 'unconfigured' ? false : JOBS_POLL_MS,
   })
 }
 
@@ -81,12 +82,13 @@ export function jobsQueryString(filters: WorkerJobFilters): string {
   return qs ? `?${qs}` : ''
 }
 
-export function useWorkerJobs(filters: WorkerJobFilters) {
+export function useWorkerJobs(filters: WorkerJobFilters, enabled = true) {
   return useQuery({
     queryKey: ['worker', 'jobs', 'list', filters],
-    queryFn: () =>
-      api.get<{ jobs?: WorkerJob[] }>(`/api/worker/jobs${jobsQueryString(filters)}`),
-    refetchInterval: JOBS_POLL_MS,
+    queryFn: ({ signal }) =>
+      api.get<{ jobs?: WorkerJob[] }>(`/api/worker/jobs${jobsQueryString(filters)}`, { signal }),
+    enabled,
+    refetchInterval: enabled ? JOBS_POLL_MS : false,
     retry: queryRetry,
   })
 }
@@ -94,7 +96,10 @@ export function useWorkerJobs(filters: WorkerJobFilters) {
 export function useWorkerJob(jobId: string | null) {
   return useQuery({
     queryKey: ['worker', 'jobs', 'detail', jobId],
-    queryFn: () => api.get<{ job: WorkerJob }>(`/api/worker/jobs/${encodeURIComponent(jobId ?? '')}`),
+    queryFn: ({ signal }) =>
+      api.get<{ job: WorkerJob }>(`/api/worker/jobs/${encodeURIComponent(jobId ?? '')}`, {
+        signal,
+      }),
     enabled: jobId !== null,
     staleTime: 2_000,
     refetchInterval: (query) => {

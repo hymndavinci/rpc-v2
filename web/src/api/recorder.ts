@@ -1,12 +1,20 @@
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import {
+  asNonEmptyStringList,
+  asNumber,
+  asRecord,
+  asString,
+  optionalString,
+} from './normalize'
 
 export function recorderQueryKey(accountIndex: number | null) {
   return ['recorder', 'status', accountIndex] as const
 }
 
-/** Active polling every 3s; slows to 8s while the tab is hidden. */
+/** Active polling every 3s; slows while idle or hidden. */
 export const RECORDER_POLL_ACTIVE_MS = 3_000
-export const RECORDER_POLL_HIDDEN_MS = 8_000
+export const RECORDER_POLL_IDLE_MS = 12_000
+export const RECORDER_POLL_HIDDEN_MS = 10_000
 
 export interface RecordingMeta {
   number: number
@@ -49,22 +57,6 @@ export interface RecorderStatus {
   mutedUserIds: string[]
   voiceMembers: VoiceMember[]
   recordings: RecordingMeta[]
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function normalizeRecording(raw: unknown): RecordingMeta {
@@ -115,9 +107,7 @@ function normalizeStatus(raw: unknown): RecorderStatus {
     guildIcon: asString(rec.guildIcon),
     recordingTime: Math.max(0, asNumber(rec.recordingTime)),
     ignoreBots: typeof rec.ignoreBots === 'boolean' ? rec.ignoreBots : true,
-    mutedUserIds: Array.isArray(rec.mutedUserIds)
-      ? rec.mutedUserIds.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-      : [],
+    mutedUserIds: asNonEmptyStringList(rec.mutedUserIds),
     voiceMembers: Array.isArray(rec.voiceMembers)
       ? rec.voiceMembers.map(normalizeVoiceMember).filter((m) => m.id !== '')
       : [],
@@ -125,8 +115,12 @@ function normalizeStatus(raw: unknown): RecorderStatus {
   }
 }
 
-export async function fetchRecorderStatus(): Promise<RecorderStatus> {
-  return normalizeStatus(await api.get<unknown>('/api/recorder/status'))
+export async function fetchRecorderStatus(
+  options?: ApiRequestOptions,
+): Promise<RecorderStatus> {
+  return normalizeStatus(
+    await api.get<unknown>('/api/recorder/status', { signal: options?.signal }),
+  )
 }
 
 /** GET /api/recorder/download?filename=… — streams the capture as a file

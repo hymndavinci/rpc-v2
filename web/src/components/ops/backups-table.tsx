@@ -70,8 +70,8 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
           <Table.Content aria-label="Backups" selectionMode="none">
             <Table.Header>
               <Table.Column isRowHeader>Name</Table.Column>
-              <Table.Column className="text-end">Size</Table.Column>
-              <Table.Column>Modified</Table.Column>
+              <Table.Column className="hidden text-end sm:table-cell">Size</Table.Column>
+              <Table.Column className="hidden sm:table-cell">Modified</Table.Column>
               <Table.Column className="w-24">
                 <span className="sr-only">Actions</span>
               </Table.Column>
@@ -84,10 +84,10 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
                       {backup.name}
                     </span>
                   </Table.Cell>
-                  <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+                  <Table.Cell className="hidden whitespace-nowrap text-right font-mono text-xs sm:table-cell">
                     {backup.sizeHuman ?? '—'}
                   </Table.Cell>
-                  <Table.Cell className="whitespace-nowrap text-muted-foreground">
+                  <Table.Cell className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
                     {formatDateTime(backup.modifiedAt)}
                   </Table.Cell>
                   <Table.Cell>

@@ -3,7 +3,7 @@ import { useSession } from '@/api/session'
 import { useLatency } from '@/api/home'
 import { cn } from '@/lib/utils'
 
-import { PRESENCE_STATUSES, resolveStatus } from './status-badge'
+import { PRESENCE_STATUSES, resolveStatus } from './status-meta'
 
 /** Avatar + name + live presence dot, mirroring the legacy identity block. */
 export function PresenceIdentity() {

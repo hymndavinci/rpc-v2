@@ -59,7 +59,7 @@ export interface UptimeMonitor {
 export function useLatency(accountIndex: number | null) {
   return useQuery({
     queryKey: latencyQueryKey(accountIndex),
-    queryFn: () => api.get<LatencyResponse>('/api/latency'),
+    queryFn: ({ signal }) => api.get<LatencyResponse>('/api/latency', { signal }),
     refetchInterval: 5_000,
     retry: queryRetry,
   })
@@ -68,7 +68,7 @@ export function useLatency(accountIndex: number | null) {
 export function useLogs() {
   return useQuery({
     queryKey: LOGS_QUERY_KEY,
-    queryFn: () => api.get<LogEntry[]>('/api/logs'),
+    queryFn: ({ signal }) => api.get<LogEntry[]>('/api/logs', { signal }),
     // Live log panel: legacy dashboard re-pulled /api/logs every 5 s.
     refetchInterval: 5_000,
     retry: queryRetry,
@@ -78,7 +78,7 @@ export function useLogs() {
 export function useUptimeMonitors() {
   return useQuery({
     queryKey: UPTIME_QUERY_KEY,
-    queryFn: () => api.get<UptimeMonitor[]>('/api/uptime'),
+    queryFn: ({ signal }) => api.get<UptimeMonitor[]>('/api/uptime', { signal }),
     refetchInterval: 30_000,
     retry: queryRetry,
   })

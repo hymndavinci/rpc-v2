@@ -10,6 +10,7 @@ try { workerClient = require('../utils/workerClient'); } catch (_) { workerClien
 const lastPresenceFingerprints = new Map();
 const lastRpcUpdateLogs = new Map();
 let workerHealthCache = { at: 0, status: 'OFF', ms: 'N/A' };
+let workerHealthInFlight = null;
 
 function envBool(name, fallback = false) {
     const raw = process.env[name];
@@ -105,6 +106,7 @@ const defaultData = {
     smallImage: '',
     smallText: '',
     button1Text: '',
+    button1Url: '',
     button2Text: '',
     button2Url: '',
     enableProgressBar: false,
@@ -169,8 +171,12 @@ function isExternalURL(url) {
     return url && (url.startsWith('http://') || url.startsWith('https://'));
 }
 
-// Cache hasil resolve external image per akun supaya nggak spam API tiap heartbeat
-const imageCaches = new Map(); // key: accountIndex -> Map
+// Cache hasil resolve external image per akun supaya nggak spam API tiap heartbeat.
+// Negative cache (5 menit) mencegah URL gambar yang gagal di-resolve terus-menerus
+// memicu request gagal ke Discord di tiap tick heartbeat.
+const IMAGE_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const imageCaches = new Map(); // key: accountIndex -> Map<url, resolvedPath>
+const imageFailureCaches = new Map(); // key: accountIndex -> Map<url, failedAtMs>
 
 function getImageCache(accountIndex) {
     const key = accountIndex || 1;
@@ -178,10 +184,25 @@ function getImageCache(accountIndex) {
     return imageCaches.get(key);
 }
 
+function getImageFailureCache(accountIndex) {
+    const key = accountIndex || 1;
+    if (!imageFailureCaches.has(key)) imageFailureCaches.set(key, new Map());
+    return imageFailureCaches.get(key);
+}
+
+function isNegativelyCached(failureCache, url, now = Date.now()) {
+    if (!failureCache.has(url)) return false;
+    const failedAt = failureCache.get(url);
+    if (now - failedAt < IMAGE_NEGATIVE_CACHE_TTL_MS) return true;
+    failureCache.delete(url);
+    return false;
+}
+
 // Clear cache kalau RPC data berubah (ganti image URL)
 function clearImageCache(accountIndex) {
     const key = accountIndex || 1;
     if (imageCaches.has(key)) imageCaches.get(key).clear();
+    if (imageFailureCaches.has(key)) imageFailureCaches.get(key).clear();
 }
 
 async function resolveImages(largeImage, smallImage, appId, client, accountIndex) {
@@ -189,12 +210,16 @@ async function resolveImages(largeImage, smallImage, appId, client, accountIndex
     if (!appId || !client || !client.user) return result;
 
     const imageCache = getImageCache(accountIndex);
+    const failureCache = getImageFailureCache(accountIndex);
+    const now = Date.now();
     const toResolve = [];
     const keys = [];
 
     if (largeImage && isExternalURL(largeImage)) {
         if (imageCache.has(largeImage)) {
             result.large = imageCache.get(largeImage);
+        } else if (isNegativelyCached(failureCache, largeImage, now)) {
+            result.large = null;
         } else {
             toResolve.push(largeImage);
             keys.push('large');
@@ -203,6 +228,8 @@ async function resolveImages(largeImage, smallImage, appId, client, accountIndex
     if (smallImage && isExternalURL(smallImage) && toResolve.length < 2) {
         if (imageCache.has(smallImage)) {
             result.small = imageCache.get(smallImage);
+        } else if (isNegativelyCached(failureCache, smallImage, now)) {
+            result.small = null;
         } else {
             toResolve.push(smallImage);
             keys.push('small');
@@ -213,13 +240,31 @@ async function resolveImages(largeImage, smallImage, appId, client, accountIndex
 
     try {
         const assets = await RichPresence.getExternal(client, appId, ...toResolve);
-        assets.forEach((asset, i) => {
-            const resolved = `mp:${asset.external_asset_path}`;
-            result[keys[i]] = resolved;
-            imageCache.set(toResolve[i], resolved);
+        const resolvedList = Array.isArray(assets) ? assets : [];
+        const resolvedUrls = [];
+        const failedAt = Date.now();
+        toResolve.forEach((url, i) => {
+            const asset = resolvedList[i];
+            if (asset && asset.external_asset_path) {
+                const resolved = `mp:${asset.external_asset_path}`;
+                result[keys[i]] = resolved;
+                imageCache.set(url, resolved);
+                failureCache.delete(url);
+                resolvedUrls.push(url);
+            } else {
+                result[keys[i]] = null;
+                failureCache.set(url, failedAt);
+            }
         });
-        console.log(`[RPC] External image(s) resolved: ${toResolve.join(', ')}`);
+        if (resolvedUrls.length > 0) {
+            console.log(`[RPC] External image(s) resolved: ${resolvedUrls.join(', ')}`);
+        }
     } catch (err) {
+        const failedAt = Date.now();
+        toResolve.forEach((url, i) => {
+            result[keys[i]] = null;
+            failureCache.set(url, failedAt);
+        });
         console.error('[RPC] Failed to resolve external images:', err.message);
     }
 
@@ -244,25 +289,37 @@ function safeText(value, maxLen = 128) {
 async function getWorkerContext() {
     const now = Date.now();
     if (now - workerHealthCache.at < 25_000) return workerHealthCache;
+    if (workerHealthInFlight) return workerHealthInFlight;
 
     if (!workerClient || !workerClient.isConfigured || !workerClient.isConfigured()) {
         workerHealthCache = { at: now, status: 'OFF', ms: 'N/A' };
         return workerHealthCache;
     }
 
-    const started = Date.now();
-    try {
-        const health = await Promise.race([
-            workerClient.getHealth(),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4_000))
-        ]);
-        const ms = Date.now() - started;
-        const online = health && health.success !== false;
-        workerHealthCache = { at: now, status: online ? 'ON' : 'OFF', ms: `${ms}ms` };
-    } catch (_) {
-        workerHealthCache = { at: now, status: 'OFF', ms: 'N/A' };
-    }
-    return workerHealthCache;
+    workerHealthInFlight = (async () => {
+        const started = Date.now();
+        let timer = null;
+        try {
+            const health = await Promise.race([
+                workerClient.getHealth(),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('timeout')), 4_000);
+                    if (typeof timer.unref === 'function') timer.unref();
+                })
+            ]);
+            const ms = Date.now() - started;
+            const online = health && health.success !== false;
+            workerHealthCache = { at: Date.now(), status: online ? 'ON' : 'OFF', ms: `${ms}ms` };
+        } catch {
+            workerHealthCache = { at: Date.now(), status: 'OFF', ms: 'N/A' };
+        } finally {
+            if (timer) clearTimeout(timer);
+            workerHealthInFlight = null;
+        }
+        return workerHealthCache;
+    })();
+
+    return workerHealthInFlight;
 }
 
 function countConfiguredAccounts() {
@@ -530,9 +587,14 @@ async function setPresence(client, data, accountIndex) {
 }
 
 module.exports = {
+    defaultData,
+    IMAGE_NEGATIVE_CACHE_TTL_MS,
     loadData,
     saveData,
     setPresence,
+    resolveImages,
+    clearImageCache,
+    getWorkerContext,
     renderTemplate,
     buildTemplateContext,
     loadPresets,

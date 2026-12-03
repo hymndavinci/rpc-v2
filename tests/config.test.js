@@ -57,7 +57,27 @@ test('validate() melaporkan secret & APP_USER yang hilang (tanpa throw)', () => 
     assert.ok(warnings.some((w) => w.includes('LAVALINK')), warnings.join('; '));
 });
 
-test('parseTrustProxyEnv memparsing nilai TRUST_PROXY dengan aman', () => {
+test('parseTrustProxy & parseTrustProxyEnv memparsing nilai TRUST_PROXY dengan aman', () => {
+    assert.equal(config.parseTrustProxy(undefined), false);
+    assert.equal(config.parseTrustProxy(''), false);
+    assert.equal(config.parseTrustProxy('false'), false);
+    assert.equal(config.parseTrustProxy('0'), false);
+    assert.equal(config.parseTrustProxy('no'), false);
+    assert.equal(config.parseTrustProxy('off'), false);
+    assert.equal(config.parseTrustProxy('true'), 1);
+    assert.equal(config.parseTrustProxy('1'), 1);
+    assert.equal(config.parseTrustProxy('yes'), 1);
+    assert.equal(config.parseTrustProxy('on'), 1);
+    assert.equal(config.parseTrustProxy('loopback'), 'loopback');
+    assert.equal(config.parseTrustProxy('LINKLOCAL'), 'linklocal');
+    assert.equal(config.parseTrustProxy('uniquelocal'), 'uniquelocal');
+    assert.equal(config.parseTrustProxy('2'), 2);
+    assert.equal(config.parseTrustProxy(3), 3);
+    assert.equal(config.parseTrustProxy(0), false);
+    assert.equal(config.parseTrustProxy(true), 1);
+    assert.equal(config.parseTrustProxy(false), false);
+    assert.equal(config.parseTrustProxy('127.0.0.1, 10.0.0.0/8'), '127.0.0.1, 10.0.0.0/8');
+
     const prev = process.env.TRUST_PROXY;
     try {
         delete process.env.TRUST_PROXY;

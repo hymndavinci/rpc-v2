@@ -30,10 +30,12 @@ const path = require('path');
 const { atomicWriteJson } = require('./atomicJson');
 
 const DEFAULT_DEBOUNCE_MS = 1000;
+const DEFAULT_MAX_BACKOFF_MS = 60_000;
 
 // Registry: satu store per path absolut, supaya dua modul yang membuka file
 // yang sama (mis. rpcManager + dashboard) berbagi cache yang sama.
 const stores = new Map();
+const storeMeta = new WeakMap();
 
 function clone(value) {
     if (value === undefined) return undefined;
@@ -52,6 +54,7 @@ function createStore(filePath, options = {}) {
     const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     const retryMs = options.retryMs ?? 3000;
     const maxRetries = options.maxRetries ?? 5;
+    const maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     const normalize = typeof options.normalize === 'function' ? options.normalize : null;
     const onError = typeof options.onError === 'function' ? options.onError : null;
 
@@ -141,12 +144,21 @@ function createStore(filePath, options = {}) {
             return true;
         } catch (err) {
             report(err);
-            if (dirty && retryCount < maxRetries) {
+            if (dirty) {
                 retryCount++;
+                let delayMs = retryMs;
+                if (retryCount > maxRetries) {
+                    const overflow = retryCount - maxRetries;
+                    const factor = Math.pow(2, Math.min(overflow, 10));
+                    delayMs = Math.min(maxBackoffMs, Math.max(retryMs, retryMs * factor));
+                    console.error(
+                        `[jsonStore] ${path.basename(file)}: maxRetries (${maxRetries}) reached while dirty; retrying in ${delayMs}ms (attempt #${retryCount})`
+                    );
+                }
                 timer = setTimeout(() => {
                     timer = null;
                     flush();
-                }, retryMs);
+                }, delayMs);
                 if (typeof timer.unref === 'function') timer.unref();
             }
             return false;
@@ -164,7 +176,7 @@ function createStore(filePath, options = {}) {
         if (typeof timer.unref === 'function') timer.unref();
     }
 
-    return {
+    const store = {
         file,
 
         /** Deep clone dari nilai tersimpan (aman dimutasi pemanggil). */
@@ -228,11 +240,23 @@ function createStore(filePath, options = {}) {
             return dirty;
         },
     };
+    storeMeta.set(store, { debounceMs });
+    return store;
 }
 
 function getStore(filePath, options = {}) {
     const key = path.resolve(filePath);
-    if (!stores.has(key)) stores.set(key, createStore(key, options));
+    if (!stores.has(key)) {
+        stores.set(key, createStore(key, options));
+    } else if (options && options.debounceMs !== undefined) {
+        const existing = stores.get(key);
+        const meta = storeMeta.get(existing);
+        if (meta && meta.debounceMs !== options.debounceMs) {
+            console.warn(
+                `[jsonStore] Conflicting debounceMs for ${path.basename(key)}: existing=${meta.debounceMs}ms, requested=${options.debounceMs}ms (keeping existing)`
+            );
+        }
+    }
     return stores.get(key);
 }
 

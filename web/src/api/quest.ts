@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { api, createQueryRetry } from './client'
+import { api, createQueryRetry, type ApiRequestOptions } from './client'
+import { asRecord, asStringList, asTrimmedString, optionalNumber } from './normalize'
 
 /**
  * Legacy paths on purpose: the quest router registers these without the
@@ -19,7 +20,8 @@ export function questQueryKey(accountIndex: number | null) {
 }
 
 const POLL_ACTIVE_MS = 3_000
-const POLL_HIDDEN_MS = 8_000
+const POLL_IDLE_MS = 12_000
+const POLL_HIDDEN_MS = 10_000
 
 export type QuestCardStatus = 'active' | 'completed' | 'failed' | 'unknown'
 
@@ -45,22 +47,12 @@ export interface QuestStatusData {
   accountId?: string
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
-}
-
-function asStringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
+function trimmedOptional(value: unknown): string | undefined {
+  return asTrimmedString(value) || undefined
 }
 
 function toCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+  return optionalNumber(value) ?? undefined
 }
 
 function normalizeStatus(rawStatus: unknown, completed?: boolean): QuestCardStatus {
@@ -80,12 +72,12 @@ function normalizeQuest(item: unknown, index: number): QuestCard | null {
   const messages = asRecord(config.messages)
   const application = asRecord(config.application)
 
-  const id = asString(body.id) ?? asString(body.questId) ?? `quest-${index}`
+  const id = trimmedOptional(body.id) ?? trimmedOptional(body.questId) ?? `quest-${index}`
   const name =
-    asString(messages.quest_name) ??
-    asString(application.name) ??
-    asString(body.name) ??
-    asString(body.title) ??
+    trimmedOptional(messages.quest_name) ??
+    trimmedOptional(application.name) ??
+    trimmedOptional(body.name) ??
+    trimmedOptional(body.title) ??
     id
 
   // Progress may arrive as `{current,target}` or a Discord-like
@@ -117,9 +109,9 @@ function normalizeQuest(item: unknown, index: number): QuestCard | null {
     id,
     name,
     reward:
-      asString(body.rewardName) ??
-      asString(asRecord(body.reward).name) ??
-      asString(body.reward),
+      trimmedOptional(body.rewardName) ??
+      trimmedOptional(asRecord(body.reward).name) ??
+      trimmedOptional(body.reward),
     status: normalizeStatus(body.status, body.completed === true),
     progress:
       percent !== undefined || (current !== undefined && target !== undefined)
@@ -146,23 +138,26 @@ function normalizeQuestStatus(raw: unknown): QuestStatusData {
       .map(normalizeQuest)
       .filter((quest): quest is QuestCard => quest !== null),
     logs: asStringList(body.logs),
-    accountId: asString(body.accountId ?? body.account_id ?? body.token),
+    accountId: trimmedOptional(body.accountId ?? body.account_id ?? body.token),
   }
 }
 
-export async function fetchQuestStatus(): Promise<QuestStatusData> {
-  return normalizeQuestStatus(await api.get('/api/quests'))
+export async function fetchQuestStatus(options?: ApiRequestOptions): Promise<QuestStatusData> {
+  return normalizeQuestStatus(await api.get('/api/quests', { signal: options?.signal }))
 }
 
 /**
- * Fast heartbeat while visible, slowed while hidden — mirrors the legacy
- * dashboard cadence without ever fully stopping.
+ * Fast heartbeat while running, slowed when idle, and paused in background tabs when idle.
  */
 export function useQuestStatus(pollHidden: boolean, accountIndex: number | null) {
   return useQuery({
     queryKey: questQueryKey(accountIndex),
-    queryFn: fetchQuestStatus,
-    refetchInterval: pollHidden ? POLL_HIDDEN_MS : POLL_ACTIVE_MS,
+    queryFn: ({ signal }) => fetchQuestStatus({ signal }),
+    refetchInterval: (query) => {
+      const running = query.state.data?.isRunning === true
+      if (pollHidden) return running ? POLL_HIDDEN_MS : false
+      return running ? POLL_ACTIVE_MS : POLL_IDLE_MS
+    },
     refetchIntervalInBackground: true,
     retry: createQueryRetry(1),
   })

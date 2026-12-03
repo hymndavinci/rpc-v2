@@ -102,7 +102,7 @@ export interface DebugRoutes {
 export function useSysinfo() {
   return useQuery({
     queryKey: ['sysinfo'],
-    queryFn: () => api.get<Sysinfo>('/api/sysinfo'),
+    queryFn: ({ signal }) => api.get<Sysinfo>('/api/sysinfo', { signal }),
     refetchInterval: 5_000,
     retry: queryRetry,
   })
@@ -111,7 +111,7 @@ export function useSysinfo() {
 export function useOpsStatus() {
   return useQuery({
     queryKey: ['ops', 'status'],
-    queryFn: () => api.get<OpsStatus>('/api/ops/status'),
+    queryFn: ({ signal }) => api.get<OpsStatus>('/api/ops/status', { signal }),
     refetchInterval: 30_000,
     retry: queryRetry,
   })
@@ -120,7 +120,7 @@ export function useOpsStatus() {
 export function useDebugRuntime(enabled: boolean) {
   return useQuery({
     queryKey: ['debug', 'runtime'],
-    queryFn: () => api.get<DebugRuntime>('/api/debug/runtime'),
+    queryFn: ({ signal }) => api.get<DebugRuntime>('/api/debug/runtime', { signal }),
     enabled,
     staleTime: 30_000,
     retry: false,
@@ -130,7 +130,7 @@ export function useDebugRuntime(enabled: boolean) {
 export function useDebugRoutes(enabled: boolean) {
   return useQuery({
     queryKey: ['debug', 'routes'],
-    queryFn: () => api.get<DebugRoutes>('/api/debug/routes'),
+    queryFn: ({ signal }) => api.get<DebugRoutes>('/api/debug/routes', { signal }),
     enabled,
     staleTime: 60_000,
     retry: false,

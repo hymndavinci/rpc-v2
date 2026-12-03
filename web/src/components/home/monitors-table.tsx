@@ -69,9 +69,9 @@ export function MonitorsTable({
         <Table.Content aria-label="Uptime monitors" selectionMode="none">
           <Table.Header>
             <Table.Column isRowHeader>Name</Table.Column>
-            <Table.Column>URL</Table.Column>
-            <Table.Column className="text-right">Interval</Table.Column>
-            <Table.Column className="text-right">Avg</Table.Column>
+            <Table.Column className="hidden md:table-cell">URL</Table.Column>
+            <Table.Column className="hidden text-right sm:table-cell">Interval</Table.Column>
+            <Table.Column className="hidden text-right sm:table-cell">Avg</Table.Column>
             <Table.Column>Status</Table.Column>
             <Table.Column>
               <span className="sr-only">Actions</span>
@@ -83,7 +83,7 @@ export function MonitorsTable({
                 <Table.Cell className="max-w-40 truncate font-medium">
                   {monitor.name}
                 </Table.Cell>
-                <Table.Cell className="max-w-48">
+                <Table.Cell className="hidden max-w-48 md:table-cell">
                   <span
                     className="block truncate font-mono text-xs text-muted-foreground"
                     title={monitor.url}
@@ -91,10 +91,10 @@ export function MonitorsTable({
                     {monitor.url}
                   </span>
                 </Table.Cell>
-                <Table.Cell className="text-right font-mono text-xs tabular-nums">
+                <Table.Cell className="hidden text-right font-mono text-xs tabular-nums sm:table-cell">
                   {monitor.interval}s
                 </Table.Cell>
-                <Table.Cell className="text-right font-mono text-xs tabular-nums">
+                <Table.Cell className="hidden text-right font-mono text-xs tabular-nums sm:table-cell">
                   {monitor.stats?.avgMs != null ? `${monitor.stats.avgMs} ms` : '—'}
                 </Table.Cell>
                 <Table.Cell>

@@ -1,4 +1,12 @@
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import {
+  asBoolean,
+  asNonEmptyStringList,
+  asNumber,
+  asRecord,
+  asString,
+  optionalString,
+} from './normalize'
 
 export type LoopMode = 'none' | 'track' | 'queue'
 
@@ -47,9 +55,10 @@ export interface ChannelOption {
   name: string
 }
 
-/** Active polling every 3s; slows down while the tab is hidden (old behavior, scaled). */
+/** Active polling every 3s; slows while idle or hidden. */
 export const MUSIC_POLL_ACTIVE_MS = 3_000
-export const MUSIC_POLL_HIDDEN_MS = 9_000
+export const MUSIC_POLL_IDLE_MS = 12_000
+export const MUSIC_POLL_HIDDEN_MS = 12_000
 
 export const FALLBACK_COVER = 'https://i.imgur.com/2ce2t5e.png'
 
@@ -59,28 +68,6 @@ export const musicKeys = {
   channels: (accountIndex: number | null, guildId: string) =>
     ['music', 'channels', accountIndex, guildId] as const,
   playlists: (accountIndex: number | null) => ['music', 'playlists', accountIndex] as const,
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
-    : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function asBool(value: unknown, fallback = false): boolean {
-  return typeof value === 'boolean' ? value : fallback
 }
 
 function normalizeTrack(raw: unknown): TrackInfo {
@@ -115,18 +102,18 @@ function normalizeLoop(value: unknown): LoopMode {
 
 function normalizeStatus(raw: unknown): MusicStatus {
   const rec = asRecord(raw)
-  const isPlaying = asBool(rec.isPlaying)
+  const isPlaying = asBoolean(rec.isPlaying)
   const history = Array.isArray(rec.history) ? normalizeTracks(rec.history) : null
   const hasTrack = rec.nowPlaying !== null && rec.nowPlaying !== undefined
 
   return {
-    connected: asBool(rec.connected, true),
+    connected: asBoolean(rec.connected, true),
     isPlaying,
     // Prefer the backend's explicit flag; otherwise a loaded but silent
     // track is paused, and no track at all is not.
     paused:
       typeof rec.paused === 'boolean' ? rec.paused : !isPlaying && hasTrack,
-    isConnectedToVoice: isPlaying || asBool(rec.isConnectedToVoice),
+    isConnectedToVoice: isPlaying || asBoolean(rec.isConnectedToVoice),
     activeGuildId: optionalString(rec.activeGuildId),
     guildName: asString(rec.guildName, 'No guild'),
     guildIcon: optionalString(rec.guildIcon),
@@ -136,21 +123,21 @@ function normalizeStatus(raw: unknown): MusicStatus {
     duration: Math.max(0, asNumber(rec.duration)),
     volume: asNumber(rec.volume, 100),
     loop: normalizeLoop(rec.loop),
-    autoplay: asBool(rec.autoplay),
-    isMuted: asBool(rec.isMuted),
-    isDeafened: asBool(rec.isDeafened),
+    autoplay: asBoolean(rec.autoplay),
+    isMuted: asBoolean(rec.isMuted),
+    isDeafened: asBoolean(rec.isDeafened),
     queue: normalizeTracks(rec.queue),
     queueCount: asNumber(rec.queueCount, normalizeTracks(rec.queue).length),
     history,
   }
 }
 
-export async function fetchMusicStatus(): Promise<MusicStatus> {
-  return normalizeStatus(await api.get<unknown>('/api/music/status'))
+export async function fetchMusicStatus(options?: ApiRequestOptions): Promise<MusicStatus> {
+  return normalizeStatus(await api.get<unknown>('/api/music/status', { signal: options?.signal }))
 }
 
-export async function fetchGuilds(): Promise<GuildOption[]> {
-  const raw = await api.get<unknown>('/api/discord/guilds')
+export async function fetchGuilds(options?: ApiRequestOptions): Promise<GuildOption[]> {
+  const raw = await api.get<unknown>('/api/discord/guilds', { signal: options?.signal })
   if (!Array.isArray(raw)) return []
   return raw
     .map((entry): GuildOption => {
@@ -164,9 +151,13 @@ export async function fetchGuilds(): Promise<GuildOption[]> {
     .filter((guild) => guild.id !== '')
 }
 
-export async function fetchVoiceChannels(guildId: string): Promise<ChannelOption[]> {
+export async function fetchVoiceChannels(
+  guildId: string,
+  options?: ApiRequestOptions,
+): Promise<ChannelOption[]> {
   const raw = await api.get<unknown>(
     `/api/discord/channels/${encodeURIComponent(guildId)}`,
+    { signal: options?.signal },
   )
   if (!Array.isArray(raw)) return []
   return raw
@@ -177,11 +168,9 @@ export async function fetchVoiceChannels(guildId: string): Promise<ChannelOption
     .filter((channel) => channel.id !== '')
 }
 
-export async function fetchPlaylistNames(): Promise<string[]> {
-  const raw = await api.get<unknown>('/api/music/playlists')
-  const list = asRecord(raw).playlists
-  if (!Array.isArray(list)) return []
-  return list.filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+export async function fetchPlaylistNames(options?: ApiRequestOptions): Promise<string[]> {
+  const raw = await api.get<unknown>('/api/music/playlists', { signal: options?.signal })
+  return asNonEmptyStringList(asRecord(raw).playlists)
 }
 
 export function musicAction<T>(path: string, body: Record<string, unknown>) {

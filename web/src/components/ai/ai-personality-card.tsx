@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog'
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
 
 interface AiPersonalityCardProps {
@@ -90,7 +91,7 @@ export function AiPersonalityCard({ config, saving, onSave }: AiPersonalityCardP
     form.personality !== serverForm.personality ||
     form.rules !== serverForm.rules
 
-  useUnsavedChanges(isDirty)
+  const unsavedPrompt = useUnsavedChanges(isDirty)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -212,6 +213,7 @@ export function AiPersonalityCard({ config, saving, onSave }: AiPersonalityCardP
           </div>
         </form>
       </CardContent>
+      <UnsavedChangesDialog prompt={unsavedPrompt} />
     </Card>
   )
 }

@@ -1,4 +1,5 @@
-import { api } from './client'
+import { api, type ApiRequestOptions } from './client'
+import { asRecord, asString, optionalString } from './normalize'
 
 export function welcomerQueryKey(accountIndex: number | null) {
   return ['welcomer', accountIndex] as const
@@ -44,10 +45,6 @@ const DEFAULT_CONFIG: WelcomerConfig = {
   cardMessage: 'WELCOME TO {server}\n{user}\nMember #{count}',
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
 function normalizeWelcomeType(value: unknown): WelcomeType {
   return value === 'text' ? 'text' : 'card'
 }
@@ -55,15 +52,10 @@ function normalizeWelcomeType(value: unknown): WelcomeType {
 function normalizeConfig(raw: unknown): WelcomerConfig {
   const body = asRecord(raw)
   return {
-    textcolor:
-      typeof body.textcolor === 'string' && body.textcolor.trim() !== ''
-        ? body.textcolor
-        : DEFAULT_CONFIG.textcolor,
+    textcolor: optionalString(body.textcolor) ?? DEFAULT_CONFIG.textcolor,
     welcomeType: normalizeWelcomeType(body.welcomeType),
-    textMessage:
-      typeof body.textMessage === 'string' ? body.textMessage : DEFAULT_CONFIG.textMessage,
-    cardMessage:
-      typeof body.cardMessage === 'string' ? body.cardMessage : DEFAULT_CONFIG.cardMessage,
+    textMessage: asString(body.textMessage, DEFAULT_CONFIG.textMessage),
+    cardMessage: asString(body.cardMessage, DEFAULT_CONFIG.cardMessage),
   }
 }
 
@@ -72,24 +64,23 @@ function normalizeSetups(raw: unknown): WelcomerSetup[] {
   return raw
     .map((item): WelcomerSetup => {
       const body = asRecord(item)
-      const icon = typeof body.icon === 'string' && body.icon.trim() !== '' ? body.icon : undefined
       return {
         ...normalizeConfig(body),
-        guildId: typeof body.guildId === 'string' ? body.guildId : '',
-        guildName: typeof body.guildName === 'string' ? body.guildName : 'Unknown server',
-        icon,
-        channelId: typeof body.channelId === 'string' ? body.channelId : '',
-        channelName: typeof body.channelName === 'string' ? body.channelName : 'unknown-channel',
-        template: typeof body.template === 'string' ? body.template : 'custom',
-        background: typeof body.background === 'string' ? body.background : '',
+        guildId: asString(body.guildId),
+        guildName: asString(body.guildName, 'Unknown server'),
+        icon: optionalString(body.icon) ?? undefined,
+        channelId: asString(body.channelId),
+        channelName: asString(body.channelName, 'unknown-channel'),
+        template: asString(body.template, 'custom'),
+        background: asString(body.background),
       }
     })
     .filter((setup) => setup.guildId !== '' && setup.channelId !== '')
 }
 
 /** GET /api/welcomer — `{ setups: [...], config }` with per-guild enrichment. */
-export async function fetchWelcomer(): Promise<WelcomerData> {
-  const body = asRecord(await api.get('/api/welcomer'))
+export async function fetchWelcomer(options?: ApiRequestOptions): Promise<WelcomerData> {
+  const body = asRecord(await api.get('/api/welcomer', { signal: options?.signal }))
   return {
     setups: normalizeSetups(body.setups),
     config: normalizeConfig(body.config),
@@ -102,8 +93,8 @@ function normalizeGuilds(raw: unknown): GuildOption[] {
     .map((item): GuildOption => {
       const body = asRecord(item)
       return {
-        id: typeof body.id === 'string' ? body.id : '',
-        name: typeof body.name === 'string' ? body.name : 'Unknown server',
+        id: asString(body.id),
+        name: asString(body.name, 'Unknown server'),
         icon: typeof body.icon === 'string' ? body.icon : undefined,
       }
     })
@@ -111,8 +102,8 @@ function normalizeGuilds(raw: unknown): GuildOption[] {
 }
 
 /** GET /api/discord/guilds — servers of the active account. */
-export async function fetchGuilds(): Promise<GuildOption[]> {
-  return normalizeGuilds(await api.get('/api/discord/guilds'))
+export async function fetchGuilds(options?: ApiRequestOptions): Promise<GuildOption[]> {
+  return normalizeGuilds(await api.get('/api/discord/guilds', { signal: options?.signal }))
 }
 
 export interface SaveWelcomerSetupInput {

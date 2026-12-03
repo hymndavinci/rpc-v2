@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
 import { Chip } from '@heroui/react'
 
@@ -21,12 +20,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from '@/components/ui/chart'
-import type { ChartConfig } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -57,7 +50,11 @@ function getLatencyHistory(historyKey: string): LatencyPoint[] {
 }
 
 function recordLatencySample(historyKey: string, latencyMs: number, updatedAt: number) {
-  if (updatedAt <= 0 || lastSampleUpdatedAtByAccount.get(historyKey) === updatedAt) {
+  if (
+    !Number.isFinite(latencyMs) ||
+    updatedAt <= 0 ||
+    lastSampleUpdatedAtByAccount.get(historyKey) === updatedAt
+  ) {
     return
   }
   const existing = latencyHistoryByAccount.get(historyKey) ?? EMPTY_POINTS
@@ -74,16 +71,238 @@ function recordLatencySample(historyKey: string, latencyMs: number, updatedAt: n
   for (const listener of latencyStoreListeners) listener()
 }
 
-const chartConfig = {
-  ms: { label: 'Latency (ms)', color: 'var(--chart-2)' },
-} satisfies ChartConfig
-
 const axisTimeFormat = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
   hour12: false,
 })
+
+const SVG_WIDTH = 600
+const SVG_HEIGHT = 192
+const PAD = { top: 12, right: 12, bottom: 26, left: 42 }
+const PLOT_W = SVG_WIDTH - PAD.left - PAD.right
+const PLOT_H = SVG_HEIGHT - PAD.top - PAD.bottom
+
+function computeNiceMax(maxVal: number): number {
+  const safeMax = Math.max(40, maxVal * 1.15)
+  const magnitude = 10 ** Math.floor(Math.log10(safeMax))
+  const normalized = safeMax / magnitude
+  const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+  return nice * magnitude
+}
+
+function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
+  if (coords.length === 0) return ''
+  if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i]
+    const p1 = coords[i + 1]
+    const midX = ((p0.x + p1.x) / 2).toFixed(1)
+    d += ` C ${midX} ${p0.y.toFixed(1)}, ${midX} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`
+  }
+  return d
+}
+
+function LatencyAreaChart({
+  points,
+  summaryLabel,
+}: {
+  points: LatencyPoint[]
+  summaryLabel: string
+}) {
+  const gradientId = useId()
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null)
+
+  const { coords, linePath, areaPath, yTicks, xTickIndices, baselineY } = useMemo(() => {
+    const maxVal = points.reduce((acc, p) => Math.max(acc, p.ms), 0)
+    const yMax = computeNiceMax(maxVal)
+    const yTickCount = 4
+    const ticks = Array.from({ length: yTickCount + 1 }, (_, i) => {
+      const value = Math.round((yMax / yTickCount) * i)
+      const y = PAD.top + PLOT_H - (value / yMax) * PLOT_H
+      return { value, y }
+    })
+
+    const pts = points.map((p, i) => {
+      const ratio = points.length === 1 ? 0.5 : i / (points.length - 1)
+      return {
+        x: PAD.left + ratio * PLOT_W,
+        y: PAD.top + PLOT_H - (Math.min(p.ms, yMax) / yMax) * PLOT_H,
+      }
+    })
+
+    const base = PAD.top + PLOT_H
+    const line = buildSmoothPath(pts)
+    const area =
+      pts.length > 1
+        ? `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${base} L ${pts[0].x.toFixed(1)} ${base} Z`
+        : ''
+
+    const maxXTicks = Math.min(points.length, 5)
+    const xIndices: number[] = []
+    if (maxXTicks === 1) {
+      xIndices.push(0)
+    } else if (maxXTicks > 1) {
+      for (let i = 0; i < maxXTicks; i++) {
+        xIndices.push(Math.round((i * (points.length - 1)) / (maxXTicks - 1)))
+      }
+    }
+
+    return {
+      coords: pts,
+      linePath: line,
+      areaPath: area,
+      yTicks: ticks,
+      xTickIndices: xIndices,
+      baselineY: base,
+    }
+  }, [points])
+
+  const clampedHover =
+    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < points.length ? hoverIndex : null
+  const activePoint = clampedHover !== null ? points[clampedHover] : null
+  const activeCoord = clampedHover !== null ? coords[clampedHover] : null
+
+  function handlePointerMove(event: React.PointerEvent<SVGSVGElement>) {
+    if (points.length === 0) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const svgX = ((event.clientX - rect.left) / rect.width) * SVG_WIDTH
+    const ratio = Math.max(0, Math.min(1, (svgX - PAD.left) / PLOT_W))
+    setHoverIndex(points.length === 1 ? 0 : Math.round(ratio * (points.length - 1)))
+  }
+
+  return (
+    <div className="relative min-h-48 w-full flex-1 select-none">
+      <svg
+        role="img"
+        aria-label={summaryLabel}
+        viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+        className="h-full min-h-48 w-full overflow-visible"
+        onPointerMove={handlePointerMove}
+        onPointerLeave={() => setHoverIndex(null)}
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.22} />
+            <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0.01} />
+          </linearGradient>
+        </defs>
+
+        {yTicks.map((tick) => (
+          <g key={tick.value}>
+            <line
+              x1={PAD.left}
+              y1={tick.y}
+              x2={SVG_WIDTH - PAD.right}
+              y2={tick.y}
+              stroke="var(--border)"
+              strokeDasharray="3 3"
+              strokeWidth={1}
+            />
+            <text
+              x={PAD.left - 8}
+              y={tick.y + 3.5}
+              textAnchor="end"
+              fill="var(--muted-foreground)"
+              fontSize={11}
+              className="font-mono tabular-nums"
+            >
+              {tick.value}
+            </text>
+          </g>
+        ))}
+
+        {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke="var(--chart-2)"
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        )}
+
+        {points.length === 1 && coords[0] && (
+          <circle
+            cx={coords[0].x}
+            cy={coords[0].y}
+            r={4}
+            fill="var(--chart-2)"
+            stroke="var(--background)"
+            strokeWidth={2}
+          />
+        )}
+
+        {activeCoord && (
+          <g>
+            <line
+              x1={activeCoord.x}
+              y1={PAD.top}
+              x2={activeCoord.x}
+              y2={baselineY}
+              stroke="var(--muted-foreground)"
+              strokeOpacity={0.35}
+              strokeDasharray="3 3"
+              strokeWidth={1}
+            />
+            <circle
+              cx={activeCoord.x}
+              cy={activeCoord.y}
+              r={4.5}
+              fill="var(--chart-2)"
+              stroke="var(--background)"
+              strokeWidth={2}
+            />
+          </g>
+        )}
+
+        {xTickIndices.map((idx) => (
+          <text
+            key={idx}
+            x={coords[idx].x}
+            y={SVG_HEIGHT - 6}
+            textAnchor={
+              idx === 0 && xTickIndices.length > 1
+                ? 'start'
+                : idx === points.length - 1 && xTickIndices.length > 1
+                  ? 'end'
+                  : 'middle'
+            }
+            fill="var(--muted-foreground)"
+            fontSize={11}
+            className="font-mono tabular-nums"
+          >
+            {points[idx].time}
+          </text>
+        ))}
+      </svg>
+
+      {activePoint && activeCoord && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: `${Math.min(82, Math.max(18, (activeCoord.x / SVG_WIDTH) * 100))}%`,
+          }}
+          className="pointer-events-none absolute top-2 -translate-x-1/2 rounded-md border border-border bg-card/95 px-2.5 py-1.5 text-xs shadow-md backdrop-blur-sm"
+        >
+          <div className="font-mono text-[10px] text-muted-foreground">{activePoint.time}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 font-mono font-medium tabular-nums">
+            <span
+              className="size-2 rounded-full"
+              style={{ backgroundColor: 'var(--chart-2)' }}
+            />
+            {activePoint.ms} ms
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function ConnectionBadge({ connected }: { connected: boolean }) {
   return (
@@ -209,41 +428,10 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
           </div>
         ) : (
           <div className="flex flex-1 flex-col gap-3">
-            <ChartContainer config={chartConfig} className="aspect-auto min-h-48 w-full flex-1">
-              <AreaChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="time"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={40}
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                />
-                <YAxis
-                  width={44}
-                  tickLine={false}
-                  axisLine={false}
-                  tickCount={5}
-                  domain={[0, 'auto']}
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                />
-                <ChartTooltip
-                  content={<ChartTooltipContent indicator="line" />}
-                  cursor={{ stroke: 'var(--muted-foreground)', strokeOpacity: 0.3 }}
-                />
-                <Area
-                  dataKey="ms"
-                  type="monotone"
-                  stroke="var(--color-ms)"
-                  strokeWidth={2}
-                  fill="var(--color-ms)"
-                  fillOpacity={0.08}
-                  isAnimationActive={false}
-                  activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--background)' }}
-                />
-              </AreaChart>
-            </ChartContainer>
+            <LatencyAreaChart
+              points={points}
+              summaryLabel={`Gateway latency chart: current ${stats.current} ms, average ${stats.avg} ms, min ${stats.min} ms, max ${stats.max} ms across ${stats.count} samples`}
+            />
 
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
               <StatBlock label="Current" value={`${stats.current} ms`} />

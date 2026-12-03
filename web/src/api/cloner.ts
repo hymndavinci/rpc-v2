@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useDocumentHidden } from '@/hooks/use-document-hidden'
-import { api, createQueryRetry } from './client'
+import { api, createQueryRetry, type ApiRequestOptions } from './client'
+import { asNumber, asRecord, asStringList, asTrimmedString } from './normalize'
 
 export function clonerStatusQueryKey(accountIndex: number | null) {
   return ['cloner', 'status', accountIndex] as const
@@ -87,40 +88,30 @@ export function defaultClonerOptions(): ClonerOptions {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback
-}
-
-function asCount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
 function normalizeGuildInfo(raw: unknown, fallbackId: string): ClonerGuildInfo {
   const body = asRecord(raw)
   return {
-    id: asString(body.id, fallbackId),
-    name: asString(body.name, fallbackId),
-    icon: asString(body.icon) || undefined,
+    id: asTrimmedString(body.id, fallbackId),
+    name: asTrimmedString(body.name, fallbackId),
+    icon: asTrimmedString(body.icon) || undefined,
     isAdmin: body.isAdmin === true || body.isOwner === true,
     isOwner: body.isOwner === true,
   }
 }
 
 /** GET /api/discord/guilds — cached servers for the active account. */
-export async function fetchDiscordGuilds(): Promise<ClonerGuildOption[]> {
-  const raw = await api.get<unknown>('/api/discord/guilds')
+export async function fetchDiscordGuilds(
+  options?: ApiRequestOptions,
+): Promise<ClonerGuildOption[]> {
+  const raw = await api.get<unknown>('/api/discord/guilds', { signal: options?.signal })
   if (!Array.isArray(raw)) return []
   return raw
     .map((item): ClonerGuildOption => {
       const body = asRecord(item)
       return {
-        id: asString(body.id),
-        name: asString(body.name, 'Unknown server'),
-        icon: asString(body.icon) || undefined,
+        id: asTrimmedString(body.id),
+        name: asTrimmedString(body.name, 'Unknown server'),
+        icon: asTrimmedString(body.icon) || undefined,
       }
     })
     .filter((guild) => guild.id !== '')
@@ -129,7 +120,7 @@ export async function fetchDiscordGuilds(): Promise<ClonerGuildOption[]> {
 export function useDiscordGuilds(accountIndex: number | null) {
   return useQuery({
     queryKey: clonerGuildsQueryKey(accountIndex),
-    queryFn: fetchDiscordGuilds,
+    queryFn: ({ signal }) => fetchDiscordGuilds({ signal }),
     staleTime: 60_000,
     retry: createQueryRetry(1),
   })
@@ -156,19 +147,19 @@ export async function runClonerDryRun(input: {
   const side = (key: string): DryRunSide => {
     const body = asRecord(raw[key])
     return {
-      id: asString(body.id),
-      name: asString(body.name, 'Unknown server'),
-      rolesCount: asCount(body.rolesCount),
-      channelsCount: asCount(body.channelsCount),
-      emojisCount: asCount(body.emojisCount),
+      id: asTrimmedString(body.id),
+      name: asTrimmedString(body.name, 'Unknown server'),
+      rolesCount: asNumber(body.rolesCount),
+      channelsCount: asNumber(body.channelsCount),
+      emojisCount: asNumber(body.emojisCount),
     }
   }
   const counts = (key: string): ClonerCounts => {
     const body = asRecord(raw[key])
     return {
-      roles: asCount(body.roles),
-      channels: asCount(body.channels),
-      emojis: asCount(body.emojis),
+      roles: asNumber(body.roles),
+      channels: asNumber(body.channels),
+      emojis: asNumber(body.emojis),
     }
   }
   return { source: side('source'), target: side('target'), willDelete: counts('willDelete'), willClone: counts('willClone') }
@@ -191,9 +182,7 @@ function normalizeStatus(raw: unknown): ClonerStatusData {
   const body = asRecord(raw)
   return {
     isRunning: body.isRunning === true,
-    logs: Array.isArray(body.logs)
-      ? body.logs.filter((line): line is string => typeof line === 'string')
-      : [],
+    logs: asStringList(body.logs),
     stats:
       body.stats && typeof body.stats === 'object' ? (body.stats as ClonerStats) : null,
   }
@@ -207,7 +196,7 @@ export function useClonerStatus(forceWatch: boolean, accountIndex: number | null
   const hidden = useDocumentHidden()
   return useQuery({
     queryKey: clonerStatusQueryKey(accountIndex),
-    queryFn: () => api.get('/api/cloner/status'),
+    queryFn: ({ signal }) => api.get('/api/cloner/status', { signal }),
     select: normalizeStatus,
     refetchInterval: (query) => {
       const isRunning =

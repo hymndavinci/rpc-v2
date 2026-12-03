@@ -76,7 +76,7 @@ export function AppLayout() {
                 <BrandMark />
               </Drawer.Header>
               <Drawer.Body className="mt-0 px-3 py-3">
-                <SidebarNav onNavigate={closeMobileNav} />
+                {mobileNavOpen && <SidebarNav onNavigate={closeMobileNav} />}
               </Drawer.Body>
             </Drawer.Dialog>
           </Drawer.Content>

@@ -28,7 +28,7 @@ import { Switch } from '@/components/ui/switch'
 import { friendlyErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 
-import { formatUptime } from './format'
+import { formatUptime } from '@/lib/format'
 
 const DEFAULT_SUMMARY: LiveSummary = {
   stream: {

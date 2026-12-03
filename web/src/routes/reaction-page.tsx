@@ -6,10 +6,10 @@ import { toast } from '@heroui/react'
 import {
   reactionQueryKey,
   fetchReaction,
-  getErrorMessage,
   saveReaction,
   type ReactionConfig,
 } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { useSession } from '@/api/session'
 import { PageHeader } from '@/components/commands/page-header'
 import { ErrorState, TableSkeleton } from '@/components/commands/list-states'
@@ -44,7 +44,10 @@ export function ReactionPage() {
     activeAccountRef.current = activeAccount
   }, [activeAccount])
 
-  const query = useQuery({ queryKey: reactionQueryKey(activeAccount), queryFn: fetchReaction })
+  const query = useQuery({
+    queryKey: reactionQueryKey(activeAccount),
+    queryFn: ({ signal }) => fetchReaction({ signal }),
+  })
 
   // Serialized: rapid toggles queue instead of racing, and one toast covers
   // the whole batch.
@@ -60,22 +63,15 @@ export function ReactionPage() {
     },
   })
 
-  const [draft, setDraft] = useState<ReactionConfig | null>(null)
+  const [draftOverride, setDraftOverride] = useState<{
+    source: ReactionConfig
+    value: ReactionConfig
+  } | null>(null)
   const [userNames, setUserNames] = useState<Record<string, string>>({})
   const [confirmGlobalOpen, setConfirmGlobalOpen] = useState(false)
 
-  const prevAccountRef = useRef(activeAccount)
-  useEffect(() => {
-    if (prevAccountRef.current !== activeAccount) {
-      prevAccountRef.current = activeAccount
-      setDraft(null)
-    }
-  }, [activeAccount])
-
-  // Re-sync the draft whenever fresh server data arrives.
-  useEffect(() => {
-    if (query.data) setDraft(query.data)
-  }, [query.data])
+  const draft =
+    query.data && draftOverride?.source === query.data ? draftOverride.value : (query.data ?? null)
 
   if (!draft) {
     if (query.isError) {
@@ -107,7 +103,7 @@ export function ReactionPage() {
   }
 
   const commit = (next: ReactionConfig) => {
-    setDraft(next)
+    if (query.data) setDraftOverride({ source: query.data, value: next })
     saver.save(next)
   }
 

@@ -313,24 +313,95 @@ function buildSubprocessEnv() {
     return env;
 }
 
+function killProcessTree(child) {
+    if (typeof store.killProcessTree === 'function') {
+        return store.killProcessTree(child);
+    }
+    if (!child) return false;
+    const pid = child.pid;
+    if (typeof pid === 'number' && pid > 0) {
+        if (process.platform === 'win32') {
+            try {
+                const killer = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], {
+                    stdio: 'ignore',
+                    windowsHide: true,
+                });
+                if (typeof killer.unref === 'function') killer.unref();
+                killer.on('error', () => {
+                    try { child.kill('SIGKILL'); } catch {}
+                });
+                return true;
+            } catch {
+                try { child.kill('SIGKILL'); } catch {}
+                return true;
+            }
+        }
+        try {
+            process.kill(-pid, 'SIGKILL');
+            return true;
+        } catch (err) {
+            if (err && err.code === 'ESRCH') return false;
+        }
+    }
+    try {
+        child.kill('SIGKILL');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function runCommand(jobId, command, args, cwd) {
     cwd = cwd || cfg.OUTPUT_DIR;
     if (command === 'ffmpeg') command = resolveFfmpegCommand();
+    const signal = typeof store.getAbortSignal === 'function' ? store.getAbortSignal(jobId) : undefined;
+    if (signal && signal.aborted) {
+        return Promise.reject(new Error('Job dibatalkan'));
+    }
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, shell: false, env: buildSubprocessEnv() });
+        const child = spawn(command, args, {
+            cwd,
+            shell: false,
+            env: buildSubprocessEnv(),
+            detached: process.platform !== 'win32',
+            windowsHide: true,
+        });
         store.registerProcess(jobId, child);
         let stdout = '', stderr = '';
         let stdoutTruncated = false, stderrTruncated = false;
-        const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} reject(new Error('Job timeout')); }, cfg.JOB_TIMEOUT_MS);
+        let settled = false;
+
+        const finish = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onAbort);
+            store.unregisterProcess(jobId);
+            fn(value);
+        };
+
+        const onAbort = () => {
+            killProcessTree(child);
+            finish(reject, new Error('Job dibatalkan'));
+        };
+        if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        const timer = setTimeout(() => {
+            killProcessTree(child);
+            finish(reject, new Error('Job timeout'));
+        }, cfg.JOB_TIMEOUT_MS);
+        if (typeof timer.unref === 'function') timer.unref();
+
         child.stdout.on('data', d => { const t = d.toString(); ({ text: stdout, truncated: stdoutTruncated } = appendCapped(stdout, t, stdoutTruncated)); store.addLog(jobId, t); });
         child.stderr.on('data', d => { const t = d.toString(); ({ text: stderr, truncated: stderrTruncated } = appendCapped(stderr, t, stderrTruncated)); store.addLog(jobId, t); });
-        child.on('error', err => { clearTimeout(timer); store.unregisterProcess(jobId); reject(err); });
+        child.on('error', err => finish(reject, err));
         child.on('close', code => {
-            clearTimeout(timer); store.unregisterProcess(jobId);
-            if (code !== 0) return reject(new Error(stderr.trim() || `Exit code ${code}`));
-            resolve({ stdout, stderr });
+            if (code !== 0) return finish(reject, new Error(stderr.trim() || `Exit code ${code}`));
+            finish(resolve, { stdout, stderr });
         });
     });
 }
 
-module.exports = { PROJECT_ROOT, spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup, fileUrl, fileSizeMb, validHttpUrl, tempFile, resolveFfmpegCommand, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };
+module.exports = { PROJECT_ROOT, spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup, fileUrl, fileSizeMb, validHttpUrl, tempFile, resolveFfmpegCommand, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, killProcessTree, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };

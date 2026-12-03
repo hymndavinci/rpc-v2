@@ -1,14 +1,27 @@
-const fs = require('fs');
 const path = require('path');
-const { atomicWriteJson } = require('../utils/atomicJson');
 const { getStore } = require('../utils/jsonStore');
 
 const afkLogPath = path.join(__dirname, '..', 'data', 'afklog.json');
 const afkLogStore = getStore(afkLogPath, {
     defaultValue: () => [],
     indent: 2,
+    debounceMs: 1000,
     normalize: (data) => (Array.isArray(data) ? data : []),
 });
+
+function getAfkStore(accountNumber) {
+    const accNum = Number.isInteger(Number(accountNumber)) && Number(accountNumber) > 0
+        ? Number(accountNumber)
+        : 1;
+    const afkPath = path.join(__dirname, '..', 'data', `afk_${accNum}.json`);
+    return getStore(afkPath, {
+        defaultValue: () => ({ isOn: false, reason: '', logsEnabled: false }),
+        indent: 2,
+        normalize: (data) => (data && typeof data === 'object' && !Array.isArray(data)
+            ? data
+            : { isOn: false, reason: '', logsEnabled: false }),
+    });
+}
 
 // Nomor akun (1-based) untuk storage AFK per-akun (data/afk_<n>.json).
 // Guard dashboard/index.js sudah set req.accountIndex (0-based); kalau properti
@@ -31,7 +44,7 @@ function resolveAccountNumber(req, clients) {
     return activeIndex + 1;
 }
 
-module.exports = (app, ctx = {}) => {
+function registerAfkRoutes(app, ctx = {}) {
     const clients = ctx.clients || [];
 
     // --- AFK Routes ---
@@ -39,12 +52,7 @@ module.exports = (app, ctx = {}) => {
     app.get('/api/afk', (req, res) => {
         // Storage AFK kini PER-AKUN: data/afk_<n>.json (n = nomor akun), bukan
         // afk.json bersama yang membuat AFK ikut aktif di semua akun.
-        const afkPath = path.join(__dirname, '..', 'data', `afk_${resolveAccountNumber(req, clients)}.json`);
-
-        let afkData = { isOn: false, reason: '' };
-        if (fs.existsSync(afkPath)) {
-            try { afkData = JSON.parse(fs.readFileSync(afkPath, 'utf8')); } catch { /* keep defaults */ }
-        }
+        const afkData = getAfkStore(resolveAccountNumber(req, clients)).get();
         // Log feed TETAP bersama (event lintas akun) lewat shared jsonStore.
         const logs = afkLogStore.get();
 
@@ -54,7 +62,7 @@ module.exports = (app, ctx = {}) => {
     app.post('/afk/save', (req, res) => {
         let { isOn, reason, logsEnabled } = req.body;
         // Simpan ke file milik akun aktif saja (per-akun, 1-based).
-        const afkPath = path.join(__dirname, '..', 'data', `afk_${resolveAccountNumber(req, clients)}.json`);
+        const afkStore = getAfkStore(resolveAccountNumber(req, clients));
 
         const checkBoolean = (val) => {
             if (typeof val === 'boolean') return val;
@@ -66,10 +74,7 @@ module.exports = (app, ctx = {}) => {
         const isAfkOn = checkBoolean(isOn);
         const isLogsOn = checkBoolean(logsEnabled);
 
-        let existingData = {};
-        if (fs.existsSync(afkPath)) {
-            try { existingData = JSON.parse(fs.readFileSync(afkPath, 'utf8')); } catch { existingData = {}; }
-        }
+        const existingData = afkStore.get() || {};
 
         const newData = {
             ...existingData,
@@ -80,7 +85,9 @@ module.exports = (app, ctx = {}) => {
             startTime: isAfkOn ? (!existingData.isOn || !existingData.startTime ? Date.now() : existingData.startTime) : (existingData.startTime || 0)
         };
 
-        atomicWriteJson(afkPath, newData, 2);
+        // Flush immediately so index.js's file-backed getAfkData sees the update without debounce lag.
+        afkStore.set(newData);
+        afkStore.flush();
 
         res.json({ success: true, message: 'Settings saved!' });
     });
@@ -101,5 +108,9 @@ module.exports = (app, ctx = {}) => {
 
         res.json({ success: true, message: clearAll ? 'All logs cleared.' : 'Log entry removed.' });
     });
+}
 
-};
+registerAfkRoutes.afkLogStore = afkLogStore;
+registerAfkRoutes.getAfkStore = getAfkStore;
+
+module.exports = registerAfkRoutes;

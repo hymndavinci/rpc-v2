@@ -1,4 +1,5 @@
-import { api, ApiError, readCsrfToken } from './client'
+import { api, ApiError, readCsrfToken, type ApiRequestOptions } from './client'
+import { asCoercedNumber, asRecord, asString, optionalNumber } from './normalize'
 
 export function rpcQueryKey(accountIndex: number | null) {
   return ['rpc', accountIndex] as const
@@ -79,26 +80,13 @@ const DEFAULT_CONFIG: RpcConfig = {
   selectedGame: 'none',
 }
 
-function asString(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-function asBool(value: unknown): boolean {
-  return value === true
-}
-
-function asNumber(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 function normalizeConfig(raw: unknown): RpcConfig {
-  const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const body = asRecord(raw)
   const type = asString(body.type).toUpperCase()
   const spoofType = asString(body.spoofType)
   return {
     ...DEFAULT_CONFIG,
-    enabled: asBool(body.enabled),
+    enabled: body.enabled === true,
     type: (['PLAYING', 'STREAMING', 'LISTENING', 'WATCHING', 'COMPETING'] as const).includes(
       type as RpcActivityType,
     )
@@ -116,21 +104,21 @@ function normalizeConfig(raw: unknown): RpcConfig {
     button1Url: asString(body.button1Url),
     button2Text: asString(body.button2Text),
     button2Url: asString(body.button2Url),
-    enableProgressBar: asBool(body.enableProgressBar),
-    startTimestamp: asNumber(body.startTimestamp),
-    endTimestamp: asNumber(body.endTimestamp),
-    spoofEnabled: asBool(body.spoofEnabled),
+    enableProgressBar: body.enableProgressBar === true,
+    startTimestamp: asCoercedNumber(body.startTimestamp),
+    endTimestamp: asCoercedNumber(body.endTimestamp),
+    spoofEnabled: body.spoofEnabled === true,
     spoofType: (['none', 'crunchyroll', 'playstation'] as const).includes(spoofType as RpcSpoofType)
       ? (spoofType as RpcSpoofType)
       : DEFAULT_CONFIG.spoofType,
-    gameSpoofing: asBool(body.gameSpoofing),
+    gameSpoofing: body.gameSpoofing === true,
     selectedGame: asString(body.selectedGame) || 'none',
   }
 }
 
 /** GET /api/rpc — config for the active account (image URLs rewritten to current host). */
-export async function fetchRpcConfig(): Promise<RpcConfig> {
-  return normalizeConfig(await api.get('/api/rpc'))
+export async function fetchRpcConfig(options?: ApiRequestOptions): Promise<RpcConfig> {
+  return normalizeConfig(await api.get('/api/rpc', { signal: options?.signal }))
 }
 
 /** POST /api/rpc — persists the whole config and applies the presence live. */
@@ -143,7 +131,7 @@ function normalizePresets(raw: unknown): RpcPreset[] {
   return Object.entries(raw as Record<string, unknown>)
     .filter(([key]) => key.trim() !== '')
     .map(([key, value]) => {
-      const body = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+      const body = asRecord(value)
       return {
         key,
         name: asString(body.name) || key,
@@ -155,8 +143,8 @@ function normalizePresets(raw: unknown): RpcPreset[] {
 }
 
 /** GET /api/rpc/presets */
-export async function fetchRpcPresets(): Promise<RpcPreset[]> {
-  return normalizePresets(await api.get('/api/rpc/presets'))
+export async function fetchRpcPresets(options?: ApiRequestOptions): Promise<RpcPreset[]> {
+  return normalizePresets(await api.get('/api/rpc/presets', { signal: options?.signal }))
 }
 
 /** POST /api/rpc/presets — body `{ key, name, applicationId, image? }`. */
@@ -197,11 +185,11 @@ function normalizeUploadedImages(raw: unknown): UploadedImage[] {
       continue
     }
     if (!item || typeof item !== 'object') continue
-    const rec = item as Record<string, unknown>
+    const rec = asRecord(item)
     const filename = asString(rec.filename) || asString(rec.name)
     if (filename === '') continue
     const rawUrl = asString(rec.url) || `/uploads/rpc/${encodeURIComponent(filename)}`
-    const size = typeof rec.size === 'number' && Number.isFinite(rec.size) ? rec.size : undefined
+    const size = optionalNumber(rec.size) ?? undefined
     const uploadedAt = typeof rec.uploadedAt === 'string' && rec.uploadedAt !== '' ? rec.uploadedAt : undefined
     result.push({
       filename,
@@ -217,9 +205,9 @@ function normalizeUploadedImages(raw: unknown): UploadedImage[] {
  * GET /api/rpc/images — server-listed uploaded RPC images (newest first).
  * Gracefully falls back to `[]` if the endpoint returns 404 or is unavailable.
  */
-export async function fetchRpcImages(): Promise<UploadedImage[]> {
+export async function fetchRpcImages(options?: ApiRequestOptions): Promise<UploadedImage[]> {
   try {
-    return normalizeUploadedImages(await api.get('/api/rpc/images'))
+    return normalizeUploadedImages(await api.get('/api/rpc/images', { signal: options?.signal }))
   } catch {
     return []
   }

@@ -21,6 +21,7 @@ class QuestManagerBridge {
         this.lastQuests = [];
         this.isRunning = false;
         this._stopRequested = false;
+        this._staggerAbortController = null;
     }
 
     get activeQuests() { return new Map(); }
@@ -99,11 +100,35 @@ class QuestManagerBridge {
                 return { ok: true, error: null };
             }
 
+            const staggerController = new AbortController();
+            this._staggerAbortController = staggerController;
+
+            const cancellableStagger = (ms) => {
+                if (this._stopRequested || staggerController.signal.aborted) {
+                    return Promise.reject(new Error('Stopped'));
+                }
+                if (typeof manager.sleep === 'function') {
+                    return manager.sleep(ms);
+                }
+                return new Promise((resolve, reject) => {
+                    const onAbort = () => {
+                        clearTimeout(timer);
+                        reject(new Error('Stopped'));
+                    };
+                    const timer = setTimeout(() => {
+                        staggerController.signal.removeEventListener('abort', onAbort);
+                        resolve();
+                    }, ms);
+                    if (typeof timer.unref === 'function') timer.unref();
+                    staggerController.signal.addEventListener('abort', onAbort, { once: true });
+                });
+            };
+
             let questError = null;
             const promises = validQuests.map(async (q) => {
-                await new Promise(r => setTimeout(r, Math.random() * 5000));
-                if (this._stopRequested) return;
                 try {
+                    await cancellableStagger(Math.random() * 5000);
+                    if (this._stopRequested) return;
                     await manager.doingQuest(q);
                 } catch (e) {
                     if (e.message !== 'Stopped') {
@@ -131,6 +156,7 @@ class QuestManagerBridge {
             }
             this.isRunning = false;
             this.activeManager = null;
+            this._staggerAbortController = null;
             if (this.token) runningTokens.delete(this.token);
             try {
                 if (this.client?.websocketManager?.destroy) {
@@ -143,6 +169,10 @@ class QuestManagerBridge {
 
     stopAll() {
         this._stopRequested = true;
+        if (this._staggerAbortController) {
+            try { this._staggerAbortController.abort(); } catch {}
+            this._staggerAbortController = null;
+        }
         if (this.activeManager) {
             this.activeManager.stopAll();
             this.log('system', 'Stopping all tasks immediately...');

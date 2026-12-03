@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { GlassesIcon, LoaderCircleIcon, MonitorIcon, SmartphoneIcon } from 'lucide-react'
 import { toast } from '@heroui/react'
 
@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
-import { PRESENCE_STATUSES, resolveStatus } from './status-badge'
+import { PRESENCE_STATUSES, resolveStatus } from './status-meta'
 import { PresenceIdentity } from './presence-identity'
 
 const radioOptionClass =
@@ -38,49 +38,54 @@ function resolveDevice(value: unknown): PresenceDevice {
   return value === 'mobile' || value === 'vr' ? value : 'desktop'
 }
 
+interface StatusDraft {
+  status: PresenceStatus
+  device: PresenceDevice
+  customStatus: string
+  emoji: string
+}
+
 export function StatusSettingsCard() {
   const { data: session } = useSession()
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
   const { data } = useLatency(activeAccount)
   const updateStatus = useUpdateStatus(activeAccount)
 
-  const [status, setStatus] = useState<PresenceStatus>('online')
-  const [device, setDevice] = useState<PresenceDevice>('desktop')
-  const [customStatus, setCustomStatus] = useState('')
-  const [emoji, setEmoji] = useState('')
-  const [dirty, setDirty] = useState(false)
-
-  // Mirror live telemetry into the form until the user edits a field, so a
-  // switch of the active account refreshes the values instead of leaving
-  // stale ones behind.
-  useEffect(() => {
-    if (!data || dirty) return
-    setStatus(resolveStatus(data.status))
-    setDevice(resolveDevice(data.device))
-    setCustomStatus(typeof data.customStatus === 'string' ? data.customStatus : '')
-    setEmoji(typeof data.emoji === 'string' ? data.emoji : '')
-  }, [data, dirty])
-
-  // A dirty flag left over from the previous account would freeze the form
-  // on stale values (the mirror effect above bails out while dirty), so
-  // switching accounts resets it and lets the new telemetry flow in.
-  // Render-phase adjustment (the documented "adjust state when a prop
-  // changes" pattern): React re-renders before committing, so no stale
-  // frame is ever painted.
+  // Null means "mirror live telemetry"; non-null holds local edits until saved
+  // or until the active account changes.
+  const [draft, setDraft] = useState<StatusDraft | null>(null)
   const [prevAccount, setPrevAccount] = useState(activeAccount)
   if (activeAccount !== prevAccount) {
     setPrevAccount(activeAccount)
-    setDirty(false)
+    setDraft(null)
+  }
+
+  const liveValues: StatusDraft = {
+    status: data ? resolveStatus(data.status) : 'online',
+    device: data ? resolveDevice(data.device) : 'desktop',
+    customStatus: typeof data?.customStatus === 'string' ? data.customStatus : '',
+    emoji: typeof data?.emoji === 'string' ? data.emoji : '',
+  }
+
+  const current = draft ?? liveValues
+  const dirty = draft !== null
+
+  const updateDraft = (patch: Partial<StatusDraft>) => {
+    setDraft((prev) => ({ ...(prev ?? liveValues), ...patch }))
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     updateStatus.mutate(
-      { status, device, custom_status: customStatus.trim(), emoji: emoji.trim() },
+      {
+        status: current.status,
+        device: current.device,
+        custom_status: current.customStatus.trim(),
+        emoji: current.emoji.trim(),
+      },
       {
         onSuccess: () => {
-          // The form now matches the server; a further Save would be a no-op.
-          setDirty(false)
+          setDraft(null)
           toast.success('Status updated')
         },
         onError: (cause) =>
@@ -113,11 +118,8 @@ export function StatusSettingsCard() {
                     type="radio"
                     name="presence-status"
                     value={option.value}
-                    checked={status === option.value}
-                    onChange={() => {
-                      setDirty(true)
-                      setStatus(option.value)
-                    }}
+                    checked={current.status === option.value}
+                    onChange={() => updateDraft({ status: option.value })}
                     className="sr-only"
                   />
                   <span
@@ -139,11 +141,8 @@ export function StatusSettingsCard() {
                     type="radio"
                     name="presence-device"
                     value={value}
-                    checked={device === value}
-                    onChange={() => {
-                      setDirty(true)
-                      setDevice(value)
-                    }}
+                    checked={current.device === value}
+                    onChange={() => updateDraft({ device: value })}
                     className="sr-only"
                   />
                   <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
@@ -151,9 +150,9 @@ export function StatusSettingsCard() {
                 </label>
               ))}
             </div>
-            {device !== 'desktop' && (
+            {current.device !== 'desktop' && (
               <p className="text-xs text-muted-foreground">
-                Mengganti device akan reconnect singkat (~2 dtk) tanpa mengganggu RPC. Ikon VR/Mobile muncul saat status Online dan tidak ada sesi Discord Desktop/Web lain yang aktif.
+                Switching device triggers a brief reconnect (~2s) without interrupting RPC. Mobile/VR icons appear while Online when no other Discord Desktop/Web session is active.
               </p>
             )}
           </fieldset>
@@ -163,11 +162,8 @@ export function StatusSettingsCard() {
               <Label htmlFor="custom-status">Custom status</Label>
               <Input
                 id="custom-status"
-                value={customStatus}
-                onChange={(event) => {
-                  setDirty(true)
-                  setCustomStatus(event.target.value)
-                }}
+                value={current.customStatus}
+                onChange={(event) => updateDraft({ customStatus: event.target.value })}
                 maxLength={128}
                 placeholder="What are you up to?"
                 autoComplete="off"
@@ -178,11 +174,8 @@ export function StatusSettingsCard() {
               <Label htmlFor="status-emoji">Emoji</Label>
               <Input
                 id="status-emoji"
-                value={emoji}
-                onChange={(event) => {
-                  setDirty(true)
-                  setEmoji(event.target.value)
-                }}
+                value={current.emoji}
+                onChange={(event) => updateDraft({ emoji: event.target.value })}
                 maxLength={8}
                 className="text-center"
                 placeholder="🙂"

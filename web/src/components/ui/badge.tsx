@@ -66,6 +66,4 @@ function Badge({
   )
 }
 
-// API compatibility: nothing outside ui/ imports badgeVariants, but keep the
-// name available (mapped onto HeroUI's chipVariants).
-export { Badge, chipVariants as badgeVariants }
+export { Badge }

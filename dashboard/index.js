@@ -12,14 +12,36 @@ const { csrfProtection, issueCsrfToken, clearCsrfToken } = require('./middleware
 
 const SPA_SHELL_PATH = path.join(__dirname, '..', 'web', 'dist', 'index.html');
 
-function parseTrustProxy(raw = process.env.TRUST_PROXY) {
+function localParseTrustProxy(raw = process.env.TRUST_PROXY) {
     if (raw === undefined || raw === null || raw === '') return false;
-    const val = String(raw).trim().toLowerCase();
+    const trimmed = String(raw).trim();
+    if (!trimmed) return false;
+    const val = trimmed.toLowerCase();
     if (val === 'false' || val === '0' || val === 'no' || val === 'off') return false;
-    if (val === 'true') return 1;
+    if (val === 'true' || val === '1' || val === 'yes' || val === 'on') return 1;
     if (val === 'loopback' || val === 'linklocal' || val === 'uniquelocal') return val;
     if (/^\d+$/.test(val)) return Number(val);
-    return String(raw).trim();
+    return trimmed;
+}
+
+function parseTrustProxy(raw = process.env.TRUST_PROXY) {
+    if (typeof config.parseTrustProxy === 'function') {
+        return config.parseTrustProxy(raw);
+    }
+    return localParseTrustProxy(raw);
+}
+
+function isPublicRpcUploadPath(rawPath) {
+    if (typeof rawPath !== 'string') return false;
+    let decoded;
+    try {
+        decoded = decodeURIComponent(rawPath);
+    } catch {
+        return false;
+    }
+    if (decoded.includes('\0') || decoded.includes('\\')) return false;
+    const normalized = path.posix.normalize(decoded);
+    return normalized.startsWith('/uploads/rpc/') && normalized.length > '/uploads/rpc/'.length;
 }
 
 function isSecureRequest(req) {
@@ -319,7 +341,9 @@ function mountAuth(app, clients) {
 
         const envUser = process.env.APP_USER;
         const envPass = process.env.APP_PASS;
-        if (!envUser || !envPass) return res.json({ success: false, error: 'Login setup missing in .env (APP_USER/APP_PASS).' });
+        if (!envUser || !envPass) {
+            return res.status(503).json({ success: false, error: 'Login setup missing in .env (APP_USER/APP_PASS).' });
+        }
 
         const userMatch = safeTimingSafeEqual(username, envUser);
         const passMatch = safeTimingSafeEqual(password, envPass);
@@ -331,7 +355,7 @@ function mountAuth(app, clients) {
                 r.count = 0;
             }
             setCappedMapEntry(failedLoginAttempts, ip, r, MAX_FAILED_LOGIN_ENTRIES);
-            return res.json({ success: false, error: 'Invalid Credentials or Key.' });
+            return res.status(401).json({ success: false, error: 'Invalid Credentials or Key.' });
         }
 
         console.log(`[dashboard] login success from ${ip}`);
@@ -375,7 +399,7 @@ function mountAuth(app, clients) {
         // dan HARUS terlayani sebelum guard agar tidak ketelan shell HTML.
         if (
             req.path === '/api/login' ||
-            ((req.method === 'GET' || req.method === 'HEAD') && req.path.startsWith('/uploads/rpc/')) ||
+            ((req.method === 'GET' || req.method === 'HEAD') && isPublicRpcUploadPath(req.path)) ||
             req.path.startsWith('/assets/') ||
             req.path === '/favicon.ico'
         ) return next();
@@ -592,6 +616,7 @@ function startDashboard(clients) {
 
 startDashboard._security = {
     parseTrustProxy,
+    isPublicRpcUploadPath,
     isHttpsRequest,
     inlineScriptHashes,
     createSecurityHeaders,

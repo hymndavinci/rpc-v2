@@ -25,11 +25,14 @@ async function requestWithSafeRedirects({
     maxContentLength,
     validateStatus = () => true,
     label = 'url',
+    signal,
 }) {
+    if (signal && signal.aborted) throw new Error('Job dibatalkan');
     let current = await assertPublicHttpUrl(url, label);
     const chain = [];
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
+        if (signal && signal.aborted) throw new Error('Job dibatalkan');
         let resp;
         try {
             resp = await axios({
@@ -43,6 +46,7 @@ async function requestWithSafeRedirects({
                 validateStatus,
                 httpAgent: safeHttpAgent,
                 httpsAgent: safeHttpsAgent,
+                ...(signal ? { signal } : {}),
             });
         } catch (err) {
             const host = (() => { try { return new URL(current).hostname; } catch { return 'unknown-host'; } })();
@@ -69,7 +73,7 @@ async function requestWithSafeRedirects({
     throw new Error('Redirect loop tidak valid');
 }
 
-async function downloadToFile(url, outputPath, timeoutMs = 120_000) {
+async function downloadToFile(url, outputPath, timeoutMs = 120_000, signal = undefined) {
     const resp = await requestWithSafeRedirects({
         url,
         method: 'GET',
@@ -78,6 +82,7 @@ async function downloadToFile(url, outputPath, timeoutMs = 120_000) {
         maxRedirects: 5,
         headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.2 download' },
         label: 'url',
+        signal,
     });
 
     if (!resp || resp.status < 200 || resp.status >= 300) {
@@ -99,9 +104,13 @@ async function downloadToFile(url, outputPath, timeoutMs = 120_000) {
         const unlinkPartial = () => {
             try { fs.rmSync(outputPath, { force: true, maxRetries: 3, retryDelay: 100 }); } catch {}
         };
+        const cleanupSignal = () => {
+            if (signal) signal.removeEventListener('abort', onAbort);
+        };
         const fail = (err) => {
             if (failed) return;
             failed = true;
+            cleanupSignal();
             try { resp.data.destroy(); } catch {}
             if (ws.closed) {
                 unlinkPartial();
@@ -111,12 +120,23 @@ async function downloadToFile(url, outputPath, timeoutMs = 120_000) {
             }
             reject(err);
         };
+        const onAbort = () => fail(new Error('Job dibatalkan'));
+        if (signal) {
+            if (signal.aborted) {
+                fail(new Error('Job dibatalkan'));
+                return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
         resp.data.on('data', (chunk) => {
             received += chunk.length;
             if (received > MAX_DOWNLOAD_BYTES) fail(new Error(`Download terlalu besar: > ${MAX_DOWNLOAD_BYTES} bytes`));
         });
         resp.data.pipe(ws);
-        ws.on('finish', () => { if (!failed) resolve(); });
+        ws.on('finish', () => {
+            cleanupSignal();
+            if (!failed) resolve();
+        });
         ws.on('error', fail);
         resp.data.on('error', fail);
     });
@@ -131,7 +151,7 @@ function baseOrigin(input) {
     return `${u.protocol}//${u.host}`;
 }
 
-async function fetchTextLimited(url, maxBytes = 1024 * 1024 * 3, timeout = 20000) {
+async function fetchTextLimited(url, maxBytes = 1024 * 1024 * 3, timeout = 20000, signal = undefined) {
     if (!validHttpUrl(url)) throw new Error('URL tidak valid');
     const res = await requestWithSafeRedirects({
         url,
@@ -142,6 +162,7 @@ async function fetchTextLimited(url, maxBytes = 1024 * 1024 * 3, timeout = 20000
         maxContentLength: maxBytes,
         headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.2 utility' },
         label: 'url',
+        signal,
     });
     const data = String(res.data || '');
     if (Buffer.byteLength(data) > maxBytes) throw new Error(`Response terlalu besar: > ${maxBytes} bytes`);
@@ -262,5 +283,5 @@ function simpleMinify(kind, content) {
     return s.replace(/\s+/g, ' ').trim();
 }
 
-    return { requestWithSafeRedirects, downloadToFile, safeText, baseOrigin, fetchTextLimited, fetchRouteWithSafeRedirects, fulfillRouteWithSafeRedirects, guardPlaywrightRoute, parseColor, simpleMinify };
+    return { safeHttpAgent, safeHttpsAgent, requestWithSafeRedirects, downloadToFile, safeText, baseOrigin, fetchTextLimited, fetchRouteWithSafeRedirects, fulfillRouteWithSafeRedirects, guardPlaywrightRoute, parseColor, simpleMinify };
 };

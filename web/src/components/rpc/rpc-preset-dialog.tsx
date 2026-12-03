@@ -1,11 +1,11 @@
-﻿import { useCallback, useEffect, useState } from 'react'
+﻿import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { useFormContext } from 'react-hook-form'
 import { toast } from '@heroui/react'
 
 import { addRpcPreset, RPC_PRESETS_QUERY_KEY } from '@/api/rpc'
-import { getErrorMessage } from '@/api/commands'
+import { getErrorMessage } from '@/lib/errors'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -43,17 +43,20 @@ export function RpcPresetDialog({ open, onOpenChange }: RpcPresetDialogProps) {
   const [applicationId, setApplicationId] = useState('')
   const [image, setImage] = useState('')
 
-  const prefill = useCallback(() => {
+  const [prevOpen, setPrevOpen] = useState(false)
+
+  const prefill = () => {
     const values = getValues()
     setName(values.name)
     setKey(slugify(values.name))
     setApplicationId(values.applicationId)
     setImage(values.largeImage)
-  }, [getValues])
+  }
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (open) prefill()
-  }, [open, prefill])
+  }
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) prefill()

@@ -42,9 +42,9 @@ if (IN_CONTAINER && !process.env.PLAYWRIGHT_BROWSERS_PATH) {
   process.env.PLAYWRIGHT_BROWSERS_PATH = cacheDir;
 }
 
-// Entry point menentukan mode resource:
-//   boot.js  -> FULL RESOURCE (semua fitur, Chromium diunduh bila perlu)
-//   index.js -> SLIM MODE (hemat RAM/storage)
+// Entry point menentukan default SLIM_MODE (override eksplisit di env / .env selalu dihormati):
+//   node boot.js                 -> default SLIM_MODE=0 (FULL RESOURCE: Chromium + embedded worker)
+//   node start.js / node index.js -> default SLIM_MODE=1 (SLIM MODE: hemat RAM/storage)
 if (process.env.SLIM_MODE == null || process.env.SLIM_MODE === '') {
   process.env.SLIM_MODE = '0';
 }

@@ -43,15 +43,25 @@ function parseStringEnv(name, fallback = '') {
     return String(raw).trim();
 }
 
-function parseTrustProxyEnv(name = 'TRUST_PROXY') {
-    const raw = process.env[name];
-    if (raw == null || String(raw).trim() === '') return false;
+function parseTrustProxy(raw = process.env.TRUST_PROXY, fallback = false) {
+    if (raw === undefined || raw === null) return fallback;
+    if (typeof raw === 'boolean') return raw ? 1 : false;
+    if (typeof raw === 'number') {
+        if (!Number.isInteger(raw) || raw < 0) return fallback;
+        return raw === 0 ? false : raw;
+    }
     const trimmed = String(raw).trim();
+    if (trimmed === '') return fallback;
     const lower = trimmed.toLowerCase();
     if (lower === 'false' || lower === '0' || lower === 'no' || lower === 'off') return false;
     if (lower === 'true' || lower === '1' || lower === 'yes' || lower === 'on') return 1;
+    if (lower === 'loopback' || lower === 'linklocal' || lower === 'uniquelocal') return lower;
     if (/^\d+$/.test(trimmed)) return Number.parseInt(trimmed, 10);
     return trimmed;
+}
+
+function parseTrustProxyEnv(name = 'TRUST_PROXY', fallback = false) {
+    return parseTrustProxy(process.env[name], fallback);
 }
 
 // ── Port ────────────────────────────────────────────────────────────────────
@@ -197,6 +207,7 @@ module.exports = {
     parseBoolEnv,
     parseListEnv,
     parseStringEnv,
+    parseTrustProxy,
     parseTrustProxyEnv,
     validate,
     logValidation,

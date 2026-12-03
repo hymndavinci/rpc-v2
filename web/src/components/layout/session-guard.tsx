@@ -1,12 +1,16 @@
-import { Navigate } from 'react-router-dom'
+import { Suspense, lazy } from 'react'
+import { Navigate, useLocation } from 'react-router-dom'
 
 import { useSession } from '@/api/session'
-import { AppLayout } from './app-layout'
 import {
   SessionErrorScreen,
   SessionSplash,
   WaitingScreen,
 } from './session-screens'
+
+const AppLayout = lazy(() =>
+  import('./app-layout').then((m) => ({ default: m.AppLayout })),
+)
 
 /**
  * Gate for every private route: renders the app shell once the session is
@@ -14,6 +18,7 @@ import {
  * screens while loading, errored, or waiting for accounts.
  */
 export function RequireSession() {
+  const location = useLocation()
   const { data: session, isPending, isError, refetch } = useSession()
 
   if (isPending) return <SessionSplash />
@@ -21,10 +26,14 @@ export function RequireSession() {
 
   switch (session.status) {
     case 'unauthenticated':
-      return <Navigate to="/login" replace />
+      return <Navigate to="/login" state={{ from: location }} replace />
     case 'waiting':
       return <WaitingScreen onRetry={() => refetch()} />
     case 'authenticated':
-      return <AppLayout />
+      return (
+        <Suspense fallback={<SessionSplash />}>
+          <AppLayout />
+        </Suspense>
+      )
   }
 }

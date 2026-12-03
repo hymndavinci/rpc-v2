@@ -26,7 +26,7 @@ module.exports = (ctx) => {
 
 async function handleScrape(job) {
     const { url, selector = null } = job.payload;
-    const { status, data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 30_000);
+    const { status, data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 30_000, job.signal);
     const $ = resolveCheerio().load(data);
     $('script, style, noscript, iframe').remove();
     const title = $('title').first().text().trim() || null;
@@ -119,7 +119,7 @@ async function handleImginfo(job) {
     const { url } = job.payload;
     const tmpImg = tempFile('img');
     store.addLog(job.id, 'Downloading image...');
-    await downloadToFile(url, tmpImg, 60_000);
+    await downloadToFile(url, tmpImg, 60_000, job.signal);
     try {
         const meta = await resolveSharp()(tmpImg).metadata();
         const st = fs.statSync(tmpImg);
@@ -148,7 +148,7 @@ async function handleOcr(job) {
     try { fs.mkdirSync(tessCachePath, { recursive: true }); } catch {}
     const tmpImg = tempFile('png');
     store.addLog(job.id, 'Downloading image for OCR...');
-    await downloadToFile(url, tmpImg, 60_000);
+    await downloadToFile(url, tmpImg, 60_000, job.signal);
     store.addLog(job.id, `Running OCR via tesseract.js (lang: ${safeLang})...`);
     try {
         const result = await resolveTesseract().recognize(tmpImg, safeLang, {
@@ -171,7 +171,10 @@ async function handleIplookup(job) {
     if (!isIp) {
         try { const a = await dns.lookup(cleanTarget); ip = a.address; } catch { throw new Error(`Gagal resolve domain: ${cleanTarget}`); }
     }
-    const geoRes = await axios.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`, { timeout: 10_000 });
+    const geoRes = await axios.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,query`, {
+        timeout: 10_000,
+        ...(job.signal ? { signal: job.signal } : {}),
+    });
     const geo = geoRes.data;
     if (geo.status === 'fail') throw new Error(geo.message || 'Lookup gagal');
     return { query: cleanTarget, ip: geo.query, country: geo.country, countryCode: geo.countryCode, region: geo.regionName, city: geo.city, zip: geo.zip, lat: geo.lat, lon: geo.lon, timezone: geo.timezone, isp: geo.isp, org: geo.org, as: geo.as };
@@ -238,6 +241,7 @@ async function handleHttpcheck(job) {
             maxContentLength: 1024 * 1024 * 2,
             headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.2 httpcheck' },
             label: 'url',
+            signal: job.signal,
         });
     } catch (err) {
         return { url, ok: false, error: err.message, responseMs: Date.now() - started };
@@ -278,7 +282,7 @@ async function handleHttpcheck(job) {
 
 async function handleExtractlinks(job) {
     const { url, limit = 80 } = job.payload;
-    const { data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 20_000);
+    const { data, finalUrl } = await fetchTextLimited(url, 1024 * 1024 * 5, 20_000, job.signal);
     const base = new URL(finalUrl || url);
     const $ = resolveCheerio().load(data);
     const seen = new Set();
@@ -316,6 +320,7 @@ async function handleHash(job) {
             maxContentLength: Math.max(1, Math.min(Number(maxMb) || 20, 100)) * 1024 * 1024,
             headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.2 hash' },
             label: 'url',
+            signal: job.signal,
         });
         buf = Buffer.from(resp.data);
         source = resp.finalUrl || url;
@@ -342,7 +347,7 @@ async function handleRobots(job) {
     const sitemapGuesses = [`${u.protocol}//${u.host}/sitemap.xml`];
     let text = '';
     try {
-        const res = await fetchTextLimited(robotsUrl, 1024 * 1024, 15_000);
+        const res = await fetchTextLimited(robotsUrl, 1024 * 1024, 15_000, job.signal);
         if (res.status >= 400) return { url, robotsUrl, found: false, status: res.status, sitemaps: sitemapGuesses };
         text = String(res.data || '');
     } catch (err) {
@@ -357,7 +362,7 @@ async function handleTextstats(job) {
     const { text, url } = job.payload;
     let content = text;
     if (!content && url) {
-        const res = await fetchTextLimited(url, 1024 * 1024 * 3, 20_000);
+        const res = await fetchTextLimited(url, 1024 * 1024 * 3, 20_000, job.signal);
         const $ = resolveCheerio().load(res.data);
         $('script, style, noscript').remove();
         content = $('body').text();
