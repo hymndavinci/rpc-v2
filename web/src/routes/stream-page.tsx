@@ -609,7 +609,7 @@ export function StreamPage() {
               )}
 
               <div className="grid grid-cols-1 divide-y divide-separator sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-                <div className="flex items-start gap-3 px-4 py-3.5">
+                <div className="flex min-w-0 items-start gap-3 px-4 py-3.5">
                   <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[3px] border border-border bg-secondary text-foreground">
                     <Volume2Icon aria-hidden="true" className="size-4" />
                   </div>
@@ -632,7 +632,7 @@ export function StreamPage() {
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 px-4 py-3.5">
+                <div className="flex min-w-0 items-start gap-3 px-4 py-3.5">
                   <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[3px] border border-border bg-secondary text-foreground">
                     <TimerIcon aria-hidden="true" className="size-4" />
                   </div>
@@ -662,14 +662,14 @@ export function StreamPage() {
 
           {/* Main Structured Workspace */}
           <div className="grid items-start gap-6 xl:grid-cols-12">
-            <form onSubmit={handleSaveConfig} className="space-y-5 xl:col-span-7">
+            <form onSubmit={handleSaveConfig} className="min-w-0 space-y-5 xl:col-span-7">
               <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
                 <TabsList className="w-full sm:w-fit">
-                  <TabsTrigger value="config">
+                  <TabsTrigger value="config" className="whitespace-nowrap px-2.5 sm:px-4">
                     <SlidersHorizontalIcon aria-hidden="true" className="size-3.5" />
                     Configuration
                   </TabsTrigger>
-                  <TabsTrigger value="library">
+                  <TabsTrigger value="library" className="whitespace-nowrap px-2.5 sm:px-4">
                     <FilmIcon aria-hidden="true" className="size-3.5" />
                     Video Library
                     {uploadedVideos.length > 0 && (
@@ -965,37 +965,39 @@ export function StreamPage() {
                         </CardDescription>
                       </div>
                       <CardAction>
-                        <div
-                          role="radiogroup"
-                          aria-label="Video source"
-                          className="inline-flex rounded-[3px] border border-border bg-secondary p-0.5"
-                        >
-                          {(
-                            [
-                              { id: 'solid', label: 'Solid Color', icon: PaletteIcon },
-                              { id: 'local', label: 'Local Video', icon: FilmIcon },
-                            ] as const
-                          ).map(({ id, label, icon: Icon }) => {
-                            const active = sourceMode === id
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                role="radio"
-                                aria-checked={active}
-                                onClick={() => handleSelectVideoSource(id)}
-                                className={cn(
-                                  'inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                  active
-                                    ? 'bg-primary text-primary-foreground'
-                                    : 'text-muted-foreground hover:bg-card hover:text-foreground',
-                                )}
-                              >
-                                <Icon aria-hidden="true" className="size-3.5" />
-                                {label}
-                              </button>
-                            )
-                          })}
+                        <div className="flex flex-wrap justify-start sm:justify-end">
+                          <div
+                            role="radiogroup"
+                            aria-label="Video source"
+                            className="inline-flex rounded-[3px] border border-border bg-secondary p-0.5"
+                          >
+                            {(
+                              [
+                                { id: 'solid', label: 'Solid Color', icon: PaletteIcon },
+                                { id: 'local', label: 'Local Video', icon: FilmIcon },
+                              ] as const
+                            ).map(({ id, label, icon: Icon }) => {
+                              const active = sourceMode === id
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() => handleSelectVideoSource(id)}
+                                  className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                    active
+                                      ? 'bg-primary text-primary-foreground'
+                                      : 'text-muted-foreground hover:bg-card hover:text-foreground',
+                                  )}
+                                >
+                                  <Icon aria-hidden="true" className="size-3.5" />
+                                  {label}
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
                       </CardAction>
                     </CardHeader>
@@ -1076,7 +1078,7 @@ export function StreamPage() {
                             <Label htmlFor="stream-custom-input-summary" className="text-[13px] font-semibold">
                               Selected Video Path
                             </Label>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                               <Input
                                 id="stream-custom-input-summary"
                                 value={form.customInput}
@@ -1088,6 +1090,7 @@ export function StreamPage() {
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                className="self-start sm:shrink-0 sm:self-auto"
                                 onClick={() => setActiveTab('library')}
                               >
                                 <FolderOpenIcon aria-hidden="true" />
@@ -1114,10 +1117,12 @@ export function StreamPage() {
                         </CardDescription>
                       </div>
                       <CardAction>
-                        <StatusPill
-                          tone={sourceMode === 'local' ? 'info' : 'offline'}
-                          label={sourceMode === 'local' ? 'Local video active' : 'Solid color active'}
-                        />
+                        <div className="flex flex-wrap justify-start sm:justify-end">
+                          <StatusPill
+                            tone={sourceMode === 'local' ? 'info' : 'offline'}
+                            label={sourceMode === 'local' ? 'Local video active' : 'Solid color active'}
+                          />
+                        </div>
                       </CardAction>
                     </CardHeader>
 
@@ -1181,7 +1186,7 @@ export function StreamPage() {
 
                       {uploadedVideos.length > 0 && (
                         <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-muted-foreground">
                               Saved videos ({uploadedVideos.length})
                             </p>
@@ -1199,7 +1204,7 @@ export function StreamPage() {
                                 <div
                                   key={video.path}
                                   className={cn(
-                                    'flex items-center gap-2.5 rounded-[3px] border p-2.5 text-xs transition-colors',
+                                    'flex min-w-0 items-center gap-2.5 rounded-[3px] border p-2.5 text-xs transition-colors',
                                     selected
                                       ? 'border-primary bg-secondary/70'
                                       : 'border-separator bg-card hover:bg-secondary/40',
@@ -1363,7 +1368,7 @@ export function StreamPage() {
             </form>
 
             {/* Right Sticky Rail: Milestone Stats + Live Stream Logs */}
-            <aside className="space-y-5 xl:sticky xl:top-20 xl:col-span-5">
+            <aside className="min-w-0 space-y-5 xl:sticky xl:top-20 xl:col-span-5">
               <Card className="gap-0 overflow-hidden p-0">
                 <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
                   <div className="space-y-0.5">

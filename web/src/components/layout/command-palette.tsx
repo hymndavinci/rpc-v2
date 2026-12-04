@@ -548,6 +548,9 @@ function CommandPaletteDialog({
           <span
             className={cn(
               'shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-xs leading-none tabular-nums',
+              command.hint.startsWith('/')
+                ? 'hidden sm:inline-flex'
+                : 'max-w-20 truncate sm:max-w-none',
               isActive
                 ? 'border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground'
                 : 'border-border bg-secondary text-muted-foreground',
@@ -603,7 +606,7 @@ function CommandPaletteDialog({
               <Kbd>esc</Kbd>
             </div>
 
-            <div className="max-h-[55vh] overflow-y-auto p-1.5">
+            <div className="max-h-[50dvh] overflow-y-auto p-1.5 sm:max-h-[55vh]">
               {ordered.length === 0 ? (
                 <p
                   id={listboxId}
@@ -640,7 +643,7 @@ function CommandPaletteDialog({
               )}
             </div>
 
-            <div className="flex items-center gap-4 border-t border-separator bg-background px-3.5 py-2 text-xs text-muted-foreground">
+            <div className="hidden items-center gap-4 border-t border-separator bg-background px-3.5 py-2 text-xs text-muted-foreground sm:flex">
               <span className="flex items-center gap-1.5">
                 <Kbd>↑↓</Kbd> navigate
               </span>

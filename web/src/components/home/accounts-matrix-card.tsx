@@ -100,7 +100,7 @@ export function AccountsMatrixCard() {
               ? 'No configured accounts.'
               : `${readyCount} of ${totalCount} ${totalCount === 1 ? 'account' : 'accounts'} online.`}
         </CardDescription>
-        <CardAction className="flex flex-wrap items-center justify-end gap-2">
+        <CardAction className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
           {!isPending && !isError && totalCount > 0 && (
             <StatusPill
               tone={healthTone}
@@ -155,14 +155,14 @@ export function AccountsMatrixCard() {
                 <Table.Header>
                   <Table.Column
                     isRowHeader
-                    className="border-b border-separator bg-secondary/50 font-sans text-xs font-semibold text-muted-foreground"
+                    className="border-b border-separator bg-secondary/50 px-2 font-sans text-xs font-semibold text-muted-foreground sm:px-3"
                   >
                     Account
                   </Table.Column>
-                  <Table.Column className="border-b border-separator bg-secondary/50 font-sans text-xs font-semibold text-muted-foreground">
+                  <Table.Column className="border-b border-separator bg-secondary/50 px-2 font-sans text-xs font-semibold text-muted-foreground sm:px-3">
                     Status
                   </Table.Column>
-                  <Table.Column className="border-b border-separator bg-secondary/50 text-right font-sans text-xs font-semibold text-muted-foreground">
+                  <Table.Column className="hidden border-b border-separator bg-secondary/50 text-right font-sans text-xs font-semibold text-muted-foreground sm:table-cell">
                     Latency
                   </Table.Column>
                   <Table.Column className="hidden border-b border-separator bg-secondary/50 text-right font-sans text-xs font-semibold text-muted-foreground md:table-cell">
@@ -174,7 +174,7 @@ export function AccountsMatrixCard() {
                   <Table.Column className="hidden border-b border-separator bg-secondary/50 font-sans text-xs font-semibold text-muted-foreground lg:table-cell">
                     Active modules
                   </Table.Column>
-                  <Table.Column className="border-b border-separator bg-secondary/50 text-right font-sans text-xs font-semibold text-muted-foreground">
+                  <Table.Column className="border-b border-separator bg-secondary/50 px-2 text-right font-sans text-xs font-semibold text-muted-foreground sm:px-3">
                     Action
                   </Table.Column>
                 </Table.Header>
@@ -190,8 +190,8 @@ export function AccountsMatrixCard() {
                         id={`acct-${account.index}`}
                         className="border-b border-separator transition-colors last:border-b-0 hover:bg-secondary/40"
                       >
-                        <Table.Cell>
-                          <div className="flex min-w-0 items-center gap-2.5">
+                        <Table.Cell className="px-2 sm:px-3">
+                          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
                             <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
                               #{account.number}
                             </span>
@@ -205,7 +205,7 @@ export function AccountsMatrixCard() {
                             </Avatar>
                             <div className="flex min-w-0 items-center gap-1.5">
                               <span
-                                className="max-w-36 truncate font-sans text-sm font-medium text-foreground"
+                                className="max-w-24 truncate font-sans text-sm font-medium text-foreground sm:max-w-36"
                                 title={account.tag ?? account.username}
                               >
                                 {account.username}
@@ -219,14 +219,14 @@ export function AccountsMatrixCard() {
                           </div>
                         </Table.Cell>
 
-                        <Table.Cell>
+                        <Table.Cell className="px-2 sm:px-3">
                           <StatusPill
                             tone={isOnline ? 'online' : 'dnd'}
                             label={isOnline ? 'Online' : 'Disconnected'}
                           />
                         </Table.Cell>
 
-                        <Table.Cell className="text-right font-mono text-xs font-medium tabular-nums text-foreground">
+                        <Table.Cell className="hidden text-right font-mono text-xs font-medium tabular-nums text-foreground sm:table-cell">
                           {isOnline && account.ping >= 0 ? `${account.ping} ms` : '—'}
                         </Table.Cell>
 
@@ -255,7 +255,7 @@ export function AccountsMatrixCard() {
                           )}
                         </Table.Cell>
 
-                        <Table.Cell className="text-right">
+                        <Table.Cell className="px-2 text-right sm:px-3">
                           {account.isActive ? (
                             <Badge variant="secondary" className="font-mono text-xs">
                               Active

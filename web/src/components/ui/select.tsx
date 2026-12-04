@@ -82,9 +82,11 @@ function Select({
 
 function SelectValue({
   placeholder,
+  className,
   children,
 }: {
   placeholder?: string
+  className?: string
   children?: React.ReactNode
 }) {
   const setPlaceholder = React.useContext(SelectPlaceholderContext)
@@ -92,7 +94,11 @@ function SelectValue({
     setPlaceholder(placeholder)
     return () => setPlaceholder(undefined)
   }, [placeholder, setPlaceholder])
-  return <HeroSelect.Value>{children}</HeroSelect.Value>
+  return (
+    <HeroSelect.Value className={cn('truncate text-inherit', className)}>
+      {children}
+    </HeroSelect.Value>
+  )
 }
 
 function SelectTrigger({
@@ -144,7 +150,7 @@ function SelectContent({
   align?: 'start' | 'center' | 'end'
 }) {
   return (
-    <HeroSelect.Popover className="rounded-[4px] border border-border bg-popover p-1 shadow-[0_8px_24px_-6px_rgba(17,19,21,0.16)]">
+    <HeroSelect.Popover className="max-w-[calc(100vw-2rem)] rounded-[4px] border border-border bg-popover p-1 shadow-[0_8px_24px_-6px_rgba(17,19,21,0.16)]">
       <ListBox className={cn('p-0', className)}>{children}</ListBox>
     </HeroSelect.Popover>
   )

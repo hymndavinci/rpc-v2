@@ -53,7 +53,7 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
           // .dropdown__trigger sets inline-block (same specificity as .button,
           // later in the stylesheet), which stacks avatar/name/chevron
           // vertically. Utilities win over the components layer.
-          'inline-flex h-8 items-center gap-2 rounded-[3px] border border-border bg-card px-2.5 font-sans text-xs font-medium text-foreground shadow-none transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-2 data-[focus-visible=true]:outline-ring',
+          'inline-flex h-8 items-center gap-1.5 rounded-[3px] border border-border bg-card px-2 font-sans text-xs font-medium text-foreground shadow-none transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-2 data-[focus-visible=true]:outline-ring sm:gap-2 sm:px-2.5',
         )}
         aria-label="Account menu"
       >
@@ -72,7 +72,7 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
             )}
           />
         </span>
-        <span className="max-w-28 truncate text-xs font-medium text-foreground">
+        <span className="hidden max-w-28 truncate text-xs font-medium text-foreground sm:inline">
           {displayName}
         </span>
         {isBusy ? (

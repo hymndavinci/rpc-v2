@@ -152,7 +152,10 @@ export function NowPlaying({
                 {track.author}
               </p>
               {track.requester && (
-                <p className="inline-block rounded-[3px] border border-separator bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                <p
+                  className="inline-block max-w-full truncate rounded-[3px] border border-separator bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                  title={`Requested by ${track.requester}`}
+                >
                   Requested by {track.requester}
                 </p>
               )}

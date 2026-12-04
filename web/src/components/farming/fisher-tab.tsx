@@ -259,7 +259,7 @@ export function FisherTabSection({
             Slash command automation with Fish Again button clicking and anti-24/7 scheduling.
           </CardDescription>
           <CardAction>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
               {runtime.status === 'STOPPED' ? (
                 <Button
                   type="button"
@@ -619,7 +619,7 @@ export function FisherTabSection({
       </form>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
           <LiveLogPanel
             title="Virtual Fisher Logs"
             description="Live automation activity ring buffer."
@@ -629,7 +629,7 @@ export function FisherTabSection({
             quickFilters={FARMING_LOG_FILTERS}
           />
         </div>
-        <div className="lg:col-span-4">
+        <div className="min-w-0 lg:col-span-4">
           <RecentCatchesPanel catches={runtime.recentCatches} />
         </div>
       </div>

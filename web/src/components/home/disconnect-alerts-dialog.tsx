@@ -195,7 +195,10 @@ function AlertsDialogForm({
       <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
         <fieldset disabled={busy} className="space-y-3.5">
           <div className="flex items-center justify-between gap-4 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2.5">
-            <Label htmlFor={`${idPrefix}-enabled`} className="flex flex-col gap-0.5 text-sm">
+            <Label
+              htmlFor={`${idPrefix}-enabled`}
+              className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-sm leading-snug"
+            >
               <span>Enable disconnect alerts</span>
               <span className="text-xs font-normal text-muted-foreground">
                 Emit live notifications and Discord webhook messages on connection changes.
@@ -203,6 +206,7 @@ function AlertsDialogForm({
             </Label>
             <Switch
               id={`${idPrefix}-enabled`}
+              className="shrink-0"
               checked={enabled}
               onCheckedChange={setEnabled}
               aria-label="Enable disconnect alerts"
@@ -211,7 +215,10 @@ function AlertsDialogForm({
 
           <div className="space-y-2.5 rounded-[3px] border border-separator p-3">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor={`${idPrefix}-default-wh`} className="flex flex-col gap-0.5 text-xs">
+              <Label
+                htmlFor={`${idPrefix}-default-wh`}
+                className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-xs leading-snug"
+              >
                 <span className="font-semibold text-foreground">Use default .env webhook</span>
                 <span className="font-normal text-muted-foreground">
                   {config.hasDefaultWebhook
@@ -222,6 +229,7 @@ function AlertsDialogForm({
               <Switch
                 id={`${idPrefix}-default-wh`}
                 size="sm"
+                className="shrink-0"
                 checked={useDefaultWebhook}
                 onCheckedChange={setUseDefaultWebhook}
                 aria-label="Use default .env webhook"
@@ -290,36 +298,48 @@ function AlertsDialogForm({
 
           <div className="divide-y divide-separator rounded-[3px] border border-separator">
             <div className="flex items-center justify-between gap-4 px-3 py-2">
-              <Label htmlFor={`${idPrefix}-disc`} className="text-xs font-medium text-foreground">
+              <Label
+                htmlFor={`${idPrefix}-disc`}
+                className="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground"
+              >
                 Notify on disconnect
               </Label>
               <Switch
                 id={`${idPrefix}-disc`}
                 size="sm"
+                className="shrink-0"
                 checked={notifyDisconnect}
                 onCheckedChange={setNotifyDisconnect}
                 aria-label="Notify on disconnect"
               />
             </div>
             <div className="flex items-center justify-between gap-4 px-3 py-2">
-              <Label htmlFor={`${idPrefix}-reconn`} className="text-xs font-medium text-foreground">
+              <Label
+                htmlFor={`${idPrefix}-reconn`}
+                className="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground"
+              >
                 Notify on reconnect
               </Label>
               <Switch
                 id={`${idPrefix}-reconn`}
                 size="sm"
+                className="shrink-0"
                 checked={notifyReconnect}
                 onCheckedChange={setNotifyReconnect}
                 aria-label="Notify on reconnect"
               />
             </div>
             <div className="flex items-center justify-between gap-4 px-3 py-2">
-              <Label htmlFor={`${idPrefix}-stream`} className="text-xs font-medium text-foreground">
+              <Label
+                htmlFor={`${idPrefix}-stream`}
+                className="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground"
+              >
                 Notify on stream drop
               </Label>
               <Switch
                 id={`${idPrefix}-stream`}
                 size="sm"
+                className="shrink-0"
                 checked={notifyStreamDrop}
                 onCheckedChange={setNotifyStreamDrop}
                 aria-label="Notify on stream drop"

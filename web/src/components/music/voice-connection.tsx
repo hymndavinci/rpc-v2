@@ -119,20 +119,22 @@ export function VoiceConnection({
     )
 
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-border bg-card px-4 py-3 shadow-xs">
-        <span
-          aria-hidden="true"
-          className="flex size-10 shrink-0 items-center justify-center rounded-[3px] bg-success/15 text-success"
-        >
-          <HeadphonesIcon className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">{guildName}</p>
-          <p className="truncate font-mono text-xs text-muted-foreground">
-            {channelName || 'Voice channel'}
-          </p>
+      <div className="flex flex-col gap-3 rounded-[4px] border border-border bg-card px-4 py-3 shadow-xs sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-10 shrink-0 items-center justify-center rounded-[3px] bg-success/15 text-success"
+          >
+            <HeadphonesIcon className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-foreground">{guildName}</p>
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              {channelName || 'Voice channel'}
+            </p>
+          </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
           <StatusPill tone="online" label="Connected" />
           {onToggleMute && (
             <Button

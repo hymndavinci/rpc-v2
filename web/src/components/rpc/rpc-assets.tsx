@@ -160,27 +160,29 @@ export function RpcAssets() {
                 return (
                   <li
                     key={entry.filename}
-                    className="flex flex-wrap items-center gap-3 rounded-[3px] border border-separator bg-card p-2.5 transition-colors hover:bg-secondary/35"
+                    className="flex flex-col gap-2.5 rounded-[3px] border border-separator bg-card p-2.5 transition-colors hover:bg-secondary/35 sm:flex-row sm:items-center sm:gap-3"
                   >
-                    <img
-                      src={entry.url}
-                      alt=""
-                      aria-hidden="true"
-                      loading="lazy"
-                      className="size-12 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className="block truncate font-mono text-xs font-medium text-foreground">
-                        {entry.filename}
-                      </span>
-                      {(isLarge || isSmall) && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {isLarge && <Badge variant="default">Large</Badge>}
-                          {isSmall && <Badge variant="secondary">Small</Badge>}
-                        </div>
-                      )}
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <img
+                        src={entry.url}
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        className="size-12 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="block truncate font-mono text-xs font-medium text-foreground">
+                          {entry.filename}
+                        </span>
+                        {(isLarge || isSmall) && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {isLarge && <Badge variant="default">Large</Badge>}
+                            {isSmall && <Badge variant="secondary">Small</Badge>}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                       <Button
                         type="button"
                         variant={isLarge ? 'secondary' : 'outline'}

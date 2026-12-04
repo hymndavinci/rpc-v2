@@ -145,7 +145,7 @@ export function UptimeMonitorsCard() {
       <CardHeader className="border-b border-separator px-4 py-3">
         <CardTitle as="h2">Uptime monitors</CardTitle>
         <CardDescription>Scheduled HTTP health checks.</CardDescription>
-        <CardAction className="flex flex-wrap items-center justify-end gap-2">
+        <CardAction className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
           {!isPending && !isError && monitors.length > 0 && (
             <>
               <StatusPill tone="online" label={`${upCount} up`} className="tabular-nums" />

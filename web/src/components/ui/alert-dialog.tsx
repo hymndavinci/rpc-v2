@@ -97,7 +97,7 @@ function AlertDialogContent({
         <HeroAlertDialog.Dialog
           data-size={size}
           className={cn(
-            'group/alert-dialog-content gap-4 rounded-[4px] border border-border bg-card p-5 shadow-[0_16px_40px_-12px_rgba(17,19,21,0.22)]',
+            'group/alert-dialog-content max-h-[calc(100dvh-2rem)] overflow-y-auto gap-4 rounded-[4px] border border-border bg-card p-5 shadow-[0_16px_40px_-12px_rgba(17,19,21,0.22)]',
             className,
           )}
         >
@@ -132,7 +132,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        '-mx-5 -mb-5 flex flex-col-reverse gap-2 border-t border-separator bg-secondary/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end',
+        '-mx-5 -mb-5 flex flex-col-reverse gap-2 border-t border-separator bg-secondary/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto sm:group-data-[size=sm]/alert-dialog-content:[&>button]:w-full',
         className,
       )}
       {...props}

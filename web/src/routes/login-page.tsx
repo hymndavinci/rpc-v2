@@ -191,7 +191,7 @@ export function LoginPage() {
       </section>
 
       {/* Right Sign-In Panel */}
-      <main className="flex flex-col items-center justify-center bg-background px-4 py-10 sm:px-8 lg:col-span-5 lg:px-10">
+      <main className="flex flex-col items-center justify-center bg-background px-4 pt-16 pb-10 sm:px-8 sm:py-10 lg:col-span-5 lg:px-10">
         <div className="w-full max-w-[380px]">
           <div className="mb-5 flex items-center justify-center lg:hidden">
             <BrandMark />

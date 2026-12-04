@@ -85,7 +85,7 @@ function Overview({ job }: { job: WorkerJob }) {
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {entries.map(([label, value]) => (
-        <div key={label} className="rounded-[3px] border border-separator bg-secondary/40 px-2.5 py-2">
+        <div key={label} className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-2.5 py-2">
           <dt className="text-xs font-medium text-muted-foreground">
             {label}
           </dt>

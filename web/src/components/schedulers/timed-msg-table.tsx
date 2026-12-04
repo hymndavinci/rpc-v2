@@ -67,7 +67,7 @@ export function TimedMsgTable({
                   id={job.id}
                   className={editingJobId === job.id ? 'bg-primary/15' : undefined}
                 >
-                  <Table.Cell className="max-w-40">
+                  <Table.Cell className="max-w-32 sm:max-w-40">
                     <ChannelTarget
                       channelId={job.channelId}
                       channelName={job.channelName}
@@ -80,9 +80,9 @@ export function TimedMsgTable({
                   <Table.Cell className="hidden max-w-sm truncate text-muted-foreground md:table-cell">
                     {job.message}
                   </Table.Cell>
-                  <Table.Cell className="whitespace-nowrap">
-                    <span className="flex items-center gap-2">
-                      {formatDateTime(job.timestamp)}
+                  <Table.Cell className="sm:whitespace-nowrap">
+                    <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <span>{formatDateTime(job.timestamp)}</span>
                       <Badge
                         variant={due ? 'destructive' : 'secondary'}
                         className="font-mono text-xs tabular-nums"

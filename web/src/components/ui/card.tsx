@@ -18,7 +18,7 @@ function Card({
   return (
     <HeroCard
       className={cn(
-        'rounded-[4px] border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(17,19,21,0.05)]',
+        'min-w-0 rounded-[4px] border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(17,19,21,0.05)]',
         size === 'sm' && 'gap-2 p-3.5',
         className,
       )}
@@ -34,8 +34,8 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
     <HeroCard.Header
       className={cn(
         // Grid layout (utilities layer) overrides HeroUI's flex column so a
-        // CardAction still docks top-right next to the title.
-        'grid auto-rows-min items-start gap-1 has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
+        // CardAction stacks cleanly on mobile and docks top-right on sm+.
+        'grid auto-rows-min grid-cols-1 items-start gap-x-3 gap-y-1 sm:has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
         className,
       )}
       {...props}
@@ -74,7 +74,7 @@ function CardAction({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="card-action"
       className={cn(
-        'col-start-2 row-span-2 row-start-1 self-start justify-self-end',
+        'mt-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:self-start sm:justify-self-end',
         className,
       )}
       {...props}

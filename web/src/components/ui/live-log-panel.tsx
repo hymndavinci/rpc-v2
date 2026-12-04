@@ -212,7 +212,7 @@ export function LiveLogPanel({
           </Badge>
         </CardDescription>
         <CardAction>
-          <div className="flex items-center justify-end gap-1.5">
+          <div className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-end">
             <Button
               type="button"
               size="xs"

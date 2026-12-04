@@ -61,6 +61,11 @@ export function RecordingsList({
     })
   }, [sorted, search])
 
+  const previewRecording = useMemo(
+    () => (previewFilename ? sorted.find((item) => item.filename === previewFilename) ?? null : null),
+    [sorted, previewFilename],
+  )
+
   return (
     <ListStates
       isLoading={false}
@@ -101,6 +106,39 @@ export function RecordingsList({
           </Badge>
         </div>
 
+        {previewRecording && (
+          <div className="space-y-2 rounded-[3px] border border-separator bg-secondary/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-heading text-xs font-semibold text-foreground">
+                  Previewing #{previewRecording.number} · #{previewRecording.channel}
+                </p>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {previewRecording.filename}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Close preview for recording #${previewRecording.number}`}
+                title="Close preview"
+                onClick={() => setPreviewFilename(null)}
+              >
+                <XIcon aria-hidden="true" className="size-3.5" />
+              </Button>
+            </div>
+            <audio
+              key={previewRecording.filename}
+              controls
+              preload="metadata"
+              src={`${downloadRecordingUrl(previewRecording.filename)}&inline=1`}
+              className="h-8 w-full"
+              aria-label={`Preview recording #${previewRecording.number}`}
+            />
+          </div>
+        )}
+
         {filtered.length === 0 ? (
           <div className="flex flex-col items-start gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 px-4 py-6 text-sm text-muted-foreground">
             <p>No recordings match &ldquo;{search.trim()}&rdquo;.</p>
@@ -116,8 +154,8 @@ export function RecordingsList({
                   <Table.Column isRowHeader>Recording</Table.Column>
                   <Table.Column className="hidden sm:table-cell">Server</Table.Column>
                   <Table.Column className="hidden md:table-cell">Recorded</Table.Column>
-                  <Table.Column className="text-end">Duration</Table.Column>
-                  <Table.Column className="text-end">Size</Table.Column>
+                  <Table.Column className="hidden text-end sm:table-cell">Duration</Table.Column>
+                  <Table.Column className="hidden text-end sm:table-cell">Size</Table.Column>
                   <Table.Column className="w-36">
                     <span className="sr-only">Actions</span>
                   </Table.Column>
@@ -127,27 +165,19 @@ export function RecordingsList({
                     const isPreviewing = previewFilename === recording.filename
                     return (
                       <Table.Row key={recording.filename} id={recording.filename}>
-                        <Table.Cell className={isPreviewing ? 'min-w-60' : 'max-w-52'}>
-                          <span className="block max-w-52 truncate font-heading font-bold">
+                        <Table.Cell className="max-w-36 sm:max-w-52">
+                          <span className="block truncate font-heading font-bold">
                             #{recording.number} · #{recording.channel}
                           </span>
-                          <span className="block max-w-52 truncate text-xs text-muted-foreground md:hidden">
+                          <span className="block truncate font-mono text-xs text-muted-foreground sm:hidden">
+                            {formatDuration(recording.duration)} · {formatBytes(recording.fileSize)}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground md:hidden">
                             {recording.guild} · {formatDateTime(recording.startedAt)}
                           </span>
-                          <span className="block max-w-52 truncate font-mono text-xs text-muted-foreground">
+                          <span className="block truncate font-mono text-xs text-muted-foreground">
                             {recording.filename}
                           </span>
-                          {isPreviewing && (
-                            <div className="mt-2 rounded-[3px] border border-separator bg-secondary/40 p-1.5">
-                              <audio
-                                controls
-                                preload="metadata"
-                                src={`${downloadRecordingUrl(recording.filename)}&inline=1`}
-                                className="h-8 w-full min-w-56 max-w-sm"
-                                aria-label={`Preview recording #${recording.number}`}
-                              />
-                            </div>
-                          )}
                         </Table.Cell>
                         <Table.Cell className="hidden max-w-40 truncate font-medium text-muted-foreground sm:table-cell">
                           {recording.guild}
@@ -155,10 +185,10 @@ export function RecordingsList({
                         <Table.Cell className="hidden whitespace-nowrap font-mono text-xs text-muted-foreground md:table-cell">
                           {formatDateTime(recording.startedAt)}
                         </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-bold text-foreground">
+                        <Table.Cell className="hidden whitespace-nowrap text-right font-mono text-xs font-bold text-foreground sm:table-cell">
                           {formatDuration(recording.duration)}
                         </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
+                        <Table.Cell className="hidden whitespace-nowrap text-right font-mono text-xs text-muted-foreground sm:table-cell">
                           {formatBytes(recording.fileSize)}
                         </Table.Cell>
                         <Table.Cell>

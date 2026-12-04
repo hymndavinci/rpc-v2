@@ -98,8 +98,8 @@ export function AllowedUsersPage() {
         description="Only whitelisted users can trigger commands on the active account."
       />
 
-      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <Card className="xl:sticky top-16">
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+        <Card className="min-w-0 xl:sticky top-16">
           <CardHeader>
             <CardTitle>Add user</CardTitle>
             <CardDescription>
@@ -132,7 +132,7 @@ export function AllowedUsersPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Whitelist</CardTitle>
             <CardDescription>

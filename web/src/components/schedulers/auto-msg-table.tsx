@@ -41,7 +41,7 @@ export function AutoMsgTable({
           <Table.Header>
             <Table.Column isRowHeader>Channel</Table.Column>
             <Table.Column className="hidden md:table-cell">Message</Table.Column>
-            <Table.Column className="text-end">Interval</Table.Column>
+            <Table.Column className="hidden text-end sm:table-cell">Interval</Table.Column>
             <Table.Column className="w-20">
               <span className="sr-only">Actions</span>
             </Table.Column>
@@ -53,7 +53,7 @@ export function AutoMsgTable({
                 id={job.channelId}
                 className={editingChannelId === job.channelId ? 'bg-primary/15' : undefined}
               >
-                <Table.Cell className="max-w-44">
+                <Table.Cell className="max-w-32 sm:max-w-44">
                   <ChannelTarget
                     channelId={job.channelId}
                     channelName={job.channelName}
@@ -62,11 +62,14 @@ export function AutoMsgTable({
                   <p className="mt-1 line-clamp-2 text-xs text-muted-foreground md:hidden">
                     {job.message}
                   </p>
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground sm:hidden">
+                    {formatInterval(job)}
+                  </p>
                 </Table.Cell>
                 <Table.Cell className="hidden max-w-sm truncate text-muted-foreground md:table-cell">
                   {job.message}
                 </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
+                <Table.Cell className="hidden whitespace-nowrap text-right font-mono text-xs text-muted-foreground sm:table-cell">
                   {formatInterval(job)}
                 </Table.Cell>
                 <Table.Cell className="text-right">

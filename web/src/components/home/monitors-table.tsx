@@ -80,8 +80,10 @@ export function MonitorsTable({
                   id={monitor.id}
                   className="border-b border-separator transition-colors last:border-b-0 hover:bg-secondary/40"
                 >
-                  <Table.Cell className="max-w-52 truncate font-sans text-sm font-medium text-foreground">
-                    {monitor.name}
+                  <Table.Cell className="max-w-28 font-sans text-sm font-medium text-foreground sm:max-w-52">
+                    <span className="block truncate" title={monitor.name}>
+                      {monitor.name}
+                    </span>
                   </Table.Cell>
                   <Table.Cell className="hidden max-w-80 md:table-cell">
                     <span

@@ -242,7 +242,7 @@ export function RpcFormFields() {
         </div>
 
         <details className="group rounded-[3px] border border-separator bg-secondary/40 p-3">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-[3px] text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-[3px] text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <span className="flex items-center gap-1.5">
               <ChevronDownIcon
                 aria-hidden="true"

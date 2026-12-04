@@ -77,49 +77,53 @@ export function RpcPresets() {
             {(query.data ?? []).map((preset) => (
               <li
                 key={preset.key}
-                className="flex items-center gap-3 rounded-[3px] border border-separator bg-card p-3 transition-colors hover:bg-secondary/35"
+                className="flex flex-col gap-2.5 rounded-[3px] border border-separator bg-card p-3 transition-colors hover:bg-secondary/35 sm:flex-row sm:items-center sm:gap-3"
               >
-                {preset.image === '' ? (
-                  <div
-                    aria-hidden="true"
-                    className="flex size-10 shrink-0 items-center justify-center rounded-[3px] border border-separator bg-secondary font-heading text-sm font-semibold text-foreground"
-                  >
-                    {preset.name.charAt(0).toUpperCase()}
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  {preset.image === '' ? (
+                    <div
+                      aria-hidden="true"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-[3px] border border-separator bg-secondary font-heading text-sm font-semibold text-foreground"
+                    >
+                      {preset.name.charAt(0).toUpperCase()}
+                    </div>
+                  ) : (
+                    <img
+                      src={preset.image}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="size-10 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+                      {preset.name}
+                    </p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">
+                      {preset.applicationId || 'No application ID'}
+                    </p>
                   </div>
-                ) : (
-                  <img
-                    src={preset.image}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="size-10 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
-                  />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
-                    {preset.name}
-                  </p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {preset.applicationId || 'No application ID'}
-                  </p>
                 </div>
-                {preset.image === '' && <Badge variant="secondary">No image</Badge>}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  aria-label={`Apply preset ${preset.name}`}
-                  onClick={() => applyPreset(preset.key)}
-                >
-                  Apply
-                </Button>
-                <ConfirmDeleteButton
-                  itemLabel={`preset "${preset.name}"`}
-                  description="The preset is removed permanently; the current presence is untouched."
-                  pending={deleteMutation.isPending}
-                  onConfirm={() => deleteMutation.mutate(preset.key)}
-                />
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  {preset.image === '' && <Badge variant="secondary">No image</Badge>}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    aria-label={`Apply preset ${preset.name}`}
+                    onClick={() => applyPreset(preset.key)}
+                  >
+                    Apply
+                  </Button>
+                  <ConfirmDeleteButton
+                    itemLabel={`preset "${preset.name}"`}
+                    description="The preset is removed permanently; the current presence is untouched."
+                    pending={deleteMutation.isPending}
+                    onConfirm={() => deleteMutation.mutate(preset.key)}
+                  />
+                </div>
               </li>
             ))}
           </ul>

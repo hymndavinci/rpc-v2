@@ -39,7 +39,7 @@ function RpcPageSkeleton() {
     <div className="space-y-5" aria-busy="true" aria-label="Loading Rich Presence editor">
       <PageHeader title="Rich Presence (RPC)" description="Loading the saved presence configuration…" />
       <div className="grid items-start gap-6 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-7">
+        <div className="min-w-0 space-y-4 xl:col-span-7">
           {Array.from({ length: 3 }, (_, index) => (
             <Card key={index}>
               <CardContent className="space-y-3 pt-4">
@@ -51,7 +51,7 @@ function RpcPageSkeleton() {
             </Card>
           ))}
         </div>
-        <div className="space-y-4 xl:col-span-5">
+        <div className="min-w-0 space-y-4 xl:col-span-5">
           <Card>
             <CardContent className="pt-4">
               <Skeleton className="h-48 w-full" />
@@ -262,7 +262,7 @@ export function RpcPage() {
         <div className="grid items-start gap-6 xl:grid-cols-12">
           <form
             onSubmit={onSubmit}
-            className="space-y-5 xl:col-span-7"
+            className="min-w-0 space-y-5 xl:col-span-7"
             aria-label="Rich Presence configuration"
           >
             <RpcFormFields />
@@ -318,7 +318,7 @@ export function RpcPage() {
           <aside
             ref={previewDeckRef}
             id="rpc-preview-deck"
-            className="space-y-5 xl:sticky xl:top-20 xl:col-span-5"
+            className="min-w-0 space-y-5 xl:sticky xl:top-20 xl:col-span-5"
           >
             <RpcPreview />
             <RpcQuickActionsCard

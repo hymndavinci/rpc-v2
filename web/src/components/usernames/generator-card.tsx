@@ -445,7 +445,7 @@ export function GeneratorCard({
   return (
     <Card className="flex flex-col gap-0 overflow-hidden p-0">
       <CardHeader className="border-b border-separator px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <CardTitle as="h2">Generator &amp; Watchlist</CardTitle>
             <CardDescription>
@@ -645,7 +645,7 @@ export function GeneratorCard({
             spellCheck={false}
             className="font-mono text-xs"
           />
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
               Duplicates &amp; invalid handles are skipped.
             </span>

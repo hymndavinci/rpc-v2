@@ -286,7 +286,7 @@ export function OwoTabSection({
             Human-paced command scheduler with DM/channel CAPTCHA detection and anti-24/7 breaks.
           </CardDescription>
           <CardAction>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
               {runtime.status === 'STOPPED' ? (
                 <Button
                   type="button"
@@ -1044,7 +1044,7 @@ export function OwoTabSection({
       </form>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
           <LiveLogPanel
             title="OwO Bot Logs"
             description="Live automation activity ring buffer."
@@ -1054,7 +1054,7 @@ export function OwoTabSection({
             quickFilters={FARMING_LOG_FILTERS}
           />
         </div>
-        <div className="lg:col-span-4">
+        <div className="min-w-0 lg:col-span-4">
           <RecentOwoEventsPanel events={runtime.recentEvents} />
         </div>
       </div>

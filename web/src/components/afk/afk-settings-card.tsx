@@ -73,7 +73,10 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <Label htmlFor={`${reasonId}-on`} className="flex flex-col gap-1 text-[13px]">
+          <Label
+            htmlFor={`${reasonId}-on`}
+            className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-snug"
+          >
             <span>Enable AFK</span>
             <span className="text-xs font-normal text-muted-foreground">
               Replies to mentions with your reason.
@@ -81,6 +84,7 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
           </Label>
           <Switch
             id={`${reasonId}-on`}
+            className="shrink-0"
             checked={settings.isOn}
             disabled={saving}
             onCheckedChange={(checked) => commitToggle({ isOn: checked })}
@@ -133,7 +137,10 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
         <Separator />
 
         <div className="flex items-center justify-between gap-4">
-          <Label htmlFor={`${reasonId}-logs`} className="flex flex-col gap-1 text-[13px]">
+          <Label
+            htmlFor={`${reasonId}-logs`}
+            className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-snug"
+          >
             <span>Mention logs</span>
             <span className="text-xs font-normal text-muted-foreground">
               Keep a list of who pinged you and where.
@@ -141,6 +148,7 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
           </Label>
           <Switch
             id={`${reasonId}-logs`}
+            className="shrink-0"
             checked={settings.logsEnabled}
             disabled={saving}
             onCheckedChange={(checked) => commitToggle({ logsEnabled: checked })}

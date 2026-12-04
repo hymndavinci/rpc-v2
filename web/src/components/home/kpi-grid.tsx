@@ -33,12 +33,12 @@ interface TelemetryCellProps {
 
 function TelemetryCell({ icon: Icon, label, value, subtext }: TelemetryCellProps) {
   return (
-    <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
+    <div className="flex min-w-0 flex-col justify-between gap-1.5 px-3 py-3 sm:px-4 sm:py-3.5">
       <div className="flex items-center gap-1.5">
         <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
       </div>
-      <div className="flex min-h-7 flex-wrap items-center gap-2 font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
+      <div className="flex min-h-7 flex-wrap items-center gap-1.5 font-mono text-lg font-bold leading-none tracking-tight tabular-nums text-foreground sm:gap-2 sm:text-xl">
         {value}
       </div>
       <p className="min-h-4 truncate text-xs text-muted-foreground" title={subtext}>

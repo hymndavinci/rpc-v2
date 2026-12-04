@@ -159,7 +159,7 @@ export function EntityField({
   }
 
   return (
-    <div className="w-full">
+    <div className="min-w-0 flex-1">
       <Label htmlFor={inputId}>{label}</Label>
       <Input
         id={inputId}

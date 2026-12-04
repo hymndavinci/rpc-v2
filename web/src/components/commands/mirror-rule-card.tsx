@@ -30,7 +30,7 @@ export function MirrorRuleCard({ rule, running, busy, onToggle, onEdit, onDelete
   const startedAt = formatStartTime(rule.startTime)
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[3px] border border-separator bg-secondary/40 p-3">
+    <div className="flex flex-col gap-3 rounded-[3px] border border-separator bg-secondary/40 p-3 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-2 text-sm">
           <span className="min-w-0 truncate font-semibold text-foreground">{sourceName}</span>
@@ -53,38 +53,40 @@ export function MirrorRuleCard({ rule, running, busy, onToggle, onEdit, onDelete
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <Switch
-          id={`mirror-toggle-${rule.sourceId}`}
-          checked={running}
-          disabled={busy}
-          onCheckedChange={(checked) => onToggle(rule, checked)}
-        />
-        <Label
-          htmlFor={`mirror-toggle-${rule.sourceId}`}
-          className="text-xs text-muted-foreground"
-        >
-          {running ? 'Active' : 'Paused'}
-        </Label>
-      </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
+        <div className="flex items-center gap-1.5">
+          <Switch
+            id={`mirror-toggle-${rule.sourceId}`}
+            checked={running}
+            disabled={busy}
+            onCheckedChange={(checked) => onToggle(rule, checked)}
+          />
+          <Label
+            htmlFor={`mirror-toggle-${rule.sourceId}`}
+            className="text-xs text-muted-foreground"
+          >
+            {running ? 'Active' : 'Paused'}
+          </Label>
+        </div>
 
-      <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={busy}
-          aria-label={`Edit mirror ${sourceName} to ${targetName}`}
-          onClick={() => onEdit(rule)}
-        >
-          <PencilIcon aria-hidden="true" className="size-3.5" />
-        </Button>
-        <ConfirmDeleteButton
-          itemLabel={`${sourceName} → ${targetName}`}
-          description="Messages will stop being mirrored between these channels."
-          pending={busy}
-          onConfirm={() => onDelete(rule)}
-        />
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy}
+            aria-label={`Edit mirror ${sourceName} to ${targetName}`}
+            onClick={() => onEdit(rule)}
+          >
+            <PencilIcon aria-hidden="true" className="size-3.5" />
+          </Button>
+          <ConfirmDeleteButton
+            itemLabel={`${sourceName} → ${targetName}`}
+            description="Messages will stop being mirrored between these channels."
+            pending={busy}
+            onConfirm={() => onDelete(rule)}
+          />
+        </div>
       </div>
     </div>
   )

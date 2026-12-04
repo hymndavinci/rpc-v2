@@ -123,7 +123,7 @@ export function LiveLogsPanel() {
             ? 'Live stream via SSE.'
             : 'Newest mentions and DMs sampled every 5 seconds.'}
         </CardDescription>
-        <CardAction className="flex items-center gap-1.5">
+        <CardAction className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-end">
           {isSseLive && (
             <span
               title="Connected to real-time SSE log stream"

@@ -28,12 +28,12 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
 
   return (
     <header className="sticky top-0 z-20 h-14 border-b border-border bg-card">
-      <div className="mx-auto flex h-full w-full max-w-7xl items-center gap-3 px-4 md:px-6 lg:px-8">
+      <div className="mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-3 sm:gap-3 sm:px-4 md:px-6 lg:px-8">
         <Button
           type="button"
           variant="outline"
           size="icon-sm"
-          className="md:hidden"
+          className="shrink-0 md:hidden"
           aria-label="Open navigation"
           onClick={onOpenNav}
         >
@@ -45,11 +45,11 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
               <Link
                 to="/commands"
-                className="shrink-0 rounded-[3px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="hidden shrink-0 rounded-[3px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline"
               >
                 Commands
               </Link>
-              <span aria-hidden="true" className="text-muted-foreground/60">
+              <span aria-hidden="true" className="hidden text-muted-foreground/60 sm:inline">
                 /
               </span>
               <span className="truncate font-semibold text-foreground">
@@ -63,7 +63,7 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             variant="outline"

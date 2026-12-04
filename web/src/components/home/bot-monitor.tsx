@@ -87,7 +87,7 @@ const axisTimeFormat = new Intl.DateTimeFormat('en-US', {
 
 const SVG_WIDTH = 600
 const SVG_HEIGHT = 192
-const PAD = { top: 12, right: 12, bottom: 26, left: 42 }
+const PAD = { top: 12, right: 12, bottom: 28, left: 44 }
 const PLOT_W = SVG_WIDTH - PAD.left - PAD.right
 const PLOT_H = SVG_HEIGHT - PAD.top - PAD.bottom
 
@@ -146,7 +146,7 @@ function LatencyAreaChart({
         ? `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${base} L ${pts[0].x.toFixed(1)} ${base} Z`
         : ''
 
-    const maxXTicks = Math.min(points.length, 5)
+    const maxXTicks = Math.min(points.length, 4)
     const xIndices: number[] = []
     if (maxXTicks === 1) {
       xIndices.push(0)
@@ -226,7 +226,7 @@ function LatencyAreaChart({
       }}
       onBlur={() => setHoverIndex(null)}
       onKeyDown={handleKeyDown}
-      className="relative h-56 w-full select-none rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="relative h-36 w-full select-none rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-56"
     >
       <span className="sr-only" aria-live="polite">
         {activePoint ? `${activePoint.time}: ${activePoint.ms} ms` : ''}
@@ -258,10 +258,10 @@ function LatencyAreaChart({
             />
             <text
               x={PAD.left - 8}
-              y={tick.y + 4}
+              y={tick.y + 4.5}
               textAnchor="end"
               fill="var(--muted-foreground)"
-              fontSize={11}
+              fontSize={13}
               fontWeight={500}
               className="font-mono tabular-nums"
             >
@@ -329,7 +329,7 @@ function LatencyAreaChart({
                   : 'middle'
             }
             fill="var(--muted-foreground)"
-            fontSize={11}
+            fontSize={13}
             fontWeight={500}
             className="font-mono tabular-nums"
           >
@@ -377,7 +377,7 @@ function MonitorSkeleton() {
       aria-label="Loading latency monitor"
       className="flex flex-col gap-3"
     >
-      <Skeleton className="h-56 w-full rounded-[3px]" />
+      <Skeleton className="h-36 w-full rounded-[3px] sm:h-56" />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
           <Skeleton key={index} className="h-12 w-full rounded-[3px]" />
@@ -426,7 +426,7 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
         <CardDescription>
           {isSseLive ? 'Live stream via SSE.' : 'Gateway latency sampled every 5 seconds.'}
         </CardDescription>
-        <CardAction className="flex items-center gap-2">
+        <CardAction className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
           {isSseLive && (
             <span
               title="Connected to real-time SSE telemetry stream"
@@ -465,7 +465,7 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
         ) : !stats ? (
           <div
             role="status"
-            className="flex h-56 items-center justify-center rounded-[3px] border border-dashed border-border bg-secondary/30 text-xs font-medium text-muted-foreground"
+            className="flex h-36 items-center justify-center rounded-[3px] border border-dashed border-border bg-secondary/30 text-xs font-medium text-muted-foreground sm:h-56"
           >
             Waiting for the first latency sample…
           </div>

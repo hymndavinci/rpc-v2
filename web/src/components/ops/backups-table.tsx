@@ -79,7 +79,7 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
             <Table.Body>
               {items.map((backup) => (
                 <Table.Row key={backup.name} id={backup.name}>
-                  <Table.Cell className="max-w-[220px] font-mono text-xs sm:max-w-[320px]">
+                  <Table.Cell className="max-w-[155px] font-mono text-xs sm:max-w-[320px]">
                     <span className="block truncate" title={backup.name}>
                       {backup.name}
                     </span>

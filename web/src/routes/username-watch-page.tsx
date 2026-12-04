@@ -372,7 +372,7 @@ export function UsernameWatchPage() {
 
       <Card className="gap-0 overflow-hidden p-0">
         <div className="grid grid-cols-2 lg:grid-cols-4 [&>*]:border-separator [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0 lg:[&>*:not(:first-child)]:border-l">
-          <div className="flex flex-col justify-between gap-2 px-4 py-3.5">
+          <div className="flex min-w-0 flex-col justify-between gap-2 px-3 py-3 sm:px-4 sm:py-3.5">
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <GaugeIcon
@@ -387,7 +387,7 @@ export function UsernameWatchPage() {
                 {progressPct}%
               </span>
             </div>
-            <div className="font-mono text-lg font-bold leading-snug tracking-tight tabular-nums text-foreground">
+            <div className="font-mono text-base font-bold leading-snug tracking-tight tabular-nums text-foreground sm:text-lg">
               {formatNumber(snapshot.checkedCount)} / {formatNumber(snapshot.totalQueued)}
             </div>
             <div className="space-y-1">
@@ -402,7 +402,7 @@ export function UsernameWatchPage() {
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
+          <div className="flex min-w-0 flex-col justify-between gap-1.5 px-3 py-3 sm:px-4 sm:py-3.5">
             <div className="flex items-center gap-1.5">
               <CheckCircle2Icon
                 aria-hidden="true"
@@ -413,7 +413,7 @@ export function UsernameWatchPage() {
               </span>
             </div>
             <div
-              className={`font-mono text-xl font-bold leading-none tracking-tight tabular-nums ${
+              className={`font-mono text-lg font-bold leading-none tracking-tight tabular-nums sm:text-xl ${
                 snapshot.availableCount > 0 ? 'text-success' : 'text-foreground'
               }`}
             >
@@ -426,7 +426,7 @@ export function UsernameWatchPage() {
             </p>
           </div>
 
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
+          <div className="flex min-w-0 flex-col justify-between gap-1.5 px-3 py-3 sm:px-4 sm:py-3.5">
             <div className="flex items-center gap-1.5">
               <AtSignIcon
                 aria-hidden="true"
@@ -436,7 +436,7 @@ export function UsernameWatchPage() {
                 Taken
               </span>
             </div>
-            <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
+            <div className="font-mono text-lg font-bold leading-none tracking-tight tabular-nums text-foreground sm:text-xl">
               {formatNumber(snapshot.takenCount)}
             </div>
             <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">
@@ -444,7 +444,7 @@ export function UsernameWatchPage() {
             </p>
           </div>
 
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
+          <div className="flex min-w-0 flex-col justify-between gap-1.5 px-3 py-3 sm:px-4 sm:py-3.5">
             <div className="flex items-center gap-1.5">
               <ShieldAlertIcon
                 aria-hidden="true"
@@ -454,7 +454,7 @@ export function UsernameWatchPage() {
                 Rate Limits / Errors
               </span>
             </div>
-            <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
+            <div className="font-mono text-lg font-bold leading-none tracking-tight tabular-nums text-foreground sm:text-xl">
               {formatNumber(snapshot.rateLimitHits)} / {formatNumber(snapshot.errorCount)}
             </div>
             <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">

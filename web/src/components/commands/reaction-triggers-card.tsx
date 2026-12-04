@@ -256,7 +256,7 @@ export function ReactionTriggersCard({
                   <Table.Body>
                     {filteredEntries.map(([triggerKey, triggerEmojis]) => (
                       <Table.Row key={triggerKey} id={triggerKey}>
-                        <Table.Cell className="max-w-56">
+                        <Table.Cell className="max-w-32 sm:max-w-56">
                           {isUser ? (
                             <span className="flex items-center gap-2">
                               <Avatar className="size-6">

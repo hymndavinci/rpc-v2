@@ -112,12 +112,12 @@ export function OperatorHelpDialog({ open, onOpenChange }: OperatorHelpDialogPro
               {RPC_PLACEHOLDERS.map((item) => (
                 <li
                   key={item.token}
-                  className="flex items-center justify-between gap-3 px-3 py-2"
+                  className="flex flex-col items-start gap-1 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
-                  <code className="rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs text-foreground">
+                  <code className="shrink-0 whitespace-nowrap rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs text-foreground">
                     {item.token}
                   </code>
-                  <span className="text-right text-muted-foreground">
+                  <span className="text-muted-foreground sm:text-right">
                     {item.description}
                   </span>
                 </li>
@@ -136,12 +136,12 @@ export function OperatorHelpDialog({ open, onOpenChange }: OperatorHelpDialogPro
               {STREAM_MODES.map((item) => (
                 <li
                   key={item.mode}
-                  className="flex items-start justify-between gap-3 px-3 py-2"
+                  className="flex flex-col items-start gap-1 px-3 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
                 >
                   <span className="shrink-0 font-medium text-foreground">
                     {item.mode}
                   </span>
-                  <span className="text-right text-muted-foreground">
+                  <span className="text-muted-foreground sm:text-right">
                     {item.description}
                   </span>
                 </li>

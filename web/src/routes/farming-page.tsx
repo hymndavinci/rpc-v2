@@ -71,12 +71,12 @@ export function FarmingPage() {
         className="space-y-4"
       >
         <TabsList className="w-full sm:w-auto">
-          <TabsTrigger value="fisher" className="px-4 py-2">
+          <TabsTrigger value="fisher" className="whitespace-nowrap px-2.5 py-2 sm:px-4">
             <FishIcon aria-hidden="true" className="size-4" />
             <span>Virtual Fisher</span>
             <TabStatusDot status={fisherStatusPeek.data?.runtime.status} />
           </TabsTrigger>
-          <TabsTrigger value="owo" className="px-4 py-2">
+          <TabsTrigger value="owo" className="whitespace-nowrap px-2.5 py-2 sm:px-4">
             <SparklesIcon aria-hidden="true" className="size-4" />
             <span>OwO Bot</span>
             <TabStatusDot status={owoStatusPeek.data?.runtime.status} />

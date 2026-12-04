@@ -74,6 +74,7 @@ function TabsList({
   return (
     <HeroTabs.ListContainer
       className={cn(
+        'min-w-0 max-w-full',
         variant === 'line'
           ? 'rounded-none border-b border-border bg-transparent'
           : 'rounded-[4px] border border-border bg-secondary p-0.5 shadow-none',
@@ -108,7 +109,7 @@ function TabsTrigger({
       // HeroUI's Tab has no gap, so children butt together (Queue icon touched
       // the "Q" in Music). Restore the gap here for all adapter consumers.
       className={cn(
-        'inline-flex items-center gap-1.5 font-sans text-xs font-medium tracking-normal transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-1 data-[focus-visible=true]:outline-ring',
+        'inline-flex shrink-0 items-center gap-1.5 px-2.5 font-sans text-xs font-medium tracking-normal whitespace-nowrap transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-1 data-[focus-visible=true]:outline-ring sm:px-3',
         variant === 'line'
           ? 'rounded-none text-muted-foreground hover:text-foreground data-[selected=true]:font-semibold data-[selected=true]:text-foreground'
           : 'rounded-[3px] text-muted-foreground hover:text-foreground data-[selected=true]:bg-card data-[selected=true]:font-semibold data-[selected=true]:text-foreground data-[selected=true]:shadow-xs',

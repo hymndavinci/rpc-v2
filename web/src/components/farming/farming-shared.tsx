@@ -89,11 +89,14 @@ export function KpiCard({
   subtext?: string
 }) {
   return (
-    <div className="rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-3">
+    <div className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-3">
       <p className="text-xs font-medium text-muted-foreground">
         {label}
       </p>
-      <p className="mt-1 truncate font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
+      <p
+        className="mt-1 truncate font-mono text-base leading-tight font-bold tracking-tight text-foreground tabular-nums sm:text-xl"
+        title={value}
+      >
         {value}
       </p>
       {subtext ? (

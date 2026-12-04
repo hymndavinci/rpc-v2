@@ -46,7 +46,7 @@ function StatCard({
   children?: ReactNode
 }) {
   return (
-    <Card size="sm" className="gap-2.5 p-3.5">
+    <Card size="sm" className="min-w-0 gap-2.5 overflow-hidden p-3.5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <Icon aria-hidden="true" className="size-3.5" />
@@ -75,7 +75,7 @@ function UsageCard({
 }) {
   const stamp = usageStamp(percent)
   return (
-    <Card size="sm" className="gap-2.5 p-3.5">
+    <Card size="sm" className="min-w-0 gap-2.5 overflow-hidden p-3.5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <Icon aria-hidden="true" className="size-3.5" />

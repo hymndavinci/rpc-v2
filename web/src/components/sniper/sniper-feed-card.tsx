@@ -133,26 +133,38 @@ export function SniperFeedCard({
               }
             }}
           >
-            <TabsList className="w-full overflow-x-auto xl:w-auto">
-              <TabsTrigger value="all" className="shrink-0 whitespace-nowrap px-2.5">
+            <TabsList className="w-full xl:w-auto">
+              <TabsTrigger
+                value="all"
+                className="w-auto flex-auto shrink-0 gap-0.5 whitespace-nowrap px-2 text-xs sm:gap-1.5 sm:px-2.5"
+              >
                 <span>All</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.all}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="delete" className="shrink-0 whitespace-nowrap px-2.5">
+              <TabsTrigger
+                value="delete"
+                className="w-auto flex-auto shrink-0 gap-0.5 whitespace-nowrap px-2 text-xs sm:gap-1.5 sm:px-2.5"
+              >
                 <span>Deleted</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.delete}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="edit" className="shrink-0 whitespace-nowrap px-2.5">
+              <TabsTrigger
+                value="edit"
+                className="w-auto flex-auto shrink-0 gap-0.5 whitespace-nowrap px-2 text-xs sm:gap-1.5 sm:px-2.5"
+              >
                 <span>Edited</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.edit}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="ghost_ping" className="shrink-0 whitespace-nowrap px-2.5">
+              <TabsTrigger
+                value="ghost_ping"
+                className="w-auto flex-auto shrink-0 gap-0.5 whitespace-nowrap px-2 text-xs sm:gap-1.5 sm:px-2.5"
+              >
                 <span>Ghost Ping</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.ghost_ping}

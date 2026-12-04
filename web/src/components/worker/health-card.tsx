@@ -73,35 +73,35 @@ export function WorkerHealthCard() {
         ) : healthyData ? (
           <div className="space-y-3">
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+              <div className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
                 <dt className="text-xs font-medium text-muted-foreground">
                   Uptime
                 </dt>
-                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
+                <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums sm:text-base">
                   {formatDuration(healthyData.uptime)}
                 </dd>
               </div>
-              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+              <div className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
                 <dt className="text-xs font-medium text-muted-foreground">
                   Active / max jobs
                 </dt>
-                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
+                <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums sm:text-base">
                   {active}/{maxConcurrent ?? '—'}
                 </dd>
               </div>
-              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+              <div className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
                 <dt className="text-xs font-medium text-muted-foreground">
                   Waiting / storage
                 </dt>
-                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
+                <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums sm:text-base">
                   {waiting} · {formatMb(healthyData.storage?.usedMb)}
                 </dd>
               </div>
-              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+              <div className="min-w-0 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
                 <dt className="text-xs font-medium text-muted-foreground">
                   Memory (RSS)
                 </dt>
-                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
+                <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums sm:text-base">
                   {formatMb(healthyData.memory?.rssMb)}
                 </dd>
               </div>
