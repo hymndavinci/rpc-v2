@@ -67,7 +67,7 @@ function Switch({
             size === 'sm' ? 'h-5 w-9' : 'h-6 w-11',
           )}
         >
-          <HeroSwitch.Thumb className="rounded-[2px] border border-border/50 bg-card shadow-xs dark:bg-foreground/85 group-data-[selected=true]:border-transparent group-data-[selected=true]:bg-primary-foreground" />
+          <HeroSwitch.Thumb className="rounded-[2px] border border-border bg-card shadow-xs group-data-[selected=true]:border-transparent group-data-[selected=true]:bg-primary-foreground dark:border-border dark:bg-muted-foreground dark:group-data-[selected=true]:border-transparent dark:group-data-[selected=true]:bg-primary-foreground" />
         </HeroSwitch.Control>
       </HeroSwitch.Content>
     </HeroSwitch>
