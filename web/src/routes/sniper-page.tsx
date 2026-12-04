@@ -13,6 +13,7 @@ import {
   useClearSnipeLogs,
   useSaveSniperConfig,
   useSniper,
+  useTestSniperWebhook,
 } from '@/api/sniper'
 import { ErrorState } from '@/components/commands/list-states'
 import { PageHeader } from '@/components/commands/page-header'
@@ -68,6 +69,7 @@ export function SniperPage() {
   const sniperQuery = useSniper(activeAccount)
   const saveConfig = useSaveSniperConfig(activeAccount)
   const clearLogs = useClearSnipeLogs(activeAccount)
+  const testWebhook = useTestSniperWebhook(activeAccount)
   const [clearingId, setClearingId] = useState<string | null>(null)
 
   if (sniperQuery.isPending) {
@@ -103,6 +105,10 @@ export function SniperPage() {
     config.maxLogs,
     config.guildIds.join(','),
     config.channelIds.join(','),
+    config.webhookEnabled,
+    config.useDefaultWebhook,
+    config.hasCustomWebhook,
+    config.webhookPreview,
   ].join('|')
 
   const handleToggleEnabled = (checked: boolean) => {
@@ -291,7 +297,19 @@ export function SniperPage() {
             config={config}
             guilds={guilds}
             saving={saveConfig.isPending}
+            testingWebhook={testWebhook.isPending}
             onSave={handleSaveSettings}
+            onTestWebhook={() =>
+              testWebhook.mutate(undefined, {
+                onSuccess: (result) => {
+                  if (result.delivered) toast.success(result.message)
+                  else toast.danger(result.message || 'Webhook test failed.')
+                },
+                onError: (cause) => {
+                  toast.danger(friendlyErrorMessage(cause, 'Could not send the test message.'))
+                },
+              })
+            }
           />
         </div>
       </div>

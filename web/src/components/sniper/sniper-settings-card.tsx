@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
-import { LoaderCircleIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
+import { LoaderCircleIcon, RotateCcwIcon, SearchIcon, SendIcon } from 'lucide-react'
 
-import type { SniperConfig, SniperGuildOption } from '@/api/sniper'
+import type { SniperConfig, SniperConfigPatch, SniperGuildOption } from '@/api/sniper'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,11 +23,31 @@ import { cn } from '@/lib/utils'
 const MIN_MAX_LOGS = 20
 const MAX_MAX_LOGS = 250
 
+const DISCORD_WEBHOOK_HOSTS = new Set([
+  'discord.com',
+  'canary.discord.com',
+  'ptb.discord.com',
+  'discordapp.com',
+])
+
+function isValidDiscordWebhookUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'https:') return false
+    if (!DISCORD_WEBHOOK_HOSTS.has(parsed.hostname)) return false
+    return /^\/api\/(v\d+\/)?webhooks\/\d+\/[^/]+/.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
 interface SniperSettingsCardProps {
   config: SniperConfig
   guilds: SniperGuildOption[]
   saving: boolean
-  onSave: (patch: Partial<SniperConfig>) => void
+  testingWebhook: boolean
+  onSave: (patch: SniperConfigPatch) => void
+  onTestWebhook: () => void
 }
 
 function parseChannelIds(raw: string): string[] {
@@ -54,7 +74,9 @@ export function SniperSettingsCard({
   config,
   guilds,
   saving,
+  testingWebhook,
   onSave,
+  onTestWebhook,
 }: SniperSettingsCardProps) {
   const idPrefix = useId()
 
@@ -70,6 +92,11 @@ export function SniperSettingsCard({
   const [channelIdsText, setChannelIdsText] = useState(config.channelIds.join(', '))
   const [guildSearch, setGuildSearch] = useState('')
   const [maxLogsError, setMaxLogsError] = useState<string | null>(null)
+  const [webhookEnabled, setWebhookEnabled] = useState(config.webhookEnabled)
+  const [useDefaultWebhook, setUseDefaultWebhook] = useState(config.useDefaultWebhook)
+  const [webhookUrlText, setWebhookUrlText] = useState('')
+  const [clearSavedWebhook, setClearSavedWebhook] = useState(false)
+  const [webhookError, setWebhookError] = useState<string | null>(null)
 
   const parsedChannelIds = useMemo(() => parseChannelIds(channelIdsText), [channelIdsText])
   const parsedMaxLogs = /^\d+$/.test(maxLogsText.trim())
@@ -86,7 +113,11 @@ export function SniperSettingsCard({
     ignoreSelf !== config.ignoreSelf ||
     parsedMaxLogs !== config.maxLogs ||
     !sameStringList(guildIds, config.guildIds) ||
-    !sameStringList(parsedChannelIds, config.channelIds)
+    !sameStringList(parsedChannelIds, config.channelIds) ||
+    webhookEnabled !== config.webhookEnabled ||
+    useDefaultWebhook !== config.useDefaultWebhook ||
+    webhookUrlText.trim() !== '' ||
+    clearSavedWebhook
 
   const unsavedPrompt = useUnsavedChanges(isDirty)
 
@@ -110,6 +141,11 @@ export function SniperSettingsCard({
     setGuildIds(config.guildIds)
     setChannelIdsText(config.channelIds.join(', '))
     setMaxLogsError(null)
+    setWebhookEnabled(config.webhookEnabled)
+    setUseDefaultWebhook(config.useDefaultWebhook)
+    setWebhookUrlText('')
+    setClearSavedWebhook(false)
+    setWebhookError(null)
   }
 
   const toggleGuild = (guildId: string) => {
@@ -132,6 +168,14 @@ export function SniperSettingsCard({
     }
 
     setMaxLogsError(null)
+
+    const trimmedWebhook = webhookUrlText.trim()
+    if (trimmedWebhook !== '' && !isValidDiscordWebhookUrl(trimmedWebhook)) {
+      setWebhookError('Enter a valid Discord webhook URL (https://discord.com/api/webhooks/...).')
+      return
+    }
+    setWebhookError(null)
+
     onSave({
       trackDeletes,
       trackEdits,
@@ -143,6 +187,13 @@ export function SniperSettingsCard({
       maxLogs: parsedMaxLogs,
       guildIds,
       channelIds: parsedChannelIds,
+      webhookEnabled,
+      useDefaultWebhook,
+      ...(trimmedWebhook !== ''
+        ? { webhookUrl: trimmedWebhook }
+        : clearSavedWebhook
+          ? { webhookUrl: '' }
+          : {}),
     })
   }
 
@@ -378,6 +429,124 @@ export function SniperSettingsCard({
               <p className="text-xs text-muted-foreground">
                 Comma-separated channel IDs. Leave blank for all channels.
               </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Label
+                    htmlFor={`${idPrefix}-webhook-on`}
+                    className="text-xs font-semibold text-foreground"
+                  >
+                    Send captures to Discord webhook
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Deleted messages, edits, and ghost pings are posted as embeds.
+                  </p>
+                </div>
+                <Switch
+                  id={`${idPrefix}-webhook-on`}
+                  size="sm"
+                  checked={webhookEnabled}
+                  onCheckedChange={setWebhookEnabled}
+                  aria-label="Send captures to Discord webhook"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor={`${idPrefix}-webhook-url`} className="text-xs">
+                  Sniper webhook URL
+                </Label>
+                <Input
+                  id={`${idPrefix}-webhook-url`}
+                  type="url"
+                  value={webhookUrlText}
+                  onChange={(event) => {
+                    setWebhookUrlText(event.target.value)
+                    if (event.target.value.trim() !== '') setClearSavedWebhook(false)
+                    if (webhookError) setWebhookError(null)
+                  }}
+                  placeholder={
+                    config.hasCustomWebhook
+                      ? 'Paste a new URL to replace the saved webhook'
+                      : 'https://discord.com/api/webhooks/…'
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(webhookError)}
+                  className="font-mono text-xs"
+                />
+                {webhookError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {webhookError}
+                  </p>
+                ) : config.hasCustomWebhook ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="min-w-0 truncate font-mono text-xs text-muted-foreground">
+                      {clearSavedWebhook ? 'Saved webhook will be removed' : `Saved: ${config.webhookPreview}`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClearSavedWebhook((prev) => !prev)
+                        setWebhookUrlText('')
+                        setWebhookError(null)
+                      }}
+                      className="shrink-0 text-xs font-medium text-info underline-offset-2 hover:underline"
+                    >
+                      {clearSavedWebhook ? 'Keep saved' : 'Remove saved'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Discord webhook URLs only. The token is stored on the server and never shown again.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator px-3 py-2">
+                <Label
+                  htmlFor={`${idPrefix}-webhook-default`}
+                  className="text-xs font-medium text-foreground"
+                >
+                  Use server .env webhook as fallback
+                </Label>
+                <Switch
+                  id={`${idPrefix}-webhook-default`}
+                  size="sm"
+                  checked={useDefaultWebhook}
+                  disabled={!config.hasDefaultWebhook}
+                  onCheckedChange={setUseDefaultWebhook}
+                  aria-label="Use server .env webhook as fallback"
+                />
+              </div>
+              {!config.hasDefaultWebhook && (
+                <p className="text-xs text-muted-foreground">
+                  No default WEBHOOK is configured in the server .env.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving || testingWebhook || isDirty}
+                  onClick={onTestWebhook}
+                >
+                  {testingWebhook ? (
+                    <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+                  ) : (
+                    <SendIcon aria-hidden="true" className="size-3.5" />
+                  )}
+                  Send test message
+                </Button>
+                {isDirty && (
+                  <span className="text-xs text-muted-foreground">Save settings first.</span>
+                )}
+              </div>
             </div>
           </fieldset>
 

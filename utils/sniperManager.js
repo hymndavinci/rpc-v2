@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getStore } = require('./jsonStore');
 const realtimeHub = require('./realtimeHub');
+const alertManager = require('./alertManager');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const MAX_CACHE_ENTRIES = 1500;
@@ -11,6 +12,15 @@ const GHOST_PING_WINDOW_MS = 5 * 60 * 1000;
 const MIN_MAX_LOGS = 10;
 const MAX_MAX_LOGS = 500;
 const MAX_FILTER_IDS = 200;
+const WEBHOOK_TIMEOUT_MS = 8000;
+const WEBHOOK_FLUSH_MS = 1500;
+const WEBHOOK_BATCH_GAP_MS = 1100;
+const WEBHOOK_MAX_EMBEDS = 10;
+const WEBHOOK_MAX_BATCH_CHARS = 5200;
+const WEBHOOK_MAX_QUEUE = 50;
+
+// Per-account outbound webhook queue (coalesces bursts into batched embeds).
+const webhookQueues = new Map();
 
 // Per-account bounded in-memory message ring cache (FIFO eviction at 1500 entries).
 const messageCaches = new Map();
@@ -33,6 +43,9 @@ function createDefaultConfig() {
         guildIds: [],
         channelIds: [],
         maxLogs: 100,
+        webhookEnabled: false,
+        webhookUrl: '',
+        useDefaultWebhook: false,
     };
 }
 
@@ -81,6 +94,11 @@ function getConfigStore(accountIndex) {
                 guildIds: normalizeIdList(raw.guildIds),
                 channelIds: normalizeIdList(raw.channelIds),
                 maxLogs: clampMaxLogs(raw.maxLogs),
+                webhookEnabled: Boolean(raw.webhookEnabled),
+                webhookUrl: typeof raw.webhookUrl === 'string' && alertManager.isValidDiscordWebhookUrl(raw.webhookUrl)
+                    ? raw.webhookUrl.trim()
+                    : '',
+                useDefaultWebhook: Boolean(raw.useDefaultWebhook),
             };
         },
     });
@@ -156,8 +174,22 @@ function setRingCacheEntry(cache, key, value) {
     cache.set(key, value);
 }
 
+// Never expose the raw webhook URL (it contains a secret token) to API consumers.
+function toPublicConfig(cfg) {
+    const { webhookUrl, ...rest } = cfg || createDefaultConfig();
+    return {
+        ...rest,
+        hasCustomWebhook: Boolean(webhookUrl),
+        webhookPreview: alertManager.maskWebhookUrl(webhookUrl),
+        hasDefaultWebhook: Boolean(
+            typeof process.env.WEBHOOK === 'string'
+            && alertManager.isValidDiscordWebhookUrl(process.env.WEBHOOK),
+        ),
+    };
+}
+
 function getConfig(accountIndex) {
-    return getConfigStore(accountIndex).get();
+    return toPublicConfig(getConfigStore(accountIndex).get());
 }
 
 function getLogs(accountIndex) {
@@ -236,6 +268,11 @@ function saveConfig(accountIndex, patch = {}) {
     if (patch.guildIds !== undefined) next.guildIds = normalizeIdList(patch.guildIds);
     if (patch.channelIds !== undefined) next.channelIds = normalizeIdList(patch.channelIds);
     if (patch.maxLogs !== undefined) next.maxLogs = clampMaxLogs(patch.maxLogs);
+    if (patch.webhookEnabled !== undefined) next.webhookEnabled = Boolean(patch.webhookEnabled);
+    if (patch.useDefaultWebhook !== undefined) next.useDefaultWebhook = Boolean(patch.useDefaultWebhook);
+    if (patch.webhookUrl !== undefined && patch.webhookUrl !== '__keep__') {
+        next.webhookUrl = alertManager.validateCustomWebhookUrl(patch.webhookUrl);
+    }
 
     const saved = cfgStore.set(next);
     cfgStore.flush();
@@ -255,7 +292,7 @@ function saveConfig(accountIndex, patch = {}) {
     realtimeHub.publish('snipe', { accountIndex: accNum });
 
     return {
-        config: saved,
+        config: toPublicConfig(saved),
         stats: getStats(accNum),
     };
 }
@@ -406,6 +443,192 @@ function appendSnipeEntries(accountIndex, entries) {
     });
 
     realtimeHub.publish('snipe', { accountIndex: accNum });
+    enqueueSnipeWebhook(accNum, entries);
+}
+
+function getEffectiveWebhookUrl(cfg) {
+    if (cfg && cfg.webhookUrl && alertManager.isValidDiscordWebhookUrl(cfg.webhookUrl)) {
+        return cfg.webhookUrl;
+    }
+    if (cfg && cfg.useDefaultWebhook) {
+        const envWebhook = typeof process.env.WEBHOOK === 'string' ? process.env.WEBHOOK.trim() : '';
+        if (envWebhook && alertManager.isValidDiscordWebhookUrl(envWebhook)) return envWebhook;
+    }
+    return '';
+}
+
+function clipText(value, max) {
+    const text = String(value ?? '');
+    return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
+}
+
+function isHttpsUrl(value) {
+    return typeof value === 'string' && /^https:\/\//i.test(value);
+}
+
+const SNIPE_EMBED_META = {
+    delete: { label: 'Deleted message', color: 0xdc2626 },
+    edit: { label: 'Edited message', color: 0xd97706 },
+    ghost_ping: { label: 'Ghost ping', color: 0x2563eb },
+};
+
+function buildSnipeEmbed(entry) {
+    const meta = SNIPE_EMBED_META[entry.kind] || SNIPE_EMBED_META.delete;
+    const where = entry.isDm ? 'DM' : `#${entry.channel}`;
+    const embed = {
+        title: meta.label,
+        color: meta.color,
+        author: {
+            name: clipText(entry.author || 'Unknown', 80),
+            ...(isHttpsUrl(entry.authorAvatar) ? { icon_url: entry.authorAvatar } : {}),
+        },
+        footer: { text: clipText(`${entry.guild} • ${where}`, 200) },
+        timestamp: entry.capturedAt,
+    };
+    if (isHttpsUrl(entry.link)) embed.url = entry.link;
+
+    const fields = [];
+    if (entry.kind === 'edit') {
+        fields.push({ name: 'Before', value: clipText(entry.beforeContent || '(empty)', 900) });
+        fields.push({ name: 'After', value: clipText(entry.afterContent || '(empty)', 900) });
+    } else {
+        embed.description = clipText(entry.content || '(no text content)', 1500);
+    }
+
+    const files = Array.isArray(entry.attachments)
+        ? entry.attachments.filter((a) => a && isHttpsUrl(a.url)).slice(0, 5)
+        : [];
+    if (files.length > 0) {
+        const lines = files.map((a) => `[${clipText(a.name || 'file', 60)}](${a.url})`);
+        fields.push({ name: 'Attachments', value: clipText(lines.join('\n'), 900) });
+    }
+    if (fields.length > 0) embed.fields = fields;
+    return embed;
+}
+
+async function postSniperWebhook(webhookUrl, embeds, attempt = 0) {
+    try {
+        const response = await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: 'bunnyjellycat Sniper',
+                allowed_mentions: { parse: [] },
+                embeds,
+            }),
+            signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        });
+        if (response.status === 429 && attempt === 0) {
+            let waitMs = 2000;
+            try {
+                const body = await response.json();
+                const sec = Number(body?.retry_after);
+                if (Number.isFinite(sec)) waitMs = Math.min(10000, Math.ceil(sec * 1000) + 250);
+            } catch { /* keep default wait */ }
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+            return postSniperWebhook(webhookUrl, embeds, 1);
+        }
+        if (!response.ok) {
+            return { delivered: false, error: `Discord returned HTTP ${response.status}` };
+        }
+        return { delivered: true };
+    } catch (err) {
+        return { delivered: false, error: err?.message || 'Network request failed' };
+    }
+}
+
+async function flushSnipeWebhook(accNum) {
+    const queue = webhookQueues.get(accNum);
+    if (!queue) return;
+    queue.timer = null;
+    if (queue.flushing) {
+        queue.timer = setTimeout(() => { void flushSnipeWebhook(accNum); }, WEBHOOK_FLUSH_MS);
+        if (typeof queue.timer.unref === 'function') queue.timer.unref();
+        return;
+    }
+    queue.flushing = true;
+    try {
+        while (queue.items.length > 0) {
+            const cfg = getConfigStore(accNum).peek();
+            const url = cfg && cfg.webhookEnabled ? getEffectiveWebhookUrl(cfg) : '';
+            if (!url) {
+                queue.items.length = 0;
+                break;
+            }
+
+            const batch = [];
+            let chars = 0;
+            while (queue.items.length > 0 && batch.length < WEBHOOK_MAX_EMBEDS) {
+                const next = queue.items[0];
+                if (batch.length > 0 && chars + next.size > WEBHOOK_MAX_BATCH_CHARS) break;
+                batch.push(queue.items.shift().embed);
+                chars += next.size;
+            }
+
+            const result = await postSniperWebhook(url, batch);
+            if (!result.delivered) {
+                console.warn(`[sniperManager] webhook delivery failed (account ${accNum}): ${result.error}`);
+            }
+            if (queue.items.length > 0) {
+                await new Promise((resolve) => setTimeout(resolve, WEBHOOK_BATCH_GAP_MS));
+            }
+        }
+    } catch (err) {
+        console.error('[sniperManager] webhook flush error:', err?.message || err);
+    } finally {
+        queue.flushing = false;
+    }
+}
+
+function enqueueSnipeWebhook(accNum, entries) {
+    try {
+        const cfg = getConfigStore(accNum).peek();
+        if (!cfg || !cfg.webhookEnabled || !getEffectiveWebhookUrl(cfg)) return;
+
+        let queue = webhookQueues.get(accNum);
+        if (!queue) {
+            queue = { items: [], timer: null, flushing: false };
+            webhookQueues.set(accNum, queue);
+        }
+        for (const entry of entries) {
+            const embed = buildSnipeEmbed(entry);
+            queue.items.push({ embed, size: JSON.stringify(embed).length });
+        }
+        if (queue.items.length > WEBHOOK_MAX_QUEUE) {
+            queue.items.splice(0, queue.items.length - WEBHOOK_MAX_QUEUE);
+        }
+        if (!queue.timer && !queue.flushing) {
+            queue.timer = setTimeout(() => { void flushSnipeWebhook(accNum); }, WEBHOOK_FLUSH_MS);
+            if (typeof queue.timer.unref === 'function') queue.timer.unref();
+        }
+    } catch (err) {
+        console.error('[sniperManager] webhook enqueue error:', err?.message || err);
+    }
+}
+
+async function sendTestWebhook(accountIndex) {
+    const accNum = normalizeAccNum(accountIndex);
+    const cfg = getConfigStore(accNum).peek();
+    const url = getEffectiveWebhookUrl(cfg);
+    if (!url) {
+        return {
+            delivered: false,
+            message: 'No valid Discord webhook is configured. Paste a webhook URL or enable the .env default.',
+        };
+    }
+    const result = await postSniperWebhook(url, [{
+        title: 'Sniper webhook test',
+        description: 'This is a test message from the bunnyjellycat dashboard. Captured deletes, edits, and ghost pings will be delivered here.',
+        color: 0x16a34a,
+        footer: { text: `Account #${accNum}` },
+        timestamp: new Date().toISOString(),
+    }]);
+    return {
+        delivered: Boolean(result.delivered),
+        message: result.delivered
+            ? 'Test message delivered to the sniper webhook.'
+            : `Webhook delivery failed (${result.error}).`,
+    };
 }
 
 function handleRawMessageCreate(accountIndex, client, raw) {
@@ -591,6 +814,7 @@ module.exports = {
     clearLogs,
     getStats,
     getGuildList,
+    sendTestWebhook,
     getPayload,
     clearCache,
     attachClient,

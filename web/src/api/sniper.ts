@@ -28,7 +28,20 @@ export interface SniperConfig {
   guildIds: string[]
   channelIds: string[]
   maxLogs: number
+  webhookEnabled: boolean
+  useDefaultWebhook: boolean
+  /** Read-only: a custom webhook is saved server-side (the raw URL is never returned). */
+  hasCustomWebhook: boolean
+  /** Read-only: masked preview such as `https://discord.com/api/webhooks/123/...`. */
+  webhookPreview: string
+  /** Read-only: the server `.env` has a usable default `WEBHOOK`. */
+  hasDefaultWebhook: boolean
 }
+
+/** Writable subset of the config. `webhookUrl: ''` removes the saved webhook; omit to keep it. */
+export type SniperConfigPatch = Partial<
+  Omit<SniperConfig, 'hasCustomWebhook' | 'webhookPreview' | 'hasDefaultWebhook'>
+> & { webhookUrl?: string }
 
 export interface SnipeAttachment {
   name: string
@@ -92,6 +105,11 @@ export function normalizeSniperConfig(raw: unknown): SniperConfig {
     guildIds: asNonEmptyStringList(r.guildIds),
     channelIds: asNonEmptyStringList(r.channelIds),
     maxLogs: Math.min(250, Math.max(20, rawMax)),
+    webhookEnabled: asBoolean(r.webhookEnabled, false),
+    useDefaultWebhook: asBoolean(r.useDefaultWebhook, false),
+    hasCustomWebhook: asBoolean(r.hasCustomWebhook, false),
+    webhookPreview: asString(r.webhookPreview),
+    hasDefaultWebhook: asBoolean(r.hasDefaultWebhook, false),
   }
 }
 
@@ -206,7 +224,7 @@ export function useSniper(accountIndex: number | null) {
 export function useSaveSniperConfig(accountIndex: number | null) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (patch: Partial<SniperConfig>) => {
+    mutationFn: async (patch: SniperConfigPatch) => {
       const raw = await api.post<unknown>('/api/sniper/config', patch)
       const r = asRecord(raw)
       return {
@@ -221,6 +239,26 @@ export function useSaveSniperConfig(accountIndex: number | null) {
       void queryClient.invalidateQueries({ queryKey: sniperQueryKey(accountIndex) })
       void queryClient.invalidateQueries({ queryKey: ['live-summary'] })
       void queryClient.invalidateQueries({ queryKey: ACCOUNTS_OVERVIEW_QUERY_KEY })
+    },
+  })
+}
+
+export function useTestSniperWebhook(accountIndex: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      const raw = await api.post<unknown>('/api/sniper/webhook/test')
+      const r = asRecord(raw)
+      return {
+        delivered: r.delivered === true,
+        message: asString(r.message),
+        config: normalizeSniperConfig(r.config),
+      }
+    },
+    onSuccess: ({ config }) => {
+      queryClient.setQueryData<SniperResponse>(sniperQueryKey(accountIndex), (prev) =>
+        prev ? { ...prev, config } : prev,
+      )
     },
   })
 }

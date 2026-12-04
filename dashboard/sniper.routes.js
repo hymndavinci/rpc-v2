@@ -37,6 +37,24 @@ function registerSniperRoutes(app) {
         }
     });
 
+    app.post('/api/sniper/webhook/test', async (req, res) => {
+        try {
+            const accNum = getRequestAccountIndex(req);
+            const result = await sniperManager.sendTestWebhook(accNum);
+            res.json({
+                success: true,
+                delivered: result.delivered,
+                message: result.message,
+                config: sniperManager.getConfig(accNum),
+            });
+        } catch (err) {
+            res.status(500).json({
+                success: false,
+                error: err?.message || 'Could not send test message.',
+            });
+        }
+    });
+
     app.post('/api/sniper/clear', (req, res) => {
         const accNum = getRequestAccountIndex(req);
         const { clearAll, id } = req.body || {};
