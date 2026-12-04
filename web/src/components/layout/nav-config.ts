@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeftRight,
+  AtSign,
   Bot,
   ClipboardList,
   Coffee,
@@ -160,6 +161,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Fish,
     group: 'automation',
     description: 'Virtual Fisher & OwO Bot with anti-24/7 breaks and CAPTCHA pause.',
+  },
+  {
+    title: 'Usernames',
+    path: '/usernames',
+    icon: AtSign,
+    group: 'automation',
+    description: 'Monitor Discord username availability with 4-letter random queue generator.',
   },
   {
     title: 'AI Chat',

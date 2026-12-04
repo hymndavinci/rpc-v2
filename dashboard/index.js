@@ -567,6 +567,7 @@ function startDashboard(clients) {
     require('./commands.routes')(app, ctx);
     require('./music.routes')(app, ctx);
     require('./cloner.routes')(app, ctx);
+    require('./username-watch.routes')(app, ctx);
 
     require('./routes/system')(app, { dashboardDir: __dirname, projectRoot: path.join(__dirname, '..') });
     require('./routes/workerProxy')(app);

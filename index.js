@@ -617,6 +617,7 @@ async function cleanupBeforeExit() {
     try { if (typeof autoMsg.stopAll === 'function') autoMsg.stopAll(); } catch {}
     try { if (typeof timedMsg.stopAll === 'function') timedMsg.stopAll(); } catch {}
     try { if (typeof stopQuestCatalogWatchers === 'function') stopQuestCatalogWatchers(); } catch {}
+    try { require('./utils/usernameWatchManager').stop(); } catch {}
 
     for (const c of clients) {
         if (!c) continue;

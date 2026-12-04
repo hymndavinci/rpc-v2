@@ -120,6 +120,11 @@ const SniperPage = lazy(() =>
     default: m.SniperPage,
   })),
 )
+const UsernameWatchPage = lazy(() =>
+  import('@/routes/username-watch-page').then((m) => ({
+    default: m.UsernameWatchPage,
+  })),
+)
 
 
 const router = createBrowserRouter([
@@ -159,6 +164,7 @@ const router = createBrowserRouter([
       { path: 'quest', element: <Page><QuestPage /></Page> },
       { path: 'stream', element: <Page><StreamPage /></Page> },
       { path: 'farming', element: <Page><FarmingPage /></Page> },
+      { path: 'usernames', element: <Page><UsernameWatchPage /></Page> },
       { path: 'server-cloner', element: <Page><ServerClonerPage /></Page> },
       { path: 'worker', element: <Page><WorkerPage /></Page> },
       { path: 'ops', element: <Page><OpsPage /></Page> },

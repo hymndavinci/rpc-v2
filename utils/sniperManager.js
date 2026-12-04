@@ -109,6 +109,37 @@ function getCache(accountIndex) {
     return cache;
 }
 
+function matchesScope(cfg, { isDm, guildId, channelId }) {
+    if (!cfg || !cfg.enabled) return false;
+    if (isDm) {
+        if (!cfg.trackDms) return false;
+    } else {
+        if (!cfg.trackGuilds) return false;
+        if (Array.isArray(cfg.guildIds) && cfg.guildIds.length > 0) {
+            if (!guildId || !cfg.guildIds.includes(String(guildId))) return false;
+        }
+    }
+    if (Array.isArray(cfg.channelIds) && cfg.channelIds.length > 0) {
+        if (!channelId || !cfg.channelIds.includes(String(channelId))) return false;
+    }
+    return true;
+}
+
+function pruneCacheByConfig(accountIndex, cfg) {
+    const accNum = normalizeAccNum(accountIndex);
+    const cache = messageCaches.get(accNum);
+    if (!cache || cache.size === 0) return;
+    if (!cfg || !cfg.enabled) {
+        cache.clear();
+        return;
+    }
+    for (const [key, cached] of cache.entries()) {
+        if (!cached || !matchesScope(cfg, cached)) {
+            cache.delete(key);
+        }
+    }
+}
+
 function clearCache(accountIndex) {
     const accNum = normalizeAccNum(accountIndex);
     const cache = messageCaches.get(accNum);
@@ -209,9 +240,7 @@ function saveConfig(accountIndex, patch = {}) {
     const saved = cfgStore.set(next);
     cfgStore.flush();
 
-    if (!saved.enabled) {
-        clearCache(accNum);
-    }
+    pruneCacheByConfig(accNum, saved);
 
     const logsStore = getLogsStore(accNum);
     const existingLogs = logsStore.peek();
@@ -386,23 +415,24 @@ function handleRawMessageCreate(accountIndex, client, raw) {
         const cfg = getConfigStore(accNum).peek();
         if (!cfg || !cfg.enabled) return;
 
-        const isDm = !raw.guild_id;
-        if (isDm && !cfg.trackDms) return;
-        if (!isDm && !cfg.trackGuilds) return;
+        const channelId = String(raw.channel_id);
+        let resolvedGuildId = raw.guild_id ? String(raw.guild_id) : null;
+        if (!resolvedGuildId) {
+            try {
+                const cachedCh = client?.channels?.cache?.get(channelId);
+                if (cachedCh?.guildId) resolvedGuildId = String(cachedCh.guildId);
+            } catch { /* ignore lookup failure */ }
+        }
+
+        const isDm = !resolvedGuildId;
+        if (!matchesScope(cfg, { isDm, guildId: resolvedGuildId, channelId })) return;
+
         if (cfg.ignoreBots && Boolean(raw.author.bot)) return;
 
         const selfId = client?.user?.id ? String(client.user.id) : null;
         if (cfg.ignoreSelf && selfId && String(raw.author.id) === selfId) return;
 
-        const guildId = raw.guild_id ? String(raw.guild_id) : null;
-        const channelId = String(raw.channel_id);
-
-        if (!isDm && Array.isArray(cfg.guildIds) && cfg.guildIds.length > 0) {
-            if (!cfg.guildIds.includes(guildId)) return;
-        }
-        if (Array.isArray(cfg.channelIds) && cfg.channelIds.length > 0) {
-            if (!cfg.channelIds.includes(channelId)) return;
-        }
+        const guildId = resolvedGuildId;
 
         const parsedCreated = raw.timestamp ? Date.parse(raw.timestamp) : NaN;
         const createdAtMs = Number.isFinite(parsedCreated) ? parsedCreated : Date.now();
@@ -436,6 +466,8 @@ function buildDeleteSnipeFromCache(accNum, client, cfg, messageId) {
     const cached = cache.get(key);
     if (!cached) return null;
     cache.delete(key);
+
+    if (!matchesScope(cfg, cached)) return null;
 
     const ageMs = Date.now() - cached.createdAtMs;
     const isGhostPing = Boolean(
@@ -503,6 +535,10 @@ function handleRawMessageUpdate(accountIndex, client, raw) {
         if (!cache) return;
         const cached = cache.get(String(raw.id));
         if (!cached) return;
+        if (!matchesScope(cfg, cached)) {
+            cache.delete(String(raw.id));
+            return;
+        }
 
         if (raw.content === cached.content) return;
 

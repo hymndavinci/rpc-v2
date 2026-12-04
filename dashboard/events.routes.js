@@ -133,6 +133,8 @@ function registerEventsRoutes(app, ctx = {}) {
                 });
             } else if (event === 'alert') {
                 sendEvent('alert', payload);
+            } else if (event === 'username-watch') {
+                sendEvent('username-watch', payload);
             }
         });
 

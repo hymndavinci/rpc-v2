@@ -12,6 +12,7 @@ const EVENTS = Object.freeze({
     SNIPE: 'snipe',
     ALERT: 'alert',
     ACCOUNTS: 'accounts',
+    USERNAME_WATCH: 'username-watch',
 });
 
 function publish(event, payload = {}) {

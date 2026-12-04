@@ -29,6 +29,11 @@ import {
   type SniperResponse,
 } from '@/api/sniper'
 import {
+  USERNAME_WATCH_QUERY_KEY,
+  normalizeUsernameWatchSnapshot,
+  type UsernameWatchSnapshot,
+} from '@/api/username-watch'
+import {
   isLiveStreamConnected,
   setLiveStreamState,
   useLiveStreamState,
@@ -209,6 +214,20 @@ export function useLiveEvents(enabled: boolean, activeAccount: number | null) {
       }
     }
 
+    const onUsernameWatch = (event: MessageEvent) => {
+      if (closed) return
+      const raw = parseEventData(event)
+      if (!raw || typeof raw !== 'object') return
+      const next = normalizeUsernameWatchSnapshot(raw)
+      const prev = queryClient.getQueryData<UsernameWatchSnapshot>(USERNAME_WATCH_QUERY_KEY)
+      queryClient.setQueryData<UsernameWatchSnapshot>(USERNAME_WATCH_QUERY_KEY, next)
+      if (prev && next.available.length > prev.available.length) {
+        toast.success('Available username found!', {
+          description: next.available[0]?.username,
+        })
+      }
+    }
+
     const onError = () => {
       if (closed) return
       // Keep EventSource open so the browser retries automatically and switches back to 'live'.
@@ -221,6 +240,7 @@ export function useLiveEvents(enabled: boolean, activeAccount: number | null) {
     source.addEventListener('snipe', onSnipe)
     source.addEventListener('accounts', onAccounts)
     source.addEventListener('alert', onAlert)
+    source.addEventListener('username-watch', onUsernameWatch)
     source.addEventListener('error', onError)
 
     return () => {
@@ -231,6 +251,7 @@ export function useLiveEvents(enabled: boolean, activeAccount: number | null) {
       source.removeEventListener('snipe', onSnipe)
       source.removeEventListener('accounts', onAccounts)
       source.removeEventListener('alert', onAlert)
+      source.removeEventListener('username-watch', onUsernameWatch)
       source.removeEventListener('error', onError)
       source.close()
       setLiveStreamState('polling')
