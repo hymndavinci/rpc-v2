@@ -1,13 +1,5 @@
 import { useMemo } from 'react'
-import type { LucideIcon } from 'lucide-react'
-import {
-  CircleCheckIcon,
-  CircleDashedIcon,
-  PlayIcon,
-  TargetIcon,
-  UserIcon,
-  XCircleIcon,
-} from 'lucide-react'
+import { PlayIcon, TargetIcon, UserIcon } from 'lucide-react'
 
 import type { QuestCard, QuestStatusData } from '@/api/quest'
 import { useSession } from '@/api/session'
@@ -17,27 +9,17 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { StatusPill } from '@/components/ui/status-badge'
 
-const STATUS_META: Record<
-  QuestCard['status'],
-  { label: string; icon: LucideIcon; variant: 'default' | 'secondary' | 'destructive' | 'outline' }
-> = {
-  active: { label: 'Active', icon: PlayIcon, variant: 'default' },
-  completed: { label: 'Completed', icon: CircleCheckIcon, variant: 'secondary' },
-  failed: { label: 'Failed', icon: XCircleIcon, variant: 'destructive' },
-  unknown: { label: 'Tracked', icon: CircleDashedIcon, variant: 'outline' },
-}
-
 const TIMESTAMP_PREFIX_RE = /^\[\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?\]\s*/i
 const BRACKET_TAG_RE = /^\[([^\]]+)\]\s*(.+)$/
 const SYSTEM_TAG_RE = /^(system|info|warn|warning|error|debug|akun\s+\d+|quest(?::\w+)?)$/i
 const PROGRESS_RE = /(\d+)\s*\/\s*(\d+)\s*s?\b/
 const REWARD_RE = /reward\s*[:-]\s*([^|\n]+)/i
 const ORBS_RE = /\b(\d+\s+orbs?)\b/i
-const COMPLETED_RE = /\b(completed|complete|claimed)\b|✅/i
+const COMPLETED_RE = /\b(completed|complete|claimed|ended)\b|✅|⏹/i
 const FAILED_RE = /\b(error|failed|fail|unsupported|too many .* errors|gagal)\b|❌/i
 const ACTIVE_RE = /\b(processing|enrolling|task:|progress:|heartbeat|resynced|continuing)\b/i
 
-function parseQuestsFromLogs(logs: string[]): QuestCard[] {
+function parseRunningQuestsFromLogs(logs: string[]): QuestCard[] {
   const byName = new Map<string, QuestCard>()
 
   for (const rawLine of logs) {
@@ -76,29 +58,19 @@ function parseQuestsFromLogs(logs: string[]): QuestCard[] {
 
     if (COMPLETED_RE.test(body)) {
       existing.status = 'completed'
-      if (existing.progress && existing.progress.target > 0) {
-        existing.progress = {
-          current: existing.progress.target,
-          target: existing.progress.target,
-          percent: 100,
-        }
-      }
     } else if (FAILED_RE.test(body) && existing.status !== 'completed') {
       existing.status = 'failed'
-    } else if (ACTIVE_RE.test(body) && existing.status !== 'completed') {
+    } else if (ACTIVE_RE.test(body) && existing.status !== 'completed' && existing.status !== 'failed') {
       existing.status = 'active'
     }
 
     byName.set(questName, existing)
   }
 
-  return Array.from(byName.values())
+  return Array.from(byName.values()).filter((quest) => quest.status === 'active')
 }
 
 function QuestCardItem({ quest }: { quest: QuestCard }) {
-  const meta = STATUS_META[quest.status]
-  const StatusIcon = meta.icon
-
   return (
     <Card size="sm">
       <CardContent className="space-y-3">
@@ -106,9 +78,9 @@ function QuestCardItem({ quest }: { quest: QuestCard }) {
           <p className="min-w-0 text-sm leading-snug font-semibold text-foreground">
             {quest.name}
           </p>
-          <Badge variant={meta.variant} className="shrink-0">
-            <StatusIcon aria-hidden="true" />
-            {meta.label}
+          <Badge variant="default" className="shrink-0">
+            <PlayIcon aria-hidden="true" />
+            Running
           </Badge>
         </div>
         {quest.progress && (
@@ -145,8 +117,8 @@ interface QuestStatusCardsProps {
 }
 
 /**
- * Active account status summary, 3-chip quest counts, and per-quest progress
- * cards (falling back to log-parsed quests when the backend list is empty).
+ * Active account status summary and currently running quest progress cards.
+ * Completed and failed quests are intentionally hidden to keep the view focused.
  */
 export function QuestStatusCards({ data }: QuestStatusCardsProps) {
   const { data: session } = useSession()
@@ -165,17 +137,23 @@ export function QuestStatusCards({ data }: QuestStatusCardsProps) {
     }
   }, [authSession])
 
-  const parsedFallbackQuests = useMemo(
-    () => (data.quests.length === 0 ? parseQuestsFromLogs(data.logs) : []),
-    [data.quests.length, data.logs],
+  const activeBackendQuests = useMemo(
+    () => (data.isRunning ? data.quests.filter((quest) => quest.status === 'active') : []),
+    [data.isRunning, data.quests],
   )
 
-  const displayedQuests = data.quests.length > 0 ? data.quests : parsedFallbackQuests
-  const usingLogFallback = data.quests.length === 0 && parsedFallbackQuests.length > 0
+  const parsedFallbackQuests = useMemo(
+    () =>
+      data.isRunning && activeBackendQuests.length === 0
+        ? parseRunningQuestsFromLogs(data.logs)
+        : [],
+    [data.isRunning, activeBackendQuests.length, data.logs],
+  )
 
-  const activeCount = displayedQuests.filter((q) => q.status === 'active').length
-  const completedCount = displayedQuests.filter((q) => q.status === 'completed').length
-  const failedCount = displayedQuests.filter((q) => q.status === 'failed').length
+  const runningQuests =
+    activeBackendQuests.length > 0 ? activeBackendQuests : parsedFallbackQuests
+  const usingLogFallback =
+    activeBackendQuests.length === 0 && parsedFallbackQuests.length > 0
 
   return (
     <section aria-label="Quest status" className="space-y-4">
@@ -210,47 +188,28 @@ export function QuestStatusCards({ data }: QuestStatusCardsProps) {
             )}
           </div>
 
-          <div
-            className="flex flex-wrap items-center gap-2"
-            aria-label="Quest run summary counts"
+          <Badge
+            variant={runningQuests.length > 0 ? 'default' : 'outline'}
+            className="font-mono text-xs tabular-nums"
           >
-            <Badge
-              variant={activeCount > 0 ? 'default' : 'outline'}
-              className="font-mono text-xs tabular-nums"
-            >
-              <PlayIcon aria-hidden="true" className="size-3" />
-              Active: {activeCount}
-            </Badge>
-            <Badge
-              variant={completedCount > 0 ? 'secondary' : 'outline'}
-              className="font-mono text-xs tabular-nums"
-            >
-              <CircleCheckIcon aria-hidden="true" className="size-3 text-success" />
-              Completed: {completedCount}
-            </Badge>
-            <Badge
-              variant={failedCount > 0 ? 'destructive' : 'outline'}
-              className="font-mono text-xs tabular-nums"
-            >
-              <XCircleIcon aria-hidden="true" className="size-3" />
-              Failed: {failedCount}
-            </Badge>
-          </div>
+            <PlayIcon aria-hidden="true" className="size-3" />
+            Running: {runningQuests.length}
+          </Badge>
         </CardContent>
       </Card>
 
-      {displayedQuests.length > 0 && (
+      {runningQuests.length > 0 && (
         <div className="space-y-2.5">
           {usingLogFallback && (
             <p className="text-xs font-medium text-muted-foreground">
-              Showing quest progress detected from recent logs.
+              Showing running quests detected from recent logs.
             </p>
           )}
           <div
             className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3"
-            aria-label={`${displayedQuests.length} quests`}
+            aria-label={`${runningQuests.length} running quests`}
           >
-            {displayedQuests.map((quest) => (
+            {runningQuests.map((quest) => (
               <QuestCardItem key={quest.id} quest={quest} />
             ))}
           </div>

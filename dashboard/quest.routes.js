@@ -92,48 +92,63 @@ function registerQuestRoutes(app, ctx = {}) {
 
     function serializeQuests(questManager) {
         try {
-            const list = questManager?.activeManager?.list?.() || questManager?.lastQuests;
+            if (!questManager?.isRunning) return [];
+            const list = questManager?.activeManager?.list?.();
             if (!Array.isArray(list)) return [];
-            return list.map((q) => {
-                const taskConfig = q.config?.task_config || q.config?.task_config_v2;
-                const tasks = taskConfig?.tasks && typeof taskConfig.tasks === 'object' ? taskConfig.tasks : {};
-                const taskKeys = Object.keys(tasks);
-                const taskType =
-                    taskKeys.find((k) => k === 'PLAY_ON_DESKTOP') ||
-                    taskKeys.find((k) => ['WATCH_VIDEO', 'WATCH_VIDEO_ON_MOBILE'].includes(k)) ||
-                    taskKeys[0] ||
-                    '';
-                const target = Number(tasks[taskType]?.target || 0);
-                const current = Number(q.userStatus?.progress?.[taskType]?.value || 0);
-                const completed = Boolean(q.isCompleted?.());
-                const expired = Boolean(q.isExpired?.());
-                const enrolled = Boolean(q.isEnrolledQuest?.());
-                const percent = target > 0
-                    ? Math.min(100, Math.round((current / target) * 100))
-                    : (completed ? 100 : 0);
-                const reward =
-                    q.config?.rewards_config?.rewards?.[0]?.messages?.name ||
-                    q.config?.rewards_config?.rewards?.[0]?.messages?.name_with_article ||
-                    q.config?.rewards?.[0]?.name ||
-                    '';
-                const status = completed
-                    ? 'completed'
-                    : expired
-                        ? 'failed'
-                        : (enrolled || questManager.isRunning ? 'active' : 'unknown');
-                return {
-                    id: String(q.id || ''),
-                    name: q.config?.messages?.quest_name || q.config?.application?.name || String(q.id || 'Quest'),
-                    reward: String(reward || ''),
-                    status,
-                    taskType,
-                    progress: {
-                        current: Math.floor(current),
-                        target,
-                        percent,
-                    },
-                };
-            });
+            const runningIds = questManager.runningQuestIds instanceof Set
+                ? questManager.runningQuestIds
+                : null;
+            const failedIds = questManager.failedQuestIds instanceof Set
+                ? questManager.failedQuestIds
+                : null;
+
+            return list
+                .filter((q) => {
+                    if (!q) return false;
+                    const qid = String(q.id || '');
+                    if (q.isCompleted?.() || q.isExpired?.()) return false;
+                    if (failedIds && failedIds.has(qid)) return false;
+                    if (runningIds && !runningIds.has(qid)) return false;
+                    const taskConfig = q.config?.task_config || q.config?.task_config_v2;
+                    const tasks = taskConfig?.tasks && typeof taskConfig.tasks === 'object' ? taskConfig.tasks : {};
+                    const taskKeys = Object.keys(tasks);
+                    const supported = taskKeys.some((k) =>
+                        k === 'PLAY_ON_DESKTOP' || k === 'WATCH_VIDEO' || k === 'WATCH_VIDEO_ON_MOBILE',
+                    );
+                    return supported;
+                })
+                .map((q) => {
+                    const taskConfig = q.config?.task_config || q.config?.task_config_v2;
+                    const tasks = taskConfig?.tasks && typeof taskConfig.tasks === 'object' ? taskConfig.tasks : {};
+                    const taskKeys = Object.keys(tasks);
+                    const taskType =
+                        taskKeys.find((k) => k === 'PLAY_ON_DESKTOP') ||
+                        taskKeys.find((k) => ['WATCH_VIDEO', 'WATCH_VIDEO_ON_MOBILE'].includes(k)) ||
+                        taskKeys[0] ||
+                        '';
+                    const target = Number(tasks[taskType]?.target || 0);
+                    const current = Number(q.userStatus?.progress?.[taskType]?.value || 0);
+                    const percent = target > 0
+                        ? Math.min(100, Math.round((current / target) * 100))
+                        : 0;
+                    const reward =
+                        q.config?.rewards_config?.rewards?.[0]?.messages?.name ||
+                        q.config?.rewards_config?.rewards?.[0]?.messages?.name_with_article ||
+                        q.config?.rewards?.[0]?.name ||
+                        '';
+                    return {
+                        id: String(q.id || ''),
+                        name: q.config?.messages?.quest_name || q.config?.application?.name || String(q.id || 'Quest'),
+                        reward: String(reward || ''),
+                        status: 'active',
+                        taskType,
+                        progress: {
+                            current: Math.floor(current),
+                            target,
+                            percent,
+                        },
+                    };
+                });
         } catch {
             return [];
         }

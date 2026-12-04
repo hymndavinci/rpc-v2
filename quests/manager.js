@@ -19,6 +19,8 @@ class QuestManagerBridge {
         this.globalLogs = [];
         this.activeManager = null;
         this.lastQuests = [];
+        this.runningQuestIds = new Set();
+        this.failedQuestIds = new Set();
         this.isRunning = false;
         this._stopRequested = false;
         this._staggerAbortController = null;
@@ -62,6 +64,8 @@ class QuestManagerBridge {
 
         this.isRunning = true;
         this._stopRequested = false;
+        this.runningQuestIds.clear();
+        this.failedQuestIds.clear();
         if (this.token) runningTokens.add(this.token);
         this.log('system', 'Starting Quest Protocol...');
 
@@ -126,15 +130,20 @@ class QuestManagerBridge {
 
             let questError = null;
             const promises = validQuests.map(async (q) => {
+                const qid = String(q.id || '');
                 try {
+                    if (qid) this.runningQuestIds.add(qid);
                     await cancellableStagger(Math.random() * 5000);
                     if (this._stopRequested) return;
                     await manager.doingQuest(q);
                 } catch (e) {
                     if (e.message !== 'Stopped') {
                         questError = e;
+                        if (qid) this.failedQuestIds.add(qid);
                         this.log(q.id, `Error: ${e.message}`);
                     }
+                } finally {
+                    if (qid) this.runningQuestIds.delete(qid);
                 }
             });
 
@@ -155,6 +164,7 @@ class QuestManagerBridge {
                 } catch (_) {}
             }
             this.isRunning = false;
+            this.runningQuestIds.clear();
             this.activeManager = null;
             this._staggerAbortController = null;
             if (this.token) runningTokens.delete(this.token);
