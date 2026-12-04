@@ -380,24 +380,25 @@ export function GeneratorCard({
 
   const [countText, setCountText] = useState('50000')
   const [lengthText, setLengthText] = useState('4')
-  const [charset, setCharset] = useState<GeneratorCharset>('letters')
+  const [charset, setCharset] = useState<GeneratorCharset>('alnum')
   const [mode, setMode] = useState<GeneratorMode>('replace')
   const [genError, setGenError] = useState<string | null>(null)
 
   const [singleName, setSingleName] = useState('')
   const [manualText, setManualText] = useState('')
 
+  const charsetShortLabel =
+    charset === 'alnum' ? 'a-z0-9' : charset === 'pronounceable' ? 'pronounceable' : 'a-z'
+
   const handleQuickGenerate = () => {
     setGenError(null)
     setCountText('50000')
     setLengthText('4')
-    setCharset('letters')
-    setMode('replace')
     onGenerate({
       count: 50_000,
       length: 4,
-      charset: 'letters',
-      mode: 'replace',
+      charset,
+      mode,
     })
   }
 
@@ -471,7 +472,7 @@ export function GeneratorCard({
             ) : (
               <DicesIcon aria-hidden="true" className="size-3.5" />
             )}
-            Generate 50,000 (4-Letter)
+            Generate 50,000 (4-char · {charsetShortLabel})
           </Button>
 
           <form onSubmit={handleCustomGenerate} noValidate className="space-y-3">
