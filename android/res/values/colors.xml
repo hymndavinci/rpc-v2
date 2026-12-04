@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark">#09090B</color>
+    <color name="bg_light">#FFFFFF</color>
+    <color name="icon_bg">#111315</color>
+    <color name="progress_dark">#FAFAFA</color>
+    <color name="progress_light">#111315</color>
+</resources>
