@@ -118,8 +118,9 @@ export function SniperFeedCard({
       </CardHeader>
 
       <CardContent className="space-y-3 p-4">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
           <Tabs
+            className="min-w-0 max-w-full"
             value={filter}
             onValueChange={(next) => {
               if (
@@ -132,26 +133,26 @@ export function SniperFeedCard({
               }
             }}
           >
-            <TabsList>
-              <TabsTrigger value="all">
+            <TabsList className="w-full overflow-x-auto xl:w-auto">
+              <TabsTrigger value="all" className="shrink-0 whitespace-nowrap px-2.5">
                 <span>All</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.all}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="delete">
+              <TabsTrigger value="delete" className="shrink-0 whitespace-nowrap px-2.5">
                 <span>Deleted</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.delete}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="edit">
+              <TabsTrigger value="edit" className="shrink-0 whitespace-nowrap px-2.5">
                 <span>Edited</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.edit}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="ghost_ping">
+              <TabsTrigger value="ghost_ping" className="shrink-0 whitespace-nowrap px-2.5">
                 <span>Ghost Ping</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {counts.ghost_ping}
@@ -160,7 +161,7 @@ export function SniperFeedCard({
             </TabsList>
           </Tabs>
 
-          <div className="relative min-w-52 sm:max-w-64 sm:flex-1">
+          <div className="relative w-full xl:max-w-60 xl:shrink-0">
             <SearchIcon
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -227,15 +228,21 @@ export function SniperFeedCard({
                             {initials(entry.author)}
                           </AvatarFallback>
                         </Avatar>
-                        <span className="max-w-44 truncate text-xs font-semibold text-foreground">
+                        <span
+                          className="max-w-52 truncate text-xs font-semibold text-foreground"
+                          title={entry.author}
+                        >
                           {entry.author}
                         </span>
                       </div>
-                      <span className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-1.5 py-0.5 font-mono text-xs text-foreground">
+                      <span className="inline-flex max-w-full items-center gap-1 break-all rounded-[3px] border border-border bg-secondary px-1.5 py-0.5 font-mono text-xs text-foreground">
                         {entry.isDm ? 'DM' : `#${entry.channel}`}
                       </span>
                       {!entry.isDm && entry.guild && (
-                        <span className="max-w-40 truncate text-xs text-muted-foreground">
+                        <span
+                          className="max-w-48 truncate text-xs text-muted-foreground"
+                          title={entry.guild}
+                        >
                           {entry.guild}
                         </span>
                       )}

@@ -232,14 +232,14 @@ export function SniperPage() {
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
             <div className="flex items-center gap-1.5">
               <CrosshairIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-xs font-medium text-muted-foreground">
+              <span className="text-xs leading-snug font-medium text-muted-foreground">
                 Total captured
               </span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(stats.total)}
             </div>
-            <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
+            <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">
               {formatNumber(stats.cachedMessages)} cached
             </p>
           </div>
@@ -247,42 +247,42 @@ export function SniperPage() {
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
             <div className="flex items-center gap-1.5">
               <Trash2Icon aria-hidden="true" className="size-4 shrink-0 text-destructive" />
-              <span className="truncate text-xs font-medium text-muted-foreground">Deleted</span>
+              <span className="text-xs leading-snug font-medium text-muted-foreground">Deleted</span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(stats.deletes)}
             </div>
-            <p className="truncate text-xs text-muted-foreground">Removed messages</p>
+            <p className="text-xs leading-snug text-muted-foreground">Removed messages</p>
           </div>
 
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
             <div className="flex items-center gap-1.5">
               <PencilLineIcon aria-hidden="true" className="size-4 shrink-0 text-warning" />
-              <span className="truncate text-xs font-medium text-muted-foreground">Edited</span>
+              <span className="text-xs leading-snug font-medium text-muted-foreground">Edited</span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(stats.edits)}
             </div>
-            <p className="truncate text-xs text-muted-foreground">Before &amp; after diffs</p>
+            <p className="text-xs leading-snug text-muted-foreground">Before &amp; after diffs</p>
           </div>
 
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
             <div className="flex items-center gap-1.5">
               <AtSignIcon aria-hidden="true" className="size-4 shrink-0 text-info" />
-              <span className="truncate text-xs font-medium text-muted-foreground">
+              <span className="text-xs leading-snug font-medium text-muted-foreground">
                 Ghost pings
               </span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(stats.ghostPings)}
             </div>
-            <p className="truncate text-xs text-muted-foreground">Deleted mentions</p>
+            <p className="text-xs leading-snug text-muted-foreground">Deleted mentions</p>
           </div>
         </div>
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-7">
           <SniperFeedCard
             logs={logs}
             sniperEnabled={config.enabled}
@@ -291,7 +291,7 @@ export function SniperPage() {
             onDeleteEntry={handleDeleteEntry}
           />
         </div>
-        <div className="lg:sticky lg:top-16 lg:col-span-4">
+        <div className="min-w-0 lg:sticky lg:top-16 lg:col-span-5">
           <SniperSettingsCard
             key={settingsKey}
             config={config}

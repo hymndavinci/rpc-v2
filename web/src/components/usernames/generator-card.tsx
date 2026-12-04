@@ -228,10 +228,10 @@ function PacingConfigForm({
       </div>
 
       <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="space-y-1">
-            <Label htmlFor={`${idPrefix}-cooldown-every`} className="text-xs">
-              Auto-cooldown every (checks)
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+          <div className="flex flex-col justify-between gap-1">
+            <Label htmlFor={`${idPrefix}-cooldown-every`} className="text-xs leading-snug">
+              Cooldown every (checks)
             </Label>
             <Input
               id={`${idPrefix}-cooldown-every`}
@@ -250,9 +250,9 @@ function PacingConfigForm({
             />
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor={`${idPrefix}-cooldown-mins`} className="text-xs">
-              Cooldown rest (minutes)
+          <div className="flex flex-col justify-between gap-1">
+            <Label htmlFor={`${idPrefix}-cooldown-mins`} className="text-xs leading-snug">
+              Rest duration (minutes)
             </Label>
             <Input
               id={`${idPrefix}-cooldown-mins`}
@@ -465,7 +465,7 @@ export function GeneratorCard({
             size="sm"
             disabled={generating}
             onClick={handleQuickGenerate}
-            className="w-full justify-center"
+            className="h-auto min-h-8 w-full justify-center py-1.5 text-center whitespace-normal"
           >
             {generating ? (
               <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
@@ -518,7 +518,7 @@ export function GeneratorCard({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor={`${idPrefix}-charset`} className="text-xs">
                   Charset

@@ -434,15 +434,15 @@ export function SniperSettingsCard({
             <Separator />
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <Label
                     htmlFor={`${idPrefix}-webhook-on`}
-                    className="text-xs font-semibold text-foreground"
+                    className="block text-xs leading-snug font-semibold text-foreground"
                   >
                     Send captures to Discord webhook
                   </Label>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     Deleted messages, edits, and ghost pings are posted as embeds.
                   </p>
                 </div>
@@ -452,6 +452,7 @@ export function SniperSettingsCard({
                   checked={webhookEnabled}
                   onCheckedChange={setWebhookEnabled}
                   aria-label="Send captures to Discord webhook"
+                  className="shrink-0"
                 />
               </div>
 
@@ -483,9 +484,11 @@ export function SniperSettingsCard({
                     {webhookError}
                   </p>
                 ) : config.hasCustomWebhook ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-                      {clearSavedWebhook ? 'Saved webhook will be removed' : `Saved: ${config.webhookPreview}`}
+                  <div className="space-y-1">
+                    <p className="break-all font-mono text-xs leading-snug text-muted-foreground">
+                      {clearSavedWebhook
+                        ? 'Saved webhook will be removed on save.'
+                        : `Saved: ${config.webhookPreview}`}
                     </p>
                     <button
                       type="button"
@@ -494,9 +497,9 @@ export function SniperSettingsCard({
                         setWebhookUrlText('')
                         setWebhookError(null)
                       }}
-                      className="shrink-0 text-xs font-medium text-info underline-offset-2 hover:underline"
+                      className="text-xs font-medium text-info underline-offset-2 hover:underline"
                     >
-                      {clearSavedWebhook ? 'Keep saved' : 'Remove saved'}
+                      {clearSavedWebhook ? 'Keep saved webhook' : 'Remove saved webhook'}
                     </button>
                   </div>
                 ) : (
@@ -509,7 +512,7 @@ export function SniperSettingsCard({
               <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator px-3 py-2">
                 <Label
                   htmlFor={`${idPrefix}-webhook-default`}
-                  className="text-xs font-medium text-foreground"
+                  className="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground"
                 >
                   Use server .env webhook as fallback
                 </Label>
@@ -520,6 +523,7 @@ export function SniperSettingsCard({
                   disabled={!config.hasDefaultWebhook}
                   onCheckedChange={setUseDefaultWebhook}
                   aria-label="Use server .env webhook as fallback"
+                  className="shrink-0"
                 />
               </div>
               {!config.hasDefaultWebhook && (

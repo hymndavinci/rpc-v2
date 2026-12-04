@@ -379,7 +379,7 @@ export function UsernameWatchPage() {
                   aria-hidden="true"
                   className="size-4 shrink-0 text-muted-foreground"
                 />
-                <span className="truncate text-xs font-medium text-muted-foreground">
+                <span className="text-xs leading-snug font-medium text-muted-foreground">
                   Progress
                 </span>
               </div>
@@ -387,7 +387,7 @@ export function UsernameWatchPage() {
                 {progressPct}%
               </span>
             </div>
-            <div className="font-mono text-lg font-bold leading-none tracking-tight tabular-nums text-foreground">
+            <div className="font-mono text-lg font-bold leading-snug tracking-tight tabular-nums text-foreground">
               {formatNumber(snapshot.checkedCount)} / {formatNumber(snapshot.totalQueued)}
             </div>
             <div className="space-y-1">
@@ -396,7 +396,7 @@ export function UsernameWatchPage() {
                 max={100}
                 aria-label="Username queue progress"
               />
-              <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
+              <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">
                 ETA {etaLabel}
               </p>
             </div>
@@ -408,7 +408,7 @@ export function UsernameWatchPage() {
                 aria-hidden="true"
                 className="size-4 shrink-0 text-success"
               />
-              <span className="truncate text-xs font-medium text-muted-foreground">
+              <span className="text-xs leading-snug font-medium text-muted-foreground">
                 Available
               </span>
             </div>
@@ -419,7 +419,7 @@ export function UsernameWatchPage() {
             >
               {formatNumber(snapshot.availableCount)}
             </div>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-xs leading-snug text-muted-foreground">
               {snapshot.availableCount === 1
                 ? 'Open handle discovered'
                 : 'Open handles discovered'}
@@ -432,14 +432,14 @@ export function UsernameWatchPage() {
                 aria-hidden="true"
                 className="size-4 shrink-0 text-muted-foreground"
               />
-              <span className="truncate text-xs font-medium text-muted-foreground">
+              <span className="text-xs leading-snug font-medium text-muted-foreground">
                 Taken
               </span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(snapshot.takenCount)}
             </div>
-            <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
+            <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">
               {formatNumber(snapshot.remaining)} left in queue
             </p>
           </div>
@@ -450,14 +450,14 @@ export function UsernameWatchPage() {
                 aria-hidden="true"
                 className="size-4 shrink-0 text-warning"
               />
-              <span className="truncate text-xs font-medium text-muted-foreground">
+              <span className="text-xs leading-snug font-medium text-muted-foreground">
                 Rate Limits / Errors
               </span>
             </div>
             <div className="font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
               {formatNumber(snapshot.rateLimitHits)} / {formatNumber(snapshot.errorCount)}
             </div>
-            <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
+            <p className="font-mono text-xs leading-snug tabular-nums text-muted-foreground">
               Delay {formatNumber(snapshot.delayMs)} ms
               {snapshot.cooldownEvery > 0
                 ? ` · rest ${snapshot.cooldownMinutes}m/${formatNumber(snapshot.cooldownEvery)}`

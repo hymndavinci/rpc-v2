@@ -123,7 +123,7 @@ function SelectTrigger({
       aria-invalid={ariaInvalid}
       className={cn(
         'rounded-[3px] border border-input bg-card font-sans font-normal text-foreground shadow-none transition-[border-color,background-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring data-[focus-visible=true]:border-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-0 data-[focus-visible=true]:outline-ring data-[open=true]:border-ring aria-[invalid=true]:border-destructive',
-        size === 'sm' && 'h-7 min-h-7 text-xs',
+        size === 'sm' && 'h-8 min-h-8 py-1 text-xs',
         className,
       )}
     >
