@@ -28,6 +28,7 @@ function statSafe(filePath) {
 function isBackupName(name) {
     return Boolean(
         name &&
+        !name.startsWith('.') &&
         path.basename(name) === name &&
         !name.includes('..') &&
         (/\.tar\.gz(\.enc)?$/i.test(name) || /\.zip(\.enc)?$/i.test(name))

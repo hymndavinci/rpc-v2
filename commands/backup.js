@@ -144,13 +144,6 @@ function formatBytes(bytes) {
     return `${n} B`;
 }
 
-function makeStamp() {
-    const d = new Date();
-    const pad = (x) => String(x).padStart(2, '0');
-    const suffix = crypto.randomBytes(2).toString('hex');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}-${suffix}`;
-}
-
 function existsRel(relPath) {
     return fs.existsSync(path.join(ROOT, relPath));
 }
@@ -324,8 +317,9 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
         if (!includePaths.length) throw new Error('Tidak ada path backup yang ditemukan.');
 
         const ext = format === 'zip' ? 'zip' : 'tar.gz';
-        const name = `bunnyjellycat-${safeMode}-backup-${makeStamp()}.${ext}`;
+        const name = `bunnyjellycat-backup.${ext}`;
         const filePath = path.join(BACKUP_DIR, name);
+        const tmpPath = path.join(BACKUP_DIR, `.tmp-${crypto.randomBytes(4).toString('hex')}-${name}`);
         const startedAt = Date.now();
         const fileCount = getRelativeFileCount(includePaths);
 
@@ -333,19 +327,21 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
         onLog(`[backup] include ${includePaths.length} path(s), about ${fileCount} file(s)`);
 
         try {
-            if (format === 'zip') await runZip(filePath, includePaths, onLog);
-            else await runTarGz(filePath, includePaths, onLog);
+            if (format === 'zip') await runZip(tmpPath, includePaths, onLog);
+            else await runTarGz(tmpPath, includePaths, onLog);
+
+            if (!fs.existsSync(tmpPath)) throw new Error('File backup tidak ditemukan setelah proses selesai.');
+            const tmpStat = fs.statSync(tmpPath);
+            if (!tmpStat.size) {
+                throw new Error('Backup selesai tapi ukuran file 0 B.');
+            }
+            fs.renameSync(tmpPath, filePath);
         } catch (err) {
-            try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+            try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
             throw err;
         }
 
-        if (!fs.existsSync(filePath)) throw new Error('File backup tidak ditemukan setelah proses selesai.');
         const stat = fs.statSync(filePath);
-        if (!stat.size) {
-            try { fs.unlinkSync(filePath); } catch (_) {}
-            throw new Error('Backup selesai tapi ukuran file 0 B.');
-        }
 
         const durationMs = Date.now() - startedAt;
         onLog(`[backup] done ${formatBytes(stat.size)} in ${(durationMs / 1000).toFixed(1)}s`);
@@ -370,7 +366,7 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
 function listBackups(limit = 10) {
     ensureDir(BACKUP_DIR);
     return fs.readdirSync(BACKUP_DIR)
-        .filter((n) => /backup.*\.(tar\.gz|zip)$/i.test(n))
+        .filter((n) => !n.startsWith('.') && /backup.*\.(tar\.gz|zip)$/i.test(n))
         .map((n) => {
             const fp = path.join(BACKUP_DIR, n);
             try {
@@ -390,7 +386,7 @@ function cleanBackups(keep = 5) {
     ensureDir(BACKUP_DIR);
     const safeKeep = Math.max(1, Math.min(MAX_KEEP, Number(keep) || 5));
     const all = fs.readdirSync(BACKUP_DIR)
-        .filter((n) => /backup.*\.(tar\.gz|zip)$/i.test(n))
+        .filter((n) => !n.startsWith('.') && /backup.*\.(tar\.gz|zip)$/i.test(n))
         .map((n) => {
             const fp = path.join(BACKUP_DIR, n);
             try {
