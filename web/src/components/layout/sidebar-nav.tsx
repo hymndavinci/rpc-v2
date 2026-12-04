@@ -238,22 +238,53 @@ export function SidebarNav({ onNavigate, collapsed = false }: SidebarNavProps) {
   )
 }
 
+function BunnyMarkIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 32 32"
+      className="size-4.5 shrink-0"
+      fill="none"
+    >
+      <ellipse
+        cx="12.3"
+        cy="10.8"
+        rx="2.3"
+        ry="6.1"
+        transform="rotate(-8 12.3 10.8)"
+        fill="currentColor"
+      />
+      <ellipse
+        cx="19.7"
+        cy="10.8"
+        rx="2.3"
+        ry="6.1"
+        transform="rotate(8 19.7 10.8)"
+        fill="currentColor"
+      />
+      <ellipse cx="16" cy="20" rx="7.4" ry="6" fill="currentColor" />
+      <circle cx="13.5" cy="19.6" r="1.15" className="fill-primary" />
+      <circle cx="18.5" cy="19.6" r="1.15" className="fill-primary" />
+    </svg>
+  )
+}
+
 export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
   if (collapsed) {
     return (
       <span
-        className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground select-none"
+        className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary text-primary-foreground select-none"
         title="bunnyjellycat Dashboard"
       >
-        BJ
+        <BunnyMarkIcon />
       </span>
     )
   }
 
   return (
     <div className="flex min-w-0 items-center gap-2 select-none">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground">
-        BJ
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary text-primary-foreground">
+        <BunnyMarkIcon />
       </span>
       <span className="truncate text-sm leading-none font-bold tracking-tight text-foreground">
         bunnyjellycat

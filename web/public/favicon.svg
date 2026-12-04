@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
   <rect x="1" y="1" width="30" height="30" rx="5" fill="#111315" stroke="#2E323A" stroke-width="1.5"/>
-  <!-- Crisp geometric B -->
-  <path fill-rule="evenodd" clip-rule="evenodd" d="M6.2 9.5H12.2C14.1 9.5 15.3 10.6 15.3 12.4C15.3 13.7 14.6 14.6 13.5 15.1C14.9 15.6 15.8 16.7 15.8 18.3C15.8 20.6 14.4 22.5 12.2 22.5H6.2V9.5ZM9.0 11.8V14.4H11.8C12.5 14.4 12.9 13.9 12.9 13.1C12.9 12.3 12.5 11.8 11.8 11.8H9.0ZM9.0 16.7V20.2H12.1C12.9 20.2 13.4 19.6 13.4 18.5C13.4 17.4 12.9 16.7 12.1 16.7H9.0Z" fill="#FAFAFA"/>
-  <!-- Crisp geometric J -->
-  <path d="M22.8 9.5H25.6V18.0C25.6 20.8 23.9 22.7 21.1 22.7C19.5 22.7 18.3 22.1 17.6 21.2L19.3 19.3C19.8 19.9 20.4 20.2 21.1 20.2C22.2 20.2 22.8 19.4 22.8 18.0V9.5Z" fill="#FAFAFA"/>
+  <!-- Minimal monochrome bunny mark -->
+  <ellipse cx="12.3" cy="11.2" rx="2.15" ry="5.7" transform="rotate(-8 12.3 11.2)" fill="#FAFAFA"/>
+  <ellipse cx="19.7" cy="11.2" rx="2.15" ry="5.7" transform="rotate(8 19.7 11.2)" fill="#FAFAFA"/>
+  <ellipse cx="16" cy="19.8" rx="6.9" ry="5.6" fill="#FAFAFA"/>
+  <circle cx="13.6" cy="19.4" r="1.05" fill="#111315"/>
+  <circle cx="18.4" cy="19.4" r="1.05" fill="#111315"/>
 </svg>
