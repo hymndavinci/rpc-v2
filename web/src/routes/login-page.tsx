@@ -156,7 +156,7 @@ export function LoginPage() {
 
       {/* Left Overview Panel */}
       <section
-        aria-label="Hymn+ overview"
+        aria-label="bunnyjellycat overview"
         className="hidden flex-col justify-between border-r border-border bg-sidebar p-10 lg:col-span-7 lg:flex xl:p-14"
       >
         <div>
@@ -187,7 +187,7 @@ export function LoginPage() {
           </dl>
         </div>
 
-        <p className="text-xs text-muted-foreground">Hymn+ Control Panel</p>
+        <p className="text-xs text-muted-foreground">bunnyjellycat Control Panel</p>
       </section>
 
       {/* Right Sign-In Panel */}
@@ -199,7 +199,7 @@ export function LoginPage() {
 
           <Card className="p-6 sm:p-7">
             <h1 className="text-xl font-bold tracking-tight text-foreground">
-              Sign in to Hymn+
+              Sign in to bunnyjellycat
             </h1>
             <p className="mt-1 mb-5 text-xs text-muted-foreground">
               Enter your dashboard credentials to continue.

@@ -44,7 +44,7 @@ const SAMPLE_PLACEHOLDERS: Record<string, string> = {
   guilds: '42',
   users: '1,280',
   index: '1',
-  username: 'hymn_user',
+  username: 'bunnyjellycat',
 }
 
 function applySamplePlaceholders(value: string): string {
@@ -122,7 +122,7 @@ export function RpcPreview() {
   const elapsedSeconds =
     startOffsetMs > 0 ? Math.floor(startOffsetMs / 1000) + Math.floor((now - mountedAt) / 1000) : 0
 
-  const name = gameSpoofing ? gameSpoofLabel(values.selectedGame ?? 'none') : formatText(values.name || 'Hymn+')
+  const name = gameSpoofing ? gameSpoofLabel(values.selectedGame ?? 'none') : formatText(values.name || 'bunnyjellycat')
   const details = gameSpoofing ? 'In game' : formatText(values.details || '')
   const state = gameSpoofing ? 'Playing' : formatText(values.state || '')
   const largeImage = gameSpoofing ? '' : values.largeImage || ''

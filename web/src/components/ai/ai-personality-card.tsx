@@ -138,7 +138,7 @@ export function AiPersonalityCard({ config, saving, onSave }: AiPersonalityCardP
             <Input
               id="ai-name"
               value={form.aiName}
-              placeholder="e.g. Hymn"
+              placeholder="e.g. bunnyjellycat"
               autoComplete="off"
               disabled={saving}
               onChange={(event) => update({ aiName: event.target.value })}

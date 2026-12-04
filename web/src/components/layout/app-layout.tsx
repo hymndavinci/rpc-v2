@@ -10,11 +10,14 @@ import { CommandPalette } from './command-palette'
 import { OperatorHelpDialog } from './operator-help-dialog'
 import { PageErrorBoundary } from './page-error-boundary'
 
-const SIDEBAR_COLLAPSED_KEY = 'hymn_sidebar_collapsed'
+const SIDEBAR_COLLAPSED_KEY = 'bjc_sidebar_collapsed'
+const LEGACY_SIDEBAR_COLLAPSED_KEY = 'hymn_sidebar_collapsed'
 
 function readSidebarCollapsed(): boolean {
   try {
-    const raw = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
+    const raw =
+      localStorage.getItem(SIDEBAR_COLLAPSED_KEY) ??
+      localStorage.getItem(LEGACY_SIDEBAR_COLLAPSED_KEY)
     return raw === '1' || raw === 'true'
   } catch {
     return false

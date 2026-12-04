@@ -262,7 +262,7 @@ function startClient(token, index) {
             restHost: process.env.LAVALINK_REST,
             wsHost: process.env.LAVALINK_WS,
             password: process.env.LAVALINK_PASSWORD,
-            clientName: (process.env.CLIENT_NAME || 'HymnPlus') + '-' + index,
+            clientName: (process.env.CLIENT_NAME || 'bunnyjellycat') + '-' + index,
         });
     } else {
         client.lavalink = null;
@@ -286,7 +286,7 @@ function startClient(token, index) {
         client._hymnReadyInitialized = true;
         console.log(`[Akun ${index}] Logged in as ${client.user.tag}`);
         console.log(`[Akun ${index}] User ID: ${client.user.id}`);
-        console.log(`[Akun ${index}] Hymn+ is ready!`);
+        console.log(`[Akun ${index}] bunnyjellycat is ready!`);
         console.log(`[Akun ${index}] Loaded ${client.commands.size} commands`);
         console.log(`[Akun ${index}] Prefix: ${client.prefix}`);
 

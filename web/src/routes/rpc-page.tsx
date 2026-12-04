@@ -82,7 +82,7 @@ function RpcCompactPreviewStrip({ onJump }: { onJump: () => void }) {
 
   const displayTitle = gameSpoofing
     ? gameSpoofLabel(selectedGame ?? 'none')
-    : name?.trim() || 'Hymn+'
+    : name?.trim() || 'bunnyjellycat'
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-border bg-card px-4 py-3 shadow-[0_1px_2px_rgba(17,19,21,0.05)] xl:hidden">

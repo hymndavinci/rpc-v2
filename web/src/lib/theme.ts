@@ -1,5 +1,6 @@
-const STORAGE_KEY = 'hymn_theme'
-export const BACKGROUND_STORAGE_KEY = 'hymn_bg'
+const STORAGE_KEY = 'bjc_theme'
+const LEGACY_STORAGE_KEY = 'hymn_theme'
+export const BACKGROUND_STORAGE_KEY = 'bjc_bg'
 
 export type Theme = 'light' | 'dark'
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -16,7 +17,7 @@ export function getSystemTheme(): Theme {
 
 export function getStoredThemePreference(): ThemePreference {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
   } catch {
     // storage unavailable
@@ -44,6 +45,7 @@ export function applyThemeClass(preference: ThemePreference = getStoredThemePref
 export function initTheme(): Theme {
   try {
     localStorage.removeItem(BACKGROUND_STORAGE_KEY)
+    localStorage.removeItem('hymn_bg')
   } catch {
     // storage unavailable
   }
@@ -74,6 +76,7 @@ export function applyBackground(_background: BackgroundId) {
   }
   try {
     localStorage.removeItem(BACKGROUND_STORAGE_KEY)
+    localStorage.removeItem('hymn_bg')
   } catch {
     // storage unavailable
   }

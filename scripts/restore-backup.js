@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * scripts/restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip).
+ * scripts/restore-backup.js — ekstrak backup bunnyjellycat (.tar.gz / .zip).
  *
  * Cara pakai:
  *   node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]
  *
  *   <file>       backup .tar.gz atau .zip
- *   [dest-dir]   direktori tujuan ekstrak. Default: ./hymnplus-restore-<stamp>
+ *   [dest-dir]   direktori tujuan ekstrak. Default: ./bunnyjellycat-restore-<stamp>
  *                (direktori BARU — tidak pernah menimpa project yang sedang
  *                berjalan; pindahkan file secara manual setelah ditinjau).
  *   --list       hanya tampilkan isi arsip, tanpa mengekstrak.
@@ -29,13 +29,13 @@ const FORBIDDEN_UNIX_MODES = new Set([
 
 function usage(exitCode = 0) {
     console.log([
-        'restore-backup.js — ekstrak backup Hymn+ (.tar.gz / .zip)',
+        'restore-backup.js — ekstrak backup bunnyjellycat (.tar.gz / .zip)',
         '',
         'Cara pakai:',
         '  node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]',
         '',
         '  <file>      backup .tar.gz atau .zip',
-        '  [dest-dir]  default: ./hymnplus-restore-<stamp> (direktori baru)',
+        '  [dest-dir]  default: ./bunnyjellycat-restore-<stamp> (direktori baru)',
         '  --list      hanya tampilkan isi arsip, tanpa mengekstrak',
         '  --force     izinkan ekstrak ke repo root atau direktori yang sudah punya .env',
     ].join('\n'));
@@ -97,23 +97,23 @@ function parseUnzipListOutput(stdout) {
 }
 
 async function listZipWithPowerShell(archivePath) {
-    const psCmd = "Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[System.IO.Compression.ZipFile]::OpenRead($env:HYMN_ZIP_SRC); try { $z.Entries | ForEach-Object { $_.FullName } } finally { $z.Dispose() }";
+    const psCmd = "Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[System.IO.Compression.ZipFile]::OpenRead($env:BJC_ZIP_SRC); try { $z.Entries | ForEach-Object { $_.FullName } } finally { $z.Dispose() }";
     const out = await runCommand(
         'powershell',
         ['-NoProfile', '-NonInteractive', '-Command', psCmd],
         undefined,
-        { HYMN_ZIP_SRC: archivePath }
+        { BJC_ZIP_SRC: archivePath }
     );
     return splitLines(out);
 }
 
 async function extractZipWithPowerShell(archivePath, destDir) {
-    const psCmd = 'Expand-Archive -LiteralPath $env:HYMN_ZIP_SRC -DestinationPath $env:HYMN_ZIP_DEST -Force';
+    const psCmd = 'Expand-Archive -LiteralPath $env:BJC_ZIP_SRC -DestinationPath $env:BJC_ZIP_DEST -Force';
     await runCommand(
         'powershell',
         ['-NoProfile', '-NonInteractive', '-Command', psCmd],
         undefined,
-        { HYMN_ZIP_SRC: archivePath, HYMN_ZIP_DEST: destDir }
+        { BJC_ZIP_SRC: archivePath, BJC_ZIP_DEST: destDir }
     );
 }
 
@@ -382,7 +382,7 @@ async function main() {
 
     const destDir = positional[1]
         ? path.resolve(positional[1])
-        : path.join(process.cwd(), `hymnplus-restore-${makeStamp()}`);
+        : path.join(process.cwd(), `bunnyjellycat-restore-${makeStamp()}`);
 
     if (!listOnly && !force) {
         if (samePath(destDir, REPO_ROOT)) {

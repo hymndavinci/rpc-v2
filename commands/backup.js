@@ -1,5 +1,5 @@
 /**
- * backup.js — Hymn+ clean backup command.
+ * backup.js — bunnyjellycat clean backup command.
  * Runtime-only archive, small output, quiet console logs by default.
  */
 
@@ -324,7 +324,7 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
         if (!includePaths.length) throw new Error('Tidak ada path backup yang ditemukan.');
 
         const ext = format === 'zip' ? 'zip' : 'tar.gz';
-        const name = `hymnplus-${safeMode}-backup-${makeStamp()}.${ext}`;
+        const name = `bunnyjellycat-${safeMode}-backup-${makeStamp()}.${ext}`;
         const filePath = path.join(BACKUP_DIR, name);
         const startedAt = Date.now();
         const fileCount = getRelativeFileCount(includePaths);
@@ -428,7 +428,7 @@ function backupInfoText(b) {
     const hasEnv = b.includePaths.some((p) => p.startsWith('.env'));
 
     return [
-        'HYMN+ BACKUP OK',
+        'BUNNYJELLYCAT BACKUP OK',
         '',
         `File     : ${b.name}`,
         `Mode     : ${b.mode}`,

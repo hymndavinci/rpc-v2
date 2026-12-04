@@ -122,7 +122,7 @@ export async function fetchAi(options?: ApiRequestOptions): Promise<AiData> {
     enabledGroups: asNonEmptyStringList(body.enabledGroups),
     enabledGroupsMention: asNonEmptyStringList(body.enabledGroupsMention),
     freeWillChannels: normalizeFreeWill(body.freeWillChannels),
-    aiName: asString(body.aiName, 'Hymn'),
+    aiName: asString(body.aiName, 'bunnyjellycat'),
     backstory: asString(body.backstory),
     personality: asString(body.personality),
     rules: asString(body.rules),

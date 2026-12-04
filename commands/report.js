@@ -188,7 +188,7 @@ module.exports = {
         : '';
 
       const report =
-`╭─ HYMN+ DASHBOARD STATUS
+`╭─ BUNNYJELLYCAT DASHBOARD STATUS
 │
 ├ Account
 │ Account     : ${bot.accountIndex}

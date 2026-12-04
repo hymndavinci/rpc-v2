@@ -96,7 +96,7 @@ async function downloadUrl(url, filename) {
 
   const tmpPath = path.join(
     os.tmpdir(),
-    `hymn-mirror-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tmp`
+    `bunnyjellycat-mirror-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tmp`
   );
   let total = 0;
 

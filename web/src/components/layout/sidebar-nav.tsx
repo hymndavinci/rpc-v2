@@ -243,20 +243,20 @@ export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
     return (
       <span
         className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground select-none"
-        title="Hymn+ Dashboard"
+        title="bunnyjellycat Dashboard"
       >
-        H+
+        BJ
       </span>
     )
   }
 
   return (
-    <div className="flex items-center gap-2 select-none">
+    <div className="flex min-w-0 items-center gap-2 select-none">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground">
-        H+
+        BJ
       </span>
-      <span className="text-sm leading-none font-bold tracking-tight text-foreground">
-        HYMN+
+      <span className="truncate text-sm leading-none font-bold tracking-tight text-foreground">
+        bunnyjellycat
       </span>
     </div>
   )

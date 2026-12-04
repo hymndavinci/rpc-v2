@@ -97,7 +97,7 @@ function deletePreset(key) {
 const defaultData = {
     enabled: false,
     type: 'PLAYING',
-    name: 'Hymn+',
+    name: 'bunnyjellycat',
     applicationId: '',
     details: '',
     state: '',
@@ -432,7 +432,7 @@ async function setPresence(client, data, accountIndex) {
         if (data.enabled) {
             const appId = data.applicationId || client.user.id;
             const ctx = await buildTemplateContext(client, accountIndex);
-            const renderedName = renderTemplate(data.name || 'Hymn+', ctx, 128);
+            const renderedName = renderTemplate(data.name || 'bunnyjellycat', ctx, 128);
             const renderedDetails = renderTemplate(data.details || '', ctx, 128);
             const renderedState = renderTemplate(data.state || '', ctx, 128);
             const renderedLargeText = renderTemplate(data.largeText || '', ctx, 128);
@@ -444,7 +444,7 @@ async function setPresence(client, data, accountIndex) {
             const rpcActivity = {
                 type: activityType,
                 application_id: appId,
-                name: renderedName || 'Hymn+',
+                name: renderedName || 'bunnyjellycat',
                 details: renderedDetails || undefined,
                 state: renderedState || undefined,
                 assets: {},

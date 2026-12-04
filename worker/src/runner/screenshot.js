@@ -55,7 +55,7 @@ function truthyEnv(name, fallback = false) {
 
 function addScreenshotCacheBust(inputUrl) {
     const u = new URL(inputUrl);
-    u.searchParams.set('__hymn_ss_cache_bust', `${Date.now()}_${Math.random().toString(36).slice(2)}`);
+    u.searchParams.set('__bjc_ss_cache_bust', `${Date.now()}_${Math.random().toString(36).slice(2)}`);
     return u.toString();
 }
 
@@ -127,7 +127,7 @@ async function autoScrollForLazyLoad(page, jobId) {
 }
 
 function screenshotImageCacheDir() {
-    return process.env.SS_IMAGE_CACHE_DIR || path.join(os.tmpdir(), 'hymn-ss-image-cache');
+    return process.env.SS_IMAGE_CACHE_DIR || path.join(os.tmpdir(), 'bunnyjellycat-ss-image-cache');
 }
 
 function screenshotImageCacheTtlMs(value) {
@@ -190,7 +190,7 @@ function safeImageResponseHeaders(contentType, ttlMs) {
     return {
         'content-type': contentType || 'application/octet-stream',
         'cache-control': `public, max-age=${Math.max(1, Math.floor(ttlMs / 1000))}`,
-        'x-hymn-ss-image-cache': 'minute-ttl',
+        'x-bunnyjellycat-ss-image-cache': 'minute-ttl',
     };
 }
 
@@ -475,7 +475,7 @@ async function handleScreenshot(job) {
             deviceScaleFactor: 1,
             ignoreHTTPSErrors: true,
             bypassCSP: true,
-            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 HymnPlusSS/2.1',
+            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 bunnyjellycatSS/2.1',
             extraHTTPHeaders: noCache ? {
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
                 'Pragma': 'no-cache',
@@ -532,7 +532,7 @@ async function handleScreenshot(job) {
         page.setDefaultNavigationTimeout(60_000);
 
         await page.addInitScript(() => {
-            window.__HYMN_SCREENSHOT_TS__ = Date.now();
+            window.__BJC_SCREENSHOT_TS__ = Date.now();
         });
 
         store.addLog(job.id, `Navigating screenshot URL...`);

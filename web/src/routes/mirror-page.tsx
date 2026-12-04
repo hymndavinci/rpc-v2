@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 
-const PAUSED_STORAGE_PREFIX = 'hymnplus:mirror-paused:'
+const PAUSED_STORAGE_PREFIX = 'bunnyjellycat:mirror-paused:'
+const LEGACY_PAUSED_STORAGE_PREFIX = 'hymnplus:mirror-paused:'
 
 function pausedStorageKey(accountKey: number | null): string {
   return `${PAUSED_STORAGE_PREFIX}${accountKey ?? 'none'}`
@@ -31,7 +32,9 @@ function pausedStorageKey(accountKey: number | null): string {
  * load and anything malformed is dropped. */
 function loadPausedRules(accountKey: number | null): Record<string, MirrorRule> {
   try {
-    const raw = localStorage.getItem(pausedStorageKey(accountKey))
+    const raw =
+      localStorage.getItem(pausedStorageKey(accountKey)) ??
+      localStorage.getItem(`${LEGACY_PAUSED_STORAGE_PREFIX}${accountKey ?? 'none'}`)
     if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return {}

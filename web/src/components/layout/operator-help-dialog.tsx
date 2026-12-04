@@ -64,7 +64,7 @@ export function OperatorHelpDialog({ open, onOpenChange }: OperatorHelpDialogPro
         <DialogHeader>
           <DialogTitle>Shortcuts &amp; Operator Reference</DialogTitle>
           <DialogDescription>
-            Keyboard navigation and common tokens used across Hymn+ modules.
+            Keyboard navigation and common tokens used across bunnyjellycat modules.
           </DialogDescription>
         </DialogHeader>
 

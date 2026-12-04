@@ -317,7 +317,7 @@ const ALIASES = {
 };
 
 function renderIndex(prefix) {
-  return block('HYMN+ HELP INDEX', [
+  return block('BUNNYJELLYCAT HELP INDEX', [
     [cmd(prefix, 'help music'), 'voice/music commands'],
     [cmd(prefix, 'help media'), 'download/media tools'],
     [cmd(prefix, 'help web'), 'website/SEO/scrape'],
@@ -336,7 +336,7 @@ function renderIndex(prefix) {
   ], [
     `Prefix aktif: ${prefix}`,
     `Example: ${cmd(prefix, 'play lil tjay')}`,
-    `Example: ${cmd(prefix, 'ss https://hymndavinci.my.id --delay 7000')}`,
+    `Example: ${cmd(prefix, 'ss https://rpc.bunnyjellycat.my.id --delay 7000')}`,
     `Example: ${cmd(prefix, 'backup clean 5')}`,
     `Example: ${cmd(prefix, 'panic --dry')}`, 
   ]);
@@ -403,7 +403,7 @@ async function safeSend(channel, content) {
 module.exports = {
   name: 'help',
   aliases: ['h', 'commands', 'cmd'],
-  description: 'Complete Hymn+ command list',
+  description: 'Complete bunnyjellycat command list',
   usage: 'help [music|media|web|dev|text|net|system|ai|auto|worker|wow|backup|rpc|search|all]',
   async execute(message, args) {
     const prefix = getPrefix(message);

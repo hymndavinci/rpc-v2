@@ -1,7 +1,7 @@
 {
-  "name": "hymn-plus",
+  "name": "bunnyjellycat",
   "version": "1.0.0",
-  "description": "Hymn+ Advanced Discord Selfbot",
+  "description": "bunnyjellycat Advanced Discord Selfbot",
   "main": "index.js",
   "engines": {
     "node": ">=22.23.4"
@@ -20,7 +20,7 @@
   "keywords": [
     "discord",
     "selfbot",
-    "hymn"
+    "bunnyjellycat"
   ],
   "author": "hymndavinci",
   "license": "ISC",

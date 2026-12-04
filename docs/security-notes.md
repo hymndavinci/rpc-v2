@@ -1,6 +1,6 @@
-# Catatan Keamanan Hymn+
+# Catatan Keamanan bunnyjellycat
 
-Dokumen ini mencatat keputusan + persyaratan keamanan backend Hymn+
+Dokumen ini mencatat keputusan + persyaratan keamanan backend bunnyjellycat
 (perubahan 2026-11-13, Area 1).
 
 ## 1. Versi Node produksi — Node2Shell (CVE-2026-111497)

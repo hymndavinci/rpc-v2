@@ -102,7 +102,7 @@ function validHttpUrl(input) {
 }
 
 function tempFile(ext) {
-    return path.join(os.tmpdir(), `hymn_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`);
+    return path.join(os.tmpdir(), `bunnyjellycat_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`);
 }
 
 function resolveFfmpegCommand() {
@@ -138,7 +138,7 @@ function bestThumbnail(thumbnails) {
 async function getYoutubeInfo(url) {
     const yd = requireYtdlFallback();
     return yd.getInfo(url, {
-        requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.1.8' } },
+        requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.1.8' } },
     });
 }
 
@@ -174,7 +174,7 @@ async function youtubeVideoDownload(job, url, outputPath) {
     const stream = yd(url, {
         filter: (format) => format.hasVideo && format.hasAudio && (format.container === 'mp4' || !format.container),
         quality: 'highest',
-        requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.1.8' } },
+        requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.1.8' } },
     });
     await streamToFile(stream, outputPath);
 }
@@ -187,7 +187,7 @@ async function youtubeAudioDownload(job, url, outputPath, audioFormat) {
         const stream = yd(url, {
             filter: 'audioonly',
             quality: 'highestaudio',
-            requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 HymnWorker/2.1.8' } },
+            requestOptions: { headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.1.8' } },
         });
         await streamToFile(stream, tmpAudio);
         const fmt = String(audioFormat || path.extname(outputPath).slice(1) || 'mp3').toLowerCase();

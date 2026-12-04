@@ -5,11 +5,11 @@ const https = require('https');
 
 try { require('dotenv').config(); } catch (_) {}
 
-const HOME = process.env.HYMNPLUS_HOME || '/home/container';
-const APP_ENTRY = process.env.HYMNPLUS_APP_ENTRY || 'index.js';
-// Container (HYMNPLUS_HOME diset) -> semua path di bawah HOME.
+const HOME = process.env.BUNNYJELLYCAT_HOME || process.env.HYMNPLUS_HOME || '/home/container';
+const APP_ENTRY = process.env.BUNNYJELLYCAT_APP_ENTRY || process.env.HYMNPLUS_APP_ENTRY || 'index.js';
+// Container (BUNNYJELLYCAT_HOME / HYMNPLUS_HOME diset) -> semua path di bawah HOME.
 // Local dev -> pakai folder project, jangan bikin /home/container aneh.
-const IN_CONTAINER = Boolean(process.env.HYMNPLUS_HOME);
+const IN_CONTAINER = Boolean(process.env.BUNNYJELLYCAT_HOME || process.env.HYMNPLUS_HOME);
 const WORK_DIR = IN_CONTAINER ? HOME : process.cwd();
 const RUNTIME_DIR = path.join(WORK_DIR, '.runtime');
 const LOCK_PATH = path.join(RUNTIME_DIR, 'boot.pid');
@@ -20,11 +20,13 @@ let lockFd = null;
 
 if (!IN_CONTAINER) {
   // Local dev: jangan override env sistem
+  process.env.BUNNYJELLYCAT_STARTED_BY_BOOT = '1';
   process.env.HYMNPLUS_STARTED_BY_BOOT = '1';
 } else {
   process.env.HOME = HOME;
   process.env.TMPDIR = tmpDir;
   process.env.TMP = tmpDir;
+  process.env.BUNNYJELLYCAT_STARTED_BY_BOOT = '1';
   process.env.HYMNPLUS_STARTED_BY_BOOT = '1';
 }
 

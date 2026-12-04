@@ -1,4 +1,4 @@
-# Kontrak Command Hymn+
+# Kontrak Command bunnyjellycat
 
 Dokumen ini adalah kontrak pola command di `commands/`. Baca sebelum menambah
 atau mengubah command.

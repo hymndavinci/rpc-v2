@@ -1,4 +1,4 @@
-# Hymn+
+# bunnyjellycat
 
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.23.4-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
@@ -6,7 +6,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](#license)
 
-**Hymn+** is an all-in-one, self-hosted Discord multi-account selfbot suite featuring a modern React web dashboard, an embedded media processing worker, Lavalink v4 music playback, Go Live streaming, and modular automation utilities — all orchestrated inside a single Node.js runtime.
+**bunnyjellycat** is an all-in-one, self-hosted Discord multi-account selfbot suite featuring a modern React web dashboard, an embedded media processing worker, Lavalink v4 music playback, Go Live streaming, and modular automation utilities — all orchestrated inside a single Node.js runtime.
 
 > [!WARNING]
 > **Personal-Use & Security Notice**
@@ -38,7 +38,7 @@
 
 ## Architecture
 
-Hymn+ runs as a **4-in-1 single-process Node.js application** with JSON-backed persistence (`data/` via `utils/jsonStore.js`) and optional Discord webhook logging (`logger.js`):
+bunnyjellycat runs as a **4-in-1 single-process Node.js application** with JSON-backed persistence (`data/` via `utils/jsonStore.js`) and optional Discord webhook logging (`logger.js`):
 
 | Component | Location | Description |
 | :--- | :--- | :--- |
@@ -109,7 +109,7 @@ The React 19 SPA (`web/src/routes/`) exposes dedicated control surfaces per acti
 
 - **Node.js `22.23.4+`** (or **`24.22.1+`** / **`26.12.1+`**).
   > [!IMPORTANT]
-  > Do **not** run Hymn+ on Node.js 20 or unpatched Node.js releases. Node.js 20 is EOL and vulnerable to **CVE-2026-111497 (Node2Shell)** in Node's Brotli decoder. Always verify your production runtime with `node -v`.
+  > Do **not** run bunnyjellycat on Node.js 20 or unpatched Node.js releases. Node.js 20 is EOL and vulnerable to **CVE-2026-111497 (Node2Shell)** in Node's Brotli decoder. Always verify your production runtime with `node -v`.
 - **Java (JDK/JRE 17+)** *(optional)* — Required only if running a local Lavalink server for music playback.
 - **Chromium / Playwright** *(optional)* — Automatically prepared by `boot.js` in full-resource mode for browser screenshots and visual rendering.
 
@@ -147,7 +147,7 @@ npm start
 
 On a fresh installation, `data/allowed.json` is empty — **no Discord commands will respond to anyone** until at least one user ID is authorized.
 
-1. Start Hymn+ and sign in to the web dashboard using your `APP_USER` and `APP_PASS`.
+1. Start bunnyjellycat and sign in to the web dashboard using your `APP_USER` and `APP_PASS`.
 2. Navigate to **Allowed Users** and add your Discord User ID (or edit `data/allowed.json` manually).
 3. Test in Discord by sending `!help`.
 

@@ -2,7 +2,7 @@
 
 /**
  * fisherManager.js — Per-account Virtual Fisher automation manager using
- * Hymn+'s discord.js-selfbot-v13 clients.
+ * bunnyjellycat's discord.js-selfbot-v13 clients.
  *
  * CAPTCHA POLICY:
  *   Default: never solves, OCRs, auto-verifies, or bypasses CAPTCHAs. When a

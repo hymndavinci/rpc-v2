@@ -2,12 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="icon" href="/favicon.ico?v=3" sizes="32x32" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       ;(function () {
         try {
-          var pref = localStorage.getItem('hymn_theme')
+          var pref = localStorage.getItem('bjc_theme') || localStorage.getItem('hymn_theme')
           var isDark =
             pref === 'dark' ||
             (pref !== 'light' &&
@@ -19,11 +20,12 @@
             document.documentElement.classList.remove('dark')
           }
           delete document.documentElement.dataset.bg
+          localStorage.removeItem('bjc_bg')
           localStorage.removeItem('hymn_bg')
         } catch (e) {}
       })()
     </script>
-    <title>Hymn+ Dashboard</title>
+    <title>bunnyjellycat Dashboard</title>
   </head>
   <body>
     <div id="root"></div>
