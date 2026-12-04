@@ -2,8 +2,6 @@ import { useState } from 'react'
 import {
   ClockIcon,
   LoaderCircleIcon,
-  MoonIcon,
-  PauseIcon,
   PlayIcon,
   RefreshCwIcon,
   ShieldAlertIcon,
@@ -39,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { StatusPill } from '@/components/ui/status-badge'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { formatShortTime } from './farming-helpers'
@@ -46,38 +45,15 @@ import { formatShortTime } from './farming-helpers'
 export function StatusBadge({ status }: { status: FarmingRunStatus }) {
   switch (status) {
     case 'RUNNING':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <span className="relative flex size-2" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-200 opacity-85" />
-            <span className="relative inline-flex size-2 rounded-full bg-white" />
-          </span>
-          RUNNING
-        </span>
-      )
+      return <StatusPill tone="online" label="Running" pulse />
     case 'BREAK':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-600/90 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <MoonIcon aria-hidden="true" className="size-3" />
-          BREAK
-        </span>
-      )
+      return <StatusPill tone="info" label="Break" />
     case 'PAUSED':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600/90 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <PauseIcon aria-hidden="true" className="size-3" />
-          PAUSED
-        </span>
-      )
+      return <StatusPill tone="idle" label="Paused" />
     case 'CAPTCHA_PAUSED':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <ShieldAlertIcon aria-hidden="true" className="size-3" />
-          CAPTCHA_PAUSED
-        </span>
-      )
+      return <StatusPill tone="dnd" label="CAPTCHA Paused" />
     default:
-      return <Badge variant="outline">STOPPED</Badge>
+      return <StatusPill tone="offline" label="Stopped" />
   }
 }
 
@@ -85,13 +61,22 @@ export function TabStatusDot({ status }: { status?: FarmingRunStatus }) {
   if (!status || status === 'STOPPED') return null
   const tone =
     status === 'RUNNING'
-      ? 'bg-emerald-500'
+      ? 'bg-success'
       : status === 'BREAK'
-        ? 'bg-sky-500'
+        ? 'bg-info'
         : status === 'CAPTCHA_PAUSED'
-          ? 'bg-red-500'
-          : 'bg-amber-500'
-  return <span className={cn('inline-block size-2 rounded-full', tone)} aria-hidden="true" />
+          ? 'bg-destructive'
+          : 'bg-warning'
+  return (
+    <span
+      className={cn(
+        'inline-block size-2 shrink-0 rounded-[1px]',
+        tone,
+        status === 'RUNNING' && 'animate-pulse',
+      )}
+      aria-hidden="true"
+    />
+  )
 }
 
 export function KpiCard({
@@ -104,13 +89,15 @@ export function KpiCard({
   subtext?: string
 }) {
   return (
-    <div className="rounded-lg border border-border/80 bg-default/20 px-3.5 py-2.5">
-      <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+    <div className="rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-3">
+      <p className="text-xs font-medium text-muted-foreground">
         {label}
       </p>
-      <p className="mt-1 truncate text-lg font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 truncate font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
+        {value}
+      </p>
       {subtext ? (
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtext}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">{subtext}</p>
       ) : null}
     </div>
   )
@@ -193,9 +180,9 @@ export function ToggleRow({
   disabled?: boolean
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-default/15 px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-2.5">
       <div className="min-w-0 space-y-0.5">
-        <Label htmlFor={id} className="text-sm font-medium">
+        <Label htmlFor={id} className="text-sm font-medium text-foreground">
           {label}
         </Label>
         {description ? (
@@ -228,7 +215,11 @@ export function CaptchaWarningBanner({
   lastError?: string | null
 }) {
   return (
-    <Alert variant="destructive" role="alert" className="flex-wrap gap-y-3 sm:flex-nowrap">
+    <Alert
+      variant="destructive"
+      role="alert"
+      className="flex-wrap gap-y-3 sm:flex-nowrap"
+    >
       <ShieldAlertIcon aria-hidden="true" className="size-4" />
       <AlertTitle>
         CAPTCHA Detected — {botName} {solving ? 'Auto-Solving' : 'Paused Automatically'}
@@ -237,9 +228,12 @@ export function CaptchaWarningBanner({
         {solving ? (
           <>
             The CAPTCHA is being solved automatically — the code is read from the message text, or
-            from the image with OCR, then submitted with <code>/verify</code>. {botName} stays
-            paused until verification succeeds. If auto-solve fails, solve it manually in Discord
-            and click <strong>Resume</strong>.
+            from the image with OCR, then submitted with{' '}
+            <code className="rounded-[3px] border border-separator bg-secondary px-1 py-0.5 font-mono text-xs font-medium text-foreground">
+              /verify
+            </code>
+            . {botName} stays paused until verification succeeds. If auto-solve fails, solve it
+            manually in Discord and click <strong>Resume</strong>.
           </>
         ) : (
           <>
@@ -248,12 +242,14 @@ export function CaptchaWarningBanner({
           </>
         )}
         {regens > 0 ? (
-          <span className="mt-1 block text-xs opacity-80">
+          <span className="mt-1.5 block font-mono text-xs text-foreground/80 tabular-nums">
             Regenerated {regens} time(s) because the code was unreadable or rejected.
           </span>
         ) : null}
         {lastError ? (
-          <span className="mt-1 block text-xs opacity-80">Last error: {lastError}</span>
+          <span className="mt-1 block font-mono text-xs text-destructive">
+            Last error: {lastError}
+          </span>
         ) : null}
       </AlertDescription>
       <AlertAction className="flex w-full justify-end sm:w-auto">
@@ -327,7 +323,7 @@ export function TargetChannelCard({
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1.5">
-          <Label htmlFor={`${prefix}-guild`}>Server (Guild)</Label>
+          <Label htmlFor={`${prefix}-guild`}>Server</Label>
           <Select
             value={guildMatch ? guildId : ''}
             onValueChange={(next) => onGuildChange(next)}
@@ -429,7 +425,7 @@ export function BreakConfigCard({
 
         <div
           className={cn(
-            'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4',
+            'grid grid-cols-1 gap-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5 sm:grid-cols-2 lg:grid-cols-4',
             !value.enabled && 'opacity-60',
           )}
         >
@@ -567,23 +563,27 @@ export function RecentCatchesPanel({ catches }: { catches: FisherCatchEntry[] })
         <CardDescription>Latest {catches.length} recorded Virtual Fisher catches.</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="h-80 space-y-2 overflow-y-auto rounded-md border bg-default/30 p-3">
+        <div className="h-80 space-y-2 overflow-y-auto rounded-[3px] border border-separator bg-secondary/40 p-3">
           {catches.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No catches recorded yet.</p>
+            <div className="flex h-full items-center justify-center rounded-[3px] border border-dashed border-separator p-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                No catches recorded yet.
+              </p>
+            </div>
           ) : (
             catches.map((entry, idx) => (
               <div
                 key={`${entry.at}-${idx}`}
-                className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2 text-xs"
+                className="rounded-[3px] border border-separator bg-card px-3 py-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-foreground">{entry.summary}</span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                  <span className="font-semibold text-foreground">{entry.summary}</span>
+                  <span className="shrink-0 rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
                     {formatShortTime(entry.at)}
                   </span>
                 </div>
                 {entry.items.length > 3 ? (
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
                     +{entry.items.length - 3} more item{entry.items.length - 3 === 1 ? '' : 's'}
                   </p>
                 ) : null}
@@ -604,9 +604,13 @@ export function RecentOwoEventsPanel({ events }: { events: OwoEventEntry[] }) {
         <CardDescription>Latest {events.length} OwO Bot milestones and alerts.</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="h-80 space-y-2 overflow-y-auto rounded-md border bg-default/30 p-3">
+        <div className="h-80 space-y-2 overflow-y-auto rounded-[3px] border border-separator bg-secondary/40 p-3">
           {events.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No events recorded yet.</p>
+            <div className="flex h-full items-center justify-center rounded-[3px] border border-dashed border-separator p-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                No events recorded yet.
+              </p>
+            </div>
           ) : (
             events.map((entry, idx) => {
               const badgeVariant =
@@ -618,17 +622,17 @@ export function RecentOwoEventsPanel({ events }: { events: OwoEventEntry[] }) {
               return (
                 <div
                   key={`${entry.at}-${idx}`}
-                  className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2 text-xs"
+                  className="rounded-[3px] border border-separator bg-card px-3 py-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge variant={badgeVariant} className="uppercase">
+                    <Badge variant={badgeVariant} className="capitalize">
                       {entry.type.replace(/_/g, ' ')}
                     </Badge>
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    <span className="shrink-0 rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
                       {formatShortTime(entry.at)}
                     </span>
                   </div>
-                  <p className="mt-1.5 break-words text-foreground/90">{entry.message}</p>
+                  <p className="mt-1.5 break-words font-medium text-foreground">{entry.message}</p>
                 </div>
               )
             })
@@ -665,10 +669,10 @@ export function RarityPicker({
             onClick={() => toggle(rarity)}
             aria-pressed={active}
             className={cn(
-              'rounded-md border px-2 py-0.5 text-xs capitalize transition-colors',
+              'rounded-[3px] border px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
               active
-                ? 'border-primary/50 bg-primary/15 font-medium text-foreground'
-                : 'border-border bg-transparent text-muted-foreground hover:bg-default/50 hover:text-foreground',
+                ? 'border-border bg-primary font-semibold text-primary-foreground'
+                : 'border-separator bg-card text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
             {rarity}

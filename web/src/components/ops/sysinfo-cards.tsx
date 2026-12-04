@@ -18,9 +18,22 @@ function clampPercent(value: number | undefined): number | undefined {
 
 /** Value color by utilization: neutral below 80%, warning at 80%, danger at 95%. */
 function usageTone(percent: number): string {
-  if (percent >= 95) return 'text-danger'
-  if (percent >= 80) return 'text-warning'
-  return ''
+  if (percent >= 95) return 'text-destructive'
+  if (percent >= 80) return 'text-warning-text'
+  return 'text-foreground'
+}
+
+function usageStamp(percent: number | undefined): { label: string; className: string } {
+  if (percent === undefined) {
+    return { label: 'N/A', className: 'border-separator bg-secondary text-muted-foreground' }
+  }
+  if (percent >= 95) {
+    return { label: 'Critical', className: 'border-transparent bg-destructive text-danger-foreground' }
+  }
+  if (percent >= 80) {
+    return { label: 'High', className: 'border-transparent bg-warning text-warning-foreground' }
+  }
+  return { label: 'OK', className: 'border-transparent bg-success text-success-foreground' }
 }
 
 function StatCard({
@@ -33,11 +46,16 @@ function StatCard({
   children?: ReactNode
 }) {
   return (
-    <Card size="sm">
-      <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon aria-hidden="true" className="size-3.5" />
-        {label}
-      </h2>
+    <Card size="sm" className="gap-2.5 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Icon aria-hidden="true" className="size-3.5" />
+          {label}
+        </h2>
+        <span className="rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+          Host
+        </span>
+      </div>
       {children}
     </Card>
   )
@@ -55,15 +73,26 @@ function UsageCard({
   percent: number | undefined
   detail: string
 }) {
+  const stamp = usageStamp(percent)
   return (
-    <Card size="sm">
-      <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon aria-hidden="true" className="size-3.5" />
-        {label}
-      </h2>
+    <Card size="sm" className="gap-2.5 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Icon aria-hidden="true" className="size-3.5" />
+          {label}
+        </h2>
+        <span
+          className={cn(
+            'rounded-[3px] border px-1.5 py-0.5 text-xs font-semibold',
+            stamp.className,
+          )}
+        >
+          {stamp.label}
+        </span>
+      </div>
       <p
         className={cn(
-          'text-xl font-semibold tabular-nums',
+          'font-mono text-2xl font-bold tracking-tight tabular-nums',
           percent !== undefined && usageTone(percent),
         )}
       >
@@ -74,7 +103,7 @@ function UsageCard({
       ) : (
         <p className="text-xs text-muted-foreground">Unknown</p>
       )}
-      <p className="truncate text-xs text-muted-foreground" title={detail}>
+      <p className="truncate border-t border-separator pt-1.5 font-mono text-xs text-muted-foreground tabular-nums" title={detail}>
         {detail}
       </p>
     </Card>
@@ -92,7 +121,7 @@ export function SysinfoCards({ process }: { process?: OpsProcessInfo } = {}) {
         aria-label="Loading system info"
       >
         {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-[118px] rounded-lg" />
+          <Skeleton key={index} className="h-[130px] rounded-[4px]" />
         ))}
       </div>
     )
@@ -144,21 +173,25 @@ export function SysinfoCards({ process }: { process?: OpsProcessInfo } = {}) {
         <dl className="space-y-1.5">
           <div>
             <dt className="sr-only">Platform</dt>
-            <dd className="truncate text-sm font-medium capitalize">
+            <dd className="truncate text-sm font-semibold capitalize text-foreground">
               {os?.platform ?? 'unknown'}
               {os?.distro ? ` · ${os.distro}` : ''}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Process uptime</dt>
-            <dd className="text-sm font-medium tabular-nums">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Process uptime
+            </dt>
+            <dd className="font-mono text-sm font-semibold tabular-nums">
               {formatDuration(os?.uptime ?? process?.uptimeSeconds)}
             </dd>
           </div>
           {process?.memory && (
-            <div className="border-t pt-1.5">
-              <dt className="text-xs text-muted-foreground">Node memory</dt>
-              <dd className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums">
+            <div className="border-t border-separator pt-1.5">
+              <dt className="text-xs font-medium text-muted-foreground">
+                Node memory
+              </dt>
+              <dd className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs font-medium tabular-nums">
                 <span>RSS {formatBytes(process.memory.rss)}</span>
                 <span aria-hidden="true" className="text-muted-foreground">·</span>
                 <span>Heap {formatBytes(process.memory.heapUsed)}</span>

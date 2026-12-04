@@ -1,16 +1,33 @@
 import type { PresenceStatus } from '@/api/home'
+import type { StatusTone } from '@/components/ui/status-badge'
 
 export interface StatusMeta {
   label: string
+  tone: StatusTone
   dotClassName: string
-  chipColor: 'success' | 'warning' | 'danger' | 'default'
 }
 
 export const STATUS_META: Record<PresenceStatus, StatusMeta> = {
-  online: { label: 'Online', dotClassName: 'bg-status-online', chipColor: 'success' },
-  idle: { label: 'Idle', dotClassName: 'bg-status-idle', chipColor: 'warning' },
-  dnd: { label: 'Do not disturb', dotClassName: 'bg-status-dnd', chipColor: 'danger' },
-  invisible: { label: 'Invisible', dotClassName: 'bg-status-offline', chipColor: 'default' },
+  online: {
+    label: 'Online',
+    tone: 'online',
+    dotClassName: 'bg-status-online',
+  },
+  idle: {
+    label: 'Idle',
+    tone: 'idle',
+    dotClassName: 'bg-status-idle',
+  },
+  dnd: {
+    label: 'Do not disturb',
+    tone: 'dnd',
+    dotClassName: 'bg-status-dnd',
+  },
+  invisible: {
+    label: 'Invisible',
+    tone: 'offline',
+    dotClassName: 'bg-status-offline',
+  },
 }
 
 export const PRESENCE_STATUSES = (

@@ -9,7 +9,13 @@ import { cn } from '@/lib/utils'
 
 function Skeleton({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <HeroSkeleton className={cn('rounded-md', className)} {...props} />
+    <HeroSkeleton
+      className={cn(
+        'animate-pulse rounded-[3px] border border-separator bg-secondary',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 

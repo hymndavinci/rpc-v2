@@ -121,16 +121,19 @@ export function AfkLogsPanel({
             </div>
 
             {filteredLogs.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+              <div className="flex flex-col items-center gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 py-6 text-center text-xs text-muted-foreground">
                 <p>No mentions match &ldquo;{search.trim()}&rdquo;.</p>
                 <Button type="button" variant="outline" size="xs" onClick={() => setSearch('')}>
                   Clear search
                 </Button>
               </div>
             ) : (
-              <ul role="list" className="divide-y">
+              <ul role="list" className="space-y-2">
                 {filteredLogs.map((log) => (
-                  <li key={log.id} className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                  <li
+                    key={log.id}
+                    className="flex items-start justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2.5"
+                  >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{log.user}</p>
                       {log.content !== '' && (

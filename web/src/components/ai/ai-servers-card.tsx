@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Chip } from '@heroui/react'
 import { BotIcon, SearchIcon } from 'lucide-react'
 
 import type { EnrichedServer } from '@/api/ai'
 import { EmptyState, ErrorState } from '@/components/commands/list-states'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -58,9 +58,9 @@ export function AiServersCard({
         <CardDescription>The assistant replies in these servers without a ping.</CardDescription>
         {servers.length > 0 && (
           <CardAction>
-            <Chip color="accent" variant="soft" size="sm">
+            <Badge variant="secondary" className="tabular-nums">
               {enabledCount} of {servers.length} enabled
-            </Chip>
+            </Badge>
           </CardAction>
         )}
       </CardHeader>
@@ -117,7 +117,7 @@ export function AiServersCard({
             </div>
 
             {filteredServers.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+              <div className="flex flex-col items-center gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 py-6 text-center text-xs text-muted-foreground">
                 <p>No servers match the current filter.</p>
                 <Button
                   type="button"
@@ -132,7 +132,7 @@ export function AiServersCard({
                 </Button>
               </div>
             ) : (
-              <ul role="list" className="grid max-h-80 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-1">
+              <ul role="list" className="grid max-h-80 gap-2 overflow-y-auto pr-1 pb-1 sm:grid-cols-2 xl:grid-cols-1">
                 {filteredServers.map((server) => {
                   const enabled = enabledIds.includes(server.id)
                   return (
@@ -140,8 +140,8 @@ export function AiServersCard({
                       key={server.id}
                       className={
                         enabled
-                          ? 'flex items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent-soft/40 px-3 py-2'
-                          : 'flex items-center justify-between gap-3 rounded-lg border px-3 py-2'
+                          ? 'flex items-center justify-between gap-3 rounded-[3px] border border-border bg-secondary px-3 py-2'
+                          : 'flex items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2'
                       }
                     >
                       <Label htmlFor={`ai-server-${server.id}`} className="min-w-0">

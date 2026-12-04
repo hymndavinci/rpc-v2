@@ -197,7 +197,7 @@ export function EntityField({
         )}
         {state.status === 'valid' && (
           <>
-            <Badge variant="outline" className="text-success">
+            <Badge variant="outline" className="bg-success text-success-foreground">
               <CheckCircle2Icon aria-hidden="true" />
               Valid
             </Badge>

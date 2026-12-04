@@ -64,7 +64,7 @@ export function PlaylistsDialog({ activeGuildId, activeAccount }: PlaylistsDialo
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 pb-1">
           {playlists.isPending && (
             <div className="flex flex-col gap-2 py-1" role="status" aria-label="Loading playlists">
               {[0, 1, 2].map((index) => (
@@ -99,19 +99,22 @@ export function PlaylistsDialog({ activeGuildId, activeAccount }: PlaylistsDialo
           )}
 
           {playlists.data !== undefined && playlists.data.length > 0 && (
-            <ul className="flex flex-col gap-0.5">
-              {playlists.data.map((name) => (
+            <ul className="flex flex-col gap-2">
+              {playlists.data.map((name, idx) => (
                 <li
                   key={name}
-                  className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-default/60"
+                  className="flex items-center gap-2.5 rounded-[3px] border border-separator bg-secondary/40 px-2.5 py-2"
                 >
                   <span
                     aria-hidden="true"
-                    className="flex size-7 shrink-0 items-center justify-center rounded-md bg-default"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-secondary"
                   >
                     <ListMusicIcon className="size-3.5 text-muted-foreground" />
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium" title={name}>
+                  <span className="w-5 shrink-0 font-mono text-xs font-medium text-muted-foreground tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" title={name}>
                     {name}
                   </span>
                   <Button

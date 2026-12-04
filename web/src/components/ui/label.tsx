@@ -14,7 +14,7 @@ function Label({
   return (
     <HeroLabel
       className={cn(
-        'flex items-center gap-2 text-sm leading-none font-medium select-none',
+        'flex items-center gap-2 font-sans text-xs leading-none font-medium text-foreground select-none',
         className,
       )}
       {...props}

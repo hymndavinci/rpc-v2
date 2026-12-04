@@ -123,7 +123,7 @@ export function WelcomerDefaultsCard({ config, setupCount }: WelcomerDefaultsCar
         <CardDescription>Applied to every server setup on save.</CardDescription>
         {isDirty && (
           <CardAction>
-            <Badge variant="outline" className="border-warning/60 bg-warning/10 text-warning">
+            <Badge variant="outline" className="bg-warning text-warning-foreground">
               Unsaved
             </Badge>
           </CardAction>

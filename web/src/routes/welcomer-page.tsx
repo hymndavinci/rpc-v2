@@ -20,6 +20,7 @@ import {
   ListStates,
   TableSkeleton,
 } from '@/components/commands/list-states'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { WelcomerDefaultsCard } from '@/components/welcomer/welcomer-defaults-card'
 import { WelcomerSetupCard } from '@/components/welcomer/welcomer-setup-card'
@@ -125,9 +126,9 @@ export function WelcomerPage() {
 
             <div className="lg:col-span-8">
               <section aria-label="Server setups" className="space-y-3">
-                <h2 className="text-sm font-semibold tracking-tight">
+                <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
                   Server setups
-                  <span className="ml-2 font-normal text-muted-foreground">{setups.length}</span>
+                  <Badge variant="secondary">{setups.length}</Badge>
                 </h2>
                 <ListStates
                   isLoading={false}

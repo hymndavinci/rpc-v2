@@ -14,16 +14,11 @@ import { toast } from '@heroui/react'
 
 import { api, ApiError } from '@/api/client'
 import { SESSION_QUERY_KEY, useSession } from '@/api/session'
+import { BrandMark } from '@/components/layout/sidebar-nav'
 import { toggleThemeAction, useTheme } from '@/hooks/use-theme'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-} from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import {
   Form,
   FormControl,
@@ -40,6 +35,8 @@ interface LoginValues {
 }
 
 const SAFE_INTERNAL_PATH_RE = /^\/(?!\/)/
+const INVALID_CREDENTIALS_HELP =
+  'Invalid credentials. Check APP_USER and APP_PASS in your server .env file.'
 
 function resolveRedirectTarget(state: unknown): string {
   if (!state || typeof state !== 'object') return '/'
@@ -74,12 +71,17 @@ export function LoginPage() {
 
   if (isPending && !session) {
     return (
-      <div className="grid min-h-svh place-items-center">
-        <div
-          className="size-8 animate-spin rounded-full border-2 border-default-foreground/30 border-t-foreground"
-          role="status"
-          aria-label="Loading sign in page"
-        />
+      <div className="grid min-h-svh place-items-center bg-background px-4">
+        <div className="flex flex-col items-center gap-3 rounded-[4px] border border-border bg-card px-6 py-5 shadow-[0_1px_2px_rgba(17,19,21,0.05)]">
+          <LoaderCircleIcon
+            aria-label="Loading sign in page"
+            role="status"
+            className="size-5 animate-spin text-muted-foreground"
+          />
+          <span className="text-xs font-medium text-muted-foreground">
+            Checking session…
+          </span>
+        </div>
       </div>
     )
   }
@@ -101,25 +103,28 @@ export function LoginPage() {
         if (error.status === 429) {
           setRateLimited(true)
           setServerError(
-            error.message || 'Too many attempts. Try again in a few minutes.',
+            error.message || 'Too many sign-in attempts. Wait a few minutes before retrying.',
           )
+        } else if (error.status === 401 || !error.message) {
+          setServerError(INVALID_CREDENTIALS_HELP)
         } else {
-          setServerError(error.message || 'Sign in failed.')
+          setServerError(error.message)
         }
       } else {
-        setServerError('Could not reach the server. Please try again.')
+        setServerError('Could not reach the server. Check that the backend is running and try again.')
       }
     }
   })
 
   return (
-    <main className="relative flex min-h-svh flex-col items-center justify-center px-4">
-      <div className="fixed top-4 right-4">
+    <main className="relative flex min-h-svh flex-col items-center justify-center bg-background px-4 py-10">
+      <div className="fixed top-4 right-4 z-10">
         <Button
           type="button"
-          variant="ghost"
-          size="icon"
+          variant="outline"
+          size="icon-sm"
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           onClick={toggleThemeAction}
         >
           {theme === 'dark' ? (
@@ -129,22 +134,21 @@ export function LoginPage() {
           )}
         </Button>
       </div>
+      <div className="w-full max-w-[380px]">
+        <div className="mb-5 flex items-center justify-center">
+          <BrandMark />
+        </div>
 
-      <Card className="w-full max-w-sm">
-        <CardHeader className="items-center text-center">
-          <div className="mb-2 flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <span className="text-2xl font-bold">H+</span>
-          </div>
-          <h1 className="font-heading text-xl leading-snug font-semibold">
-            Hymn+ Dashboard
+        <Card className="p-6 sm:p-7">
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            Sign in to Hymn+
           </h1>
-          <CardDescription>
-            Sign in with your dashboard credentials.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          <p className="mt-1 mb-5 text-xs text-muted-foreground">
+            Enter your dashboard credentials to continue.
+          </p>
+
           {serverError && (
-            <Alert variant="destructive" className="mb-4" role="alert">
+            <Alert variant="destructive" className="mb-5" role="alert">
               <TriangleAlertIcon aria-hidden="true" />
               <AlertTitle>
                 {rateLimited ? 'Too many attempts' : 'Sign in failed'}
@@ -162,12 +166,15 @@ export function LoginPage() {
                   rules={{ required: 'Username is required' }}
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Username</FormLabel>
+                      <FormLabel className="text-xs font-medium text-foreground">
+                        Username
+                      </FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Username"
+                          placeholder="Enter username"
                           autoComplete="username"
                           autoFocus
+                          className="h-10 px-3 text-sm"
                           {...field}
                         />
                       </FormControl>
@@ -181,14 +188,16 @@ export function LoginPage() {
                   rules={{ required: 'Password is required' }}
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Password</FormLabel>
+                      <FormLabel className="text-xs font-medium text-foreground">
+                        Password
+                      </FormLabel>
                       <div className="relative">
                         <FormControl>
                           <Input
                             type={showPassword ? 'text' : 'password'}
                             placeholder="Enter password"
                             autoComplete="current-password"
-                            className="pr-9"
+                            className="h-10 pr-10 pl-3 text-sm"
                             {...field}
                           />
                         </FormControl>
@@ -196,7 +205,7 @@ export function LoginPage() {
                           type="button"
                           onClick={() => setShowPassword((prev) => !prev)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
+                          className="absolute inset-y-0 right-0 flex items-center rounded-r-[3px] px-3 text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         >
                           {showPassword ? (
                             <EyeOffIcon aria-hidden="true" className="size-4" />
@@ -209,27 +218,17 @@ export function LoginPage() {
                     </FormItem>
                   )}
                 />
-                <Button type="submit" className="w-full">
+                <Button type="submit" className="mt-2 h-10 w-full">
                   {form.formState.isSubmitting && (
                     <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
                   )}
-                  {form.formState.isSubmitting ? 'Signing in\u2026' : 'Sign in'}
+                  {form.formState.isSubmitting ? 'Signing in…' : 'Sign in'}
                 </Button>
               </fieldset>
             </form>
           </Form>
-
-          {rateLimited && (
-            <p className="mt-3 text-center text-xs text-muted-foreground">
-              For security, sign-in is temporarily blocked. Wait a few minutes
-              before retrying.
-            </p>
-          )}
-        </CardContent>
-        <CardFooter className="justify-center">
-          <p className="text-xs text-muted-foreground">Selfbot Control Panel</p>
-        </CardFooter>
-      </Card>
+        </Card>
+      </div>
     </main>
   )
 }

@@ -21,6 +21,7 @@ function Separator({
       orientation={orientation}
       isDecorative={decorative}
       className={cn(
+        'bg-separator',
         orientation === 'horizontal' ? 'h-px w-full' : 'w-px self-stretch',
         className,
       )}

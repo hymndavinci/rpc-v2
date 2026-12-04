@@ -6,7 +6,7 @@ export function MusicSkeleton() {
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-w-0 flex-col gap-3">
-        <Skeleton className="h-14 w-full rounded-lg" />
+        <Skeleton className="h-14 w-full rounded-[4px]" />
         <Card aria-hidden="true">
           <CardHeader>
             <Skeleton className="h-4 w-32" />
@@ -14,7 +14,7 @@ export function MusicSkeleton() {
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
-              <Skeleton className="size-16 shrink-0 rounded-lg" />
+              <Skeleton className="size-20 shrink-0 rounded-[3px]" />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <Skeleton className="h-4 w-3/4" />
                 <Skeleton className="h-3 w-1/2" />

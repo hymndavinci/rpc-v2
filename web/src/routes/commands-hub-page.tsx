@@ -1,139 +1,201 @@
 import { useMemo, useState } from 'react'
-import { Chip } from '@heroui/react'
-import type { ChipVariants } from '@heroui/react'
 import { Link } from 'react-router-dom'
-import { ArrowRightIcon, SearchIcon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, Gamepad2Icon, SearchIcon, XIcon } from 'lucide-react'
 
 import { NAV_ITEMS } from '@/components/layout/nav-config'
 import type { NavItem } from '@/components/layout/nav-config'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
-type CommandCategory = 'Presence' | 'Automation' | 'Messaging' | 'Voice' | 'Security'
+type FilterCategory = 'All' | 'Messaging & Rules' | 'Automation & Voice'
+type DirectoryGroupId = 'messaging' | 'scheduling' | 'presence'
 
-const CATEGORIES: readonly CommandCategory[] = [
-  'Presence',
-  'Automation',
-  'Messaging',
-  'Voice',
-  'Security',
+interface ModuleMeta {
+  filter: Exclude<FilterCategory, 'All'>
+  group: DirectoryGroupId
+  tag: string
+}
+
+const FILTER_CATEGORIES: readonly FilterCategory[] = [
+  'All',
+  'Messaging & Rules',
+  'Automation & Voice',
 ]
 
-const CATEGORY_COLOR: Record<CommandCategory, ChipVariants['color']> = {
-  Presence: 'accent',
-  Automation: 'success',
-  Messaging: 'default',
-  Voice: 'warning',
-  Security: 'danger',
+const DIRECTORY_GROUPS: readonly { id: DirectoryGroupId; label: string }[] = [
+  { id: 'messaging', label: 'Messaging & Triggers' },
+  { id: 'scheduling', label: 'Scheduling & Moderation' },
+  { id: 'presence', label: 'Presence & Voice' },
+]
+
+const MODULE_META_BY_PATH: Record<string, ModuleMeta> = {
+  '/commands/clipboard': {
+    filter: 'Messaging & Rules',
+    group: 'messaging',
+    tag: 'Messaging',
+  },
+  '/commands/reaction': {
+    filter: 'Messaging & Rules',
+    group: 'messaging',
+    tag: 'Triggers',
+  },
+  '/commands/mirror': {
+    filter: 'Messaging & Rules',
+    group: 'messaging',
+    tag: 'Messaging',
+  },
+  '/commands/auto-msg': {
+    filter: 'Messaging & Rules',
+    group: 'scheduling',
+    tag: 'Scheduling',
+  },
+  '/commands/timed-msg': {
+    filter: 'Messaging & Rules',
+    group: 'scheduling',
+    tag: 'Scheduling',
+  },
+  '/commands/allowed': {
+    filter: 'Messaging & Rules',
+    group: 'scheduling',
+    tag: 'Access',
+  },
+  '/commands/rpc': {
+    filter: 'Automation & Voice',
+    group: 'presence',
+    tag: 'Presence',
+  },
+  '/commands/welcomer': {
+    filter: 'Automation & Voice',
+    group: 'presence',
+    tag: 'Onboarding',
+  },
+  '/commands/recorder': {
+    filter: 'Automation & Voice',
+    group: 'presence',
+    tag: 'Voice',
+  },
 }
 
-const MODULE_CATEGORY_BY_PATH: Record<string, CommandCategory> = {
-  '/commands/rpc': 'Presence',
-  '/commands/reaction': 'Automation',
-  '/commands/mirror': 'Automation',
-  '/commands/welcomer': 'Automation',
-  '/commands/clipboard': 'Messaging',
-  '/commands/auto-msg': 'Messaging',
-  '/commands/timed-msg': 'Messaging',
-  '/commands/recorder': 'Voice',
-  '/commands/allowed': 'Security',
+const DEFAULT_META: ModuleMeta = {
+  filter: 'Automation & Voice',
+  group: 'presence',
+  tag: 'Module',
 }
 
-function resolveCategory(path: string): CommandCategory {
-  return MODULE_CATEGORY_BY_PATH[path] ?? 'Automation'
+function resolveMeta(path: string): ModuleMeta {
+  return MODULE_META_BY_PATH[path] ?? DEFAULT_META
 }
 
 // Match by exact path: "first item that happens to have children" would
 // silently re-point this hub at the wrong section if nav order changes.
 const COMMANDS_SECTION = NAV_ITEMS.find((item) => item.path === '/commands')
-const COMMAND_CARDS: readonly NavItem[] = COMMANDS_SECTION?.children ?? []
+const COMMAND_MODULES: readonly NavItem[] = COMMANDS_SECTION?.children ?? []
 
-function CommandCard({ item, category }: { item: NavItem; category: CommandCategory }) {
+interface DirectoryEntry {
+  item: NavItem
+  meta: ModuleMeta
+}
+
+function CommandRow({ item, meta }: DirectoryEntry) {
   return (
-    <Link
-      to={item.path}
-      className="group flex flex-col rounded-lg border bg-card p-3 outline-none transition-colors hover:border-accent/50 hover:bg-accent-soft/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <span className="flex items-center gap-2.5">
-        <span
-          aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-default"
-        >
-          <item.icon className="size-4 text-muted-foreground" />
-        </span>
-        <span className="text-sm font-medium">{item.title}</span>
-        <ArrowRightIcon
-          aria-hidden="true"
-          className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-        />
-      </span>
-      {item.description && (
-        <p className="mt-2 flex-1 text-[13px] leading-relaxed text-muted-foreground">
-          {item.description}
-        </p>
-      )}
-      <div className="mt-3 flex items-center justify-between border-t border-separator pt-2.5">
-        <Chip color={CATEGORY_COLOR[category]} variant="soft" size="sm">
-          {category}
-        </Chip>
-        <span className="text-[11px] font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-          Configure
-        </span>
-      </div>
-    </Link>
+    <li>
+      <Link
+        to={item.path}
+        className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-secondary/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <item.icon
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+          />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-foreground">
+              {item.title}
+            </span>
+            {item.description && (
+              <p className="truncate text-xs text-muted-foreground">
+                {item.description}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5">
+          <Badge variant="outline">{meta.tag}</Badge>
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+          />
+        </div>
+      </Link>
+    </li>
   )
 }
 
 export function CommandsHubPage() {
   const [query, setQuery] = useState('')
-  const [activeCategory, setActiveCategory] = useState<CommandCategory | 'All'>('All')
+  const [activeCategory, setActiveCategory] = useState<FilterCategory>('All')
 
-  const cards = useMemo(
+  const entries = useMemo<DirectoryEntry[]>(
     () =>
-      COMMAND_CARDS.map((item) => ({
+      COMMAND_MODULES.map((item) => ({
         item,
-        category: resolveCategory(item.path),
+        meta: resolveMeta(item.path),
       })),
     [],
   )
 
-  const filteredCards = useMemo(() => {
+  const filteredEntries = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
-    return cards.filter(({ item, category }) => {
-      if (activeCategory !== 'All' && category !== activeCategory) return false
+    return entries.filter(({ item, meta }) => {
+      if (activeCategory !== 'All' && meta.filter !== activeCategory) return false
       if (!normalizedQuery) return true
       return (
         item.title.toLowerCase().includes(normalizedQuery) ||
         (item.description ?? '').toLowerCase().includes(normalizedQuery) ||
-        category.toLowerCase().includes(normalizedQuery)
+        meta.tag.toLowerCase().includes(normalizedQuery) ||
+        meta.filter.toLowerCase().includes(normalizedQuery)
       )
     })
-  }, [cards, query, activeCategory])
+  }, [entries, query, activeCategory])
+
+  const groupedSections = useMemo(
+    () =>
+      DIRECTORY_GROUPS.map((group) => ({
+        ...group,
+        items: filteredEntries.filter((entry) => entry.meta.group === group.id),
+      })).filter((group) => group.items.length > 0),
+    [filteredEntries],
+  )
 
   const hasFilters = query.trim() !== '' || activeCategory !== 'All'
 
   return (
     <>
-      <header className="space-y-3">
+      <header className="space-y-4 border-b border-border pb-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Commands</h1>
+            <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-[26px]">
+              Commands
+            </h1>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Automation modules and account utilities. Pick a section to manage
-              its configuration.
+              Automation modules and account utilities. Select a module to
+              manage its configuration.
             </p>
           </div>
-          {COMMAND_CARDS.length > 0 && (
-            <Chip color="default" variant="soft" size="sm">
+          {COMMAND_MODULES.length > 0 && (
+            <Badge variant="secondary" className="font-mono tabular-nums">
               {hasFilters
-                ? `${filteredCards.length} of ${COMMAND_CARDS.length} modules`
-                : `${COMMAND_CARDS.length} modules`}
-            </Chip>
+                ? `${filteredEntries.length} of ${COMMAND_MODULES.length} modules`
+                : `${COMMAND_MODULES.length} modules`}
+            </Badge>
           )}
         </div>
 
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-xs">
             <SearchIcon
               aria-hidden="true"
@@ -152,7 +214,7 @@ export function CommandsHubPage() {
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setQuery('')}
-                className="absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-default hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded-[3px] p-0.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <XIcon aria-hidden="true" className="size-3.5" />
               </button>
@@ -162,9 +224,9 @@ export function CommandsHubPage() {
           <div
             role="group"
             aria-label="Filter by category"
-            className="flex flex-wrap items-center gap-1.5"
+            className="inline-flex flex-wrap items-center gap-1 rounded-[4px] border border-border bg-secondary p-0.5"
           >
-            {(['All', ...CATEGORIES] as const).map((category) => {
+            {FILTER_CATEGORIES.map((category) => {
               const selected = activeCategory === category
               return (
                 <button
@@ -173,10 +235,10 @@ export function CommandsHubPage() {
                   aria-pressed={selected}
                   onClick={() => setActiveCategory(category)}
                   className={cn(
-                    'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'rounded-[3px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     selected
-                      ? 'border-accent/50 bg-accent-soft text-accent'
-                      : 'border-border bg-card text-muted-foreground hover:border-accent/30 hover:text-foreground',
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
                   )}
                 >
                   {category}
@@ -187,12 +249,32 @@ export function CommandsHubPage() {
         </div>
       </header>
 
-      {filteredCards.length === 0 ? (
+      {!hasFilters && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <Gamepad2Icon aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
+            <span>
+              Looking for custom Discord activity, images, and profile buttons?
+            </span>
+          </div>
+          <Link
+            to="/commands/rpc"
+            className="inline-flex items-center gap-1 rounded-[3px] font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Rich Presence (RPC)
+            <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+          </Link>
+        </div>
+      )}
+
+      {filteredEntries.length === 0 ? (
         <div
           role="status"
-          className="mt-4 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-card/40 px-4 py-10 text-center"
+          className="mt-5 flex flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-border bg-card px-4 py-10 text-center"
         >
-          <p className="text-sm font-medium">No matching command modules</p>
+          <p className="text-sm font-semibold text-foreground">
+            No matching command modules
+          </p>
           <p className="max-w-sm text-xs text-muted-foreground">
             Try a different search term or switch back to all categories.
           </p>
@@ -211,11 +293,30 @@ export function CommandsHubPage() {
         </div>
       ) : (
         <div
-          aria-busy={COMMAND_CARDS.length === 0}
-          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+          aria-busy={COMMAND_MODULES.length === 0}
+          className="mt-5 space-y-5"
         >
-          {filteredCards.map(({ item, category }) => (
-            <CommandCard key={item.path} item={item} category={category} />
+          {groupedSections.map((group) => (
+            <section key={group.id} aria-labelledby={`commands-group-${group.id}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <h2
+                  id={`commands-group-${group.id}`}
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  {group.label}
+                </h2>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {group.items.length}
+                </span>
+              </div>
+              <Card className="overflow-hidden p-0">
+                <ul className="divide-y divide-separator">
+                  {group.items.map(({ item, meta }) => (
+                    <CommandRow key={item.path} item={item} meta={meta} />
+                  ))}
+                </ul>
+              </Card>
+            </section>
           ))}
         </div>
       )}

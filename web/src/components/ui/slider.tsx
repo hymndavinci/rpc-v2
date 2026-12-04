@@ -54,10 +54,14 @@ function Slider({
       className={cn('w-full', className)}
       {...props}
     >
-      <HeroSlider.Track>
-        <HeroSlider.Fill />
+      <HeroSlider.Track className="h-2 rounded-[2px] border border-border bg-secondary">
+        <HeroSlider.Fill className="rounded-[2px] bg-info" />
         {_values.map((_, index) => (
-          <HeroSlider.Thumb key={index} index={index} />
+          <HeroSlider.Thumb
+            key={index}
+            index={index}
+            className="rounded-[2px] bg-card after:rounded-[2px] after:border after:border-foreground after:bg-card after:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-2 data-[focus-visible=true]:outline-ring"
+          />
         ))}
       </HeroSlider.Track>
     </HeroSlider>

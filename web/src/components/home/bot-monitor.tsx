@@ -1,10 +1,15 @@
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { Chip } from '@heroui/react'
 
 import { useLatency } from '@/api/home'
 import { useSession } from '@/api/session'
-import { friendlyErrorMessage } from '@/lib/errors'
 import {
   Alert,
   AlertAction,
@@ -21,7 +26,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
+import { StatusPill } from '@/components/ui/status-badge'
+import { friendlyErrorMessage } from '@/lib/errors'
 
 const MAX_SAMPLES = 60
 
@@ -85,24 +91,19 @@ const PLOT_W = SVG_WIDTH - PAD.left - PAD.right
 const PLOT_H = SVG_HEIGHT - PAD.top - PAD.bottom
 
 function computeNiceMax(maxVal: number): number {
-  const safeMax = Math.max(40, maxVal * 1.15)
+  const safeMax = Number.isFinite(maxVal) ? Math.max(40, maxVal * 1.15) : 40
   const magnitude = 10 ** Math.floor(Math.log10(safeMax))
   const normalized = safeMax / magnitude
   const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
   return nice * magnitude
 }
 
-function buildSmoothPath(coords: Array<{ x: number; y: number }>): string {
+function buildSharpPath(coords: Array<{ x: number; y: number }>): string {
   if (coords.length === 0) return ''
-  if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`
-  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`
-  for (let i = 0; i < coords.length - 1; i++) {
-    const p0 = coords[i]
-    const p1 = coords[i + 1]
-    const midX = ((p0.x + p1.x) / 2).toFixed(1)
-    d += ` C ${midX} ${p0.y.toFixed(1)}, ${midX} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`
-  }
-  return d
+  if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`
+  return coords
+    .map((pt, index) => `${index === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ')
 }
 
 function LatencyAreaChart({
@@ -116,7 +117,10 @@ function LatencyAreaChart({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
 
   const { coords, linePath, areaPath, yTicks, xTickIndices, baselineY } = useMemo(() => {
-    const maxVal = points.reduce((acc, p) => Math.max(acc, p.ms), 0)
+    const maxVal = points.reduce(
+      (acc, p) => (Number.isFinite(p.ms) ? Math.max(acc, p.ms) : acc),
+      0,
+    )
     const yMax = computeNiceMax(maxVal)
     const yTickCount = 4
     const ticks = Array.from({ length: yTickCount + 1 }, (_, i) => {
@@ -127,14 +131,15 @@ function LatencyAreaChart({
 
     const pts = points.map((p, i) => {
       const ratio = points.length === 1 ? 0.5 : i / (points.length - 1)
+      const safeMs = Number.isFinite(p.ms) ? Math.max(0, p.ms) : 0
       return {
         x: PAD.left + ratio * PLOT_W,
-        y: PAD.top + PLOT_H - (Math.min(p.ms, yMax) / yMax) * PLOT_H,
+        y: PAD.top + PLOT_H - (Math.min(safeMs, yMax) / yMax) * PLOT_H,
       }
     })
 
     const base = PAD.top + PLOT_H
-    const line = buildSmoothPath(pts)
+    const line = buildSharpPath(pts)
     const area =
       pts.length > 1
         ? `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${base} L ${pts[0].x.toFixed(1)} ${base} Z`
@@ -174,40 +179,81 @@ function LatencyAreaChart({
     setHoverIndex(points.length === 1 ? 0 : Math.round(ratio * (points.length - 1)))
   }
 
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (points.length === 0) return
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault()
+        setHoverIndex((prev) => (prev === null ? points.length - 1 : Math.max(0, prev - 1)))
+        break
+      case 'ArrowRight':
+        event.preventDefault()
+        setHoverIndex((prev) => (prev === null ? 0 : Math.min(points.length - 1, prev + 1)))
+        break
+      case 'Home':
+        event.preventDefault()
+        setHoverIndex(0)
+        break
+      case 'End':
+        event.preventDefault()
+        setHoverIndex(points.length - 1)
+        break
+      case 'Escape':
+        event.preventDefault()
+        setHoverIndex(null)
+        break
+    }
+  }
+
   return (
-    <div className="relative min-h-48 w-full flex-1 select-none">
+    <div
+      tabIndex={0}
+      role="application"
+      aria-label={`${summaryLabel}. Use left and right arrow keys to inspect individual samples.`}
+      onFocus={() => {
+        if (hoverIndex === null && points.length > 0) {
+          setHoverIndex(points.length - 1)
+        }
+      }}
+      onBlur={() => setHoverIndex(null)}
+      onKeyDown={handleKeyDown}
+      className="relative h-56 w-full select-none rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <span className="sr-only" aria-live="polite">
+        {activePoint ? `${activePoint.time}: ${activePoint.ms} ms` : ''}
+      </span>
+
       <svg
-        role="img"
-        aria-label={summaryLabel}
+        aria-hidden="true"
         viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-        className="h-full min-h-48 w-full overflow-visible"
+        className="h-full w-full overflow-visible"
         onPointerMove={handlePointerMove}
         onPointerLeave={() => setHoverIndex(null)}
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.22} />
-            <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0.01} />
+            <stop offset="0%" stopColor="var(--info)" stopOpacity={0.18} />
+            <stop offset="100%" stopColor="var(--info)" stopOpacity={0.01} />
           </linearGradient>
         </defs>
 
-        {yTicks.map((tick) => (
+        {yTicks.map((tick, index) => (
           <g key={tick.value}>
             <line
               x1={PAD.left}
               y1={tick.y}
               x2={SVG_WIDTH - PAD.right}
               y2={tick.y}
-              stroke="var(--border)"
-              strokeDasharray="3 3"
+              stroke={index === 0 ? 'var(--border)' : 'var(--separator)'}
               strokeWidth={1}
             />
             <text
               x={PAD.left - 8}
-              y={tick.y + 3.5}
+              y={tick.y + 4}
               textAnchor="end"
               fill="var(--muted-foreground)"
               fontSize={11}
+              fontWeight={500}
               className="font-mono tabular-nums"
             >
               {tick.value}
@@ -220,7 +266,7 @@ function LatencyAreaChart({
           <path
             d={linePath}
             fill="none"
-            stroke="var(--chart-2)"
+            stroke="var(--info)"
             strokeWidth={2}
             strokeLinejoin="round"
             strokeLinecap="round"
@@ -232,8 +278,8 @@ function LatencyAreaChart({
             cx={coords[0].x}
             cy={coords[0].y}
             r={4}
-            fill="var(--chart-2)"
-            stroke="var(--background)"
+            fill="var(--info)"
+            stroke="var(--card)"
             strokeWidth={2}
           />
         )}
@@ -245,17 +291,17 @@ function LatencyAreaChart({
               y1={PAD.top}
               x2={activeCoord.x}
               y2={baselineY}
-              stroke="var(--muted-foreground)"
-              strokeOpacity={0.35}
+              stroke="var(--info)"
+              strokeOpacity={0.45}
               strokeDasharray="3 3"
-              strokeWidth={1}
+              strokeWidth={1.25}
             />
             <circle
               cx={activeCoord.x}
               cy={activeCoord.y}
               r={4.5}
-              fill="var(--chart-2)"
-              stroke="var(--background)"
+              fill="var(--info)"
+              stroke="var(--card)"
               strokeWidth={2}
             />
           </g>
@@ -275,6 +321,7 @@ function LatencyAreaChart({
             }
             fill="var(--muted-foreground)"
             fontSize={11}
+            fontWeight={500}
             className="font-mono tabular-nums"
           >
             {points[idx].time}
@@ -288,14 +335,13 @@ function LatencyAreaChart({
           style={{
             left: `${Math.min(82, Math.max(18, (activeCoord.x / SVG_WIDTH) * 100))}%`,
           }}
-          className="pointer-events-none absolute top-2 -translate-x-1/2 rounded-md border border-border bg-card/95 px-2.5 py-1.5 text-xs shadow-md backdrop-blur-sm"
+          className="pointer-events-none absolute top-2 -translate-x-1/2 rounded-[3px] border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-[0_4px_12px_rgba(17,19,21,0.12)]"
         >
-          <div className="font-mono text-[10px] text-muted-foreground">{activePoint.time}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 font-mono font-medium tabular-nums">
-            <span
-              className="size-2 rounded-full"
-              style={{ backgroundColor: 'var(--chart-2)' }}
-            />
+          <div className="font-mono text-xs text-muted-foreground tabular-nums">
+            {activePoint.time}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-foreground">
+            <span className="size-2 shrink-0 rounded-[1px] bg-info" />
             {activePoint.ms} ms
           </div>
         </div>
@@ -304,36 +350,13 @@ function LatencyAreaChart({
   )
 }
 
-function ConnectionBadge({ connected }: { connected: boolean }) {
+function StatBlock({ label, value }: { label: string; value: string }) {
   return (
-    <Chip
-      color={connected ? 'success' : 'danger'}
-      variant="soft"
-      size="sm"
-      className="gap-1"
-    >
-      <span
-        aria-hidden="true"
-        className={cn('size-2 rounded-full', connected ? 'bg-status-online' : 'bg-danger')}
-      />
-      {connected ? 'Connected' : 'Disconnected'}
-    </Chip>
-  )
-}
-
-function StatBlock({
-  label,
-  value,
-  className,
-}: {
-  label: string
-  value: string
-  className?: string
-}) {
-  return (
-    <div className={cn('rounded-md bg-default/60 px-2.5 py-2', className)}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 font-mono text-sm font-medium tabular-nums">{value}</dd>
+    <div className="px-3 py-2">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground">
+        {value}
+      </dd>
     </div>
   )
 }
@@ -343,15 +366,12 @@ function MonitorSkeleton() {
     <div
       aria-busy="true"
       aria-label="Loading latency monitor"
-      className="flex flex-1 flex-col gap-3"
+      className="flex flex-col gap-3"
     >
-      <Skeleton className="min-h-48 w-full flex-1" />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <Skeleton
-            key={index}
-            className={cn('h-12 w-full', index === 4 && 'col-span-2 sm:col-span-2 xl:col-span-1')}
-          />
+      <Skeleton className="h-56 w-full rounded-[3px]" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton key={index} className="h-12 w-full rounded-[3px]" />
         ))}
       </div>
     </div>
@@ -389,21 +409,22 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
   }, [points])
 
   return (
-    <Card className="flex h-full flex-col gap-2 p-3">
-      <CardHeader>
-        <CardTitle>
-          <h2>Bot monitor</h2>
-        </CardTitle>
+    <Card className="flex flex-col gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator px-4 py-3">
+        <CardTitle as="h2">Bot monitor</CardTitle>
         <CardDescription>Gateway latency sampled every 5 seconds.</CardDescription>
         <CardAction className="flex items-center gap-2">
           {data ? (
-            <ConnectionBadge connected={data.connected} />
+            <StatusPill
+              tone={data.connected ? 'online' : 'dnd'}
+              label={data.connected ? 'Connected' : 'Disconnected'}
+            />
           ) : (
-            <Skeleton className="h-5 w-28 rounded-md" />
+            <Skeleton className="h-5 w-24 rounded-[3px]" />
           )}
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col">
+      <CardContent className="flex flex-col p-4">
         {isPending && points.length === 0 ? (
           <MonitorSkeleton />
         ) : isError && points.length === 0 ? (
@@ -414,7 +435,7 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
               {friendlyErrorMessage(error, 'Could not reach the latency endpoint.')}
             </AlertDescription>
             <AlertAction>
-              <Button variant="outline" size="xs" onClick={() => void refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
                 Retry
               </Button>
             </AlertAction>
@@ -422,27 +443,22 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
         ) : !stats ? (
           <div
             role="status"
-            className="flex min-h-48 flex-1 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground"
+            className="flex h-56 items-center justify-center rounded-[3px] border border-dashed border-border bg-secondary/30 text-xs font-medium text-muted-foreground"
           >
             Waiting for the first latency sample…
           </div>
         ) : (
-          <div className="flex flex-1 flex-col gap-3">
+          <div className="flex flex-col gap-3">
             <LatencyAreaChart
               points={points}
               summaryLabel={`Gateway latency chart: current ${stats.current} ms, average ${stats.avg} ms, min ${stats.min} ms, max ${stats.max} ms across ${stats.count} samples`}
             />
 
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+            <dl className="grid grid-cols-2 rounded-[3px] border border-separator bg-secondary/40 sm:grid-cols-4 [&>*]:border-separator [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t sm:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:not(:first-child)]:border-l">
               <StatBlock label="Current" value={`${stats.current} ms`} />
-              <StatBlock label="Average" value={`${stats.avg} ms`} />
-              <StatBlock label="Min" value={`${stats.min} ms`} />
-              <StatBlock label="Max" value={`${stats.max} ms`} />
-              <StatBlock
-                label="Samples"
-                value={`${stats.count}/${MAX_SAMPLES}`}
-                className="col-span-2 sm:col-span-2 xl:col-span-1"
-              />
+              <StatBlock label="Avg" value={`${stats.avg} ms`} />
+              <StatBlock label="Min / Max" value={`${stats.min} / ${stats.max} ms`} />
+              <StatBlock label="Samples" value={`${stats.count}/${MAX_SAMPLES}`} />
             </dl>
           </div>
         )}

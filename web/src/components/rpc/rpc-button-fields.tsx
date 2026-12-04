@@ -15,6 +15,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { StatusPill } from '@/components/ui/status-badge'
 
 import { isHttpUrl } from './rpc-image-url'
 import type { RpcFormValues } from './rpc-types'
@@ -78,25 +79,32 @@ export function RpcButtonFields() {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
         <CardTitle>Buttons</CardTitle>
         <CardDescription>
           Up to two links under the presence. A button needs both a label and an https:// URL.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {BUTTON_SLOTS.map((group) => {
-            const hint = buttonValidationHint(
-              buttonValues[group.textName],
-              buttonValues[group.urlName],
-            )
+            const labelVal = buttonValues[group.textName]
+            const urlVal = buttonValues[group.urlName]
+            const hint = buttonValidationHint(labelVal, urlVal)
+            const active = labelVal.trim() !== '' && isHttpUrl(urlVal.trim())
             return (
-              <div key={group.slot} className="space-y-3 rounded-lg border p-3">
-                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  {group.slot}
-                </p>
+              <div
+                key={group.slot}
+                className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5 shadow-none"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-separator pb-2">
+                  <p className="text-sm font-semibold text-foreground">{group.slot}</p>
+                  <StatusPill
+                    tone={active ? 'online' : 'offline'}
+                    label={active ? 'Active' : 'Empty'}
+                  />
+                </div>
                 {group.fields.map((config) => (
                   <FormField
                     key={config.name}
@@ -104,11 +112,12 @@ export function RpcButtonFields() {
                     name={config.name}
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-[13px]">{config.label}</FormLabel>
+                        <FormLabel className="text-[13px] font-semibold">{config.label}</FormLabel>
                         <FormControl>
                           <Input
                             type={config.type}
                             placeholder={config.placeholder}
+                            className={config.type === 'url' ? 'font-mono text-xs' : undefined}
                             {...field}
                             value={field.value ?? ''}
                           />
@@ -119,7 +128,10 @@ export function RpcButtonFields() {
                   />
                 ))}
                 {hint && (
-                  <p role="status" className="text-xs text-warning">
+                  <p
+                    role="status"
+                    className="rounded-[3px] border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-foreground"
+                  >
                     {hint}
                   </p>
                 )}

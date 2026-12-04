@@ -12,8 +12,8 @@ import { Button } from '@/components/ui/button'
  *   injected (5 of the 7 feature dialogs are trigger-less and controlled).
  * - DialogContent renders Backdrop (opaque — no blur) > Container
  *   (scroll="outside" so tall content scrolls instead of clipping) > Dialog
- *   with p-4 + gap-4, reproducing the old content box so DialogFooter's
- *   -mx-4/-mb-4 bleed still lands exactly on the dialog edges.
+ *   with p-5 + gap-4, reproducing the content box so DialogFooter's
+ *   -mx-5/-mb-5 bleed still lands cleanly on the dialog edges.
  * - Header/Footer/Description stay plain divs with the old shadcn classes
  *   (HeroUI's Header/Body/Footer sibling margins would double-space with
  *   gap-4); Title maps to Modal.Heading for the accessible name.
@@ -66,7 +66,7 @@ function DialogTrigger({
   }
   return (
     <HeroModal.Trigger className={className}>
-      <Button>{children}</Button>
+      <Button type="button">{children}</Button>
     </HeroModal.Trigger>
   )
 }
@@ -102,7 +102,7 @@ function DialogClose({
   }
 
   return (
-    <Button onClick={handleClick} {...props}>
+    <Button type={props.type ?? 'button'} onClick={handleClick} {...props}>
       {children}
     </Button>
   )
@@ -124,9 +124,16 @@ function DialogContent({
   return (
     <HeroModal.Backdrop variant="opaque">
       <HeroModal.Container scroll="outside" size="sm">
-        <HeroModal.Dialog className={cn('gap-4 p-4', className)}>
+        <HeroModal.Dialog
+          className={cn(
+            'gap-4 rounded-[4px] border border-border bg-card p-5 shadow-[0_16px_40px_-12px_rgba(17,19,21,0.22)]',
+            className,
+          )}
+        >
           {children}
-          {showCloseButton && <HeroModal.CloseTrigger />}
+          {showCloseButton && (
+            <HeroModal.CloseTrigger className="rounded-[3px] border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+          )}
         </HeroModal.Dialog>
       </HeroModal.Container>
     </HeroModal.Backdrop>
@@ -154,14 +161,14 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        '-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-default/50 p-4 sm:flex-row sm:justify-end',
+        '-mx-5 -mb-5 flex flex-col-reverse gap-2 border-t border-separator bg-secondary/50 p-4 sm:flex-row sm:justify-end',
         className,
       )}
       {...props}
     >
       {children}
       {showCloseButton && (
-        <Button variant="outline" onClick={close}>
+        <Button type="button" variant="outline" onClick={close}>
           Close
         </Button>
       )}
@@ -172,7 +179,10 @@ function DialogFooter({
 function DialogTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <HeroModal.Heading
-      className={cn('font-heading text-base leading-none font-medium', className)}
+      className={cn(
+        'font-sans text-base leading-snug font-semibold tracking-tight text-foreground',
+        className,
+      )}
       {...props}
     />
   )

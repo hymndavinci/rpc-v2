@@ -46,11 +46,24 @@ function Alert({
   return (
     <HeroAlert
       status={variant === 'destructive' ? 'danger' : 'default'}
-      className={cn('relative', className)}
+      className={cn(
+        'relative rounded-[4px] border shadow-none',
+        variant === 'destructive'
+          ? 'border-destructive/35 bg-destructive/6 text-foreground'
+          : 'border-border bg-secondary/40 text-foreground',
+        className,
+      )}
       {...props}
     >
       {indicator !== null && (
-        <HeroAlert.Indicator className="shrink-0">{indicator}</HeroAlert.Indicator>
+        <HeroAlert.Indicator
+          className={cn(
+            'shrink-0',
+            variant === 'destructive' ? 'text-destructive' : 'text-foreground',
+          )}
+        >
+          {indicator}
+        </HeroAlert.Indicator>
       )}
       {content.length > 0 && (
         <HeroAlert.Content className="min-w-0 flex-1">{content}</HeroAlert.Content>
@@ -64,7 +77,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <HeroAlert.Title
       className={cn(
-        '[&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground',
+        'font-sans text-sm font-semibold tracking-tight text-foreground [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground',
         className,
       )}
       {...props}
@@ -76,7 +89,7 @@ function AlertDescription({ className, ...props }: React.ComponentProps<'div'>) 
   return (
     <HeroAlert.Description
       className={cn(
-        'text-balance md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4',
+        'text-xs text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4',
         className,
       )}
       {...props}

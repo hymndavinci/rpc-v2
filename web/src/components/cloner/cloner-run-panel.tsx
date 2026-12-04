@@ -128,8 +128,10 @@ function StartConfirmButton({
         </AlertDialogHeader>
 
         {destructiveActions.length > 0 ? (
-          <div className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2.5 text-xs">
-            <p className="font-semibold text-danger">Destructive actions enabled:</p>
+          <div className="rounded-[3px] border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs">
+            <p className="font-semibold text-destructive">
+              Destructive actions enabled:
+            </p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-foreground">
               {destructiveActions.map((item) => (
                 <li key={item}>{item}</li>
@@ -250,10 +252,12 @@ export function ClonerRunPanel({
       </CardHeader>
       <CardContent className="space-y-3">
         {showProgress && (
-          <div className="space-y-1.5 rounded-md border bg-default/30 px-3 py-2.5">
+          <div className="space-y-2 rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-foreground">{currentPhase}</span>
-              <span className="font-mono tabular-nums text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                {currentPhase}
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-foreground">
                 {totalPlanned > 0 && percent !== null
                   ? `${clampedCompleted} / ${totalPlanned} (${percent}%)`
                   : `${completed} item${completed === 1 ? '' : 's'} created`}
@@ -348,7 +352,10 @@ export function ClonerRunPanel({
           )}
         </div>
 
-        <ScrollArea className="h-64 rounded-md border bg-default/30" aria-label="Clone log output">
+        <ScrollArea
+          className="h-64 rounded-[3px] border border-separator bg-secondary/40"
+          aria-label="Clone log output"
+        >
           <div className="p-3 font-mono text-xs leading-relaxed">
             {logCount === 0 ? (
               <p className="font-sans text-muted-foreground">

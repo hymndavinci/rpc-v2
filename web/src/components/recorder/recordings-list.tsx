@@ -87,7 +87,7 @@ export function RecordingsList({
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Clear recording search"
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-[3px] p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <XIcon aria-hidden="true" className="size-3.5" />
               </button>
@@ -102,7 +102,7 @@ export function RecordingsList({
         </div>
 
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">
+          <div className="flex flex-col items-start gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 px-4 py-6 text-sm text-muted-foreground">
             <p>No recordings match &ldquo;{search.trim()}&rdquo;.</p>
             <Button type="button" size="xs" variant="outline" onClick={() => setSearch('')}>
               Clear search
@@ -128,7 +128,7 @@ export function RecordingsList({
                     return (
                       <Table.Row key={recording.filename} id={recording.filename}>
                         <Table.Cell className={isPreviewing ? 'min-w-60' : 'max-w-52'}>
-                          <span className="block max-w-52 truncate font-medium">
+                          <span className="block max-w-52 truncate font-heading font-bold">
                             #{recording.number} · #{recording.channel}
                           </span>
                           <span className="block max-w-52 truncate text-xs text-muted-foreground md:hidden">
@@ -138,7 +138,7 @@ export function RecordingsList({
                             {recording.filename}
                           </span>
                           {isPreviewing && (
-                            <div className="mt-2">
+                            <div className="mt-2 rounded-[3px] border border-separator bg-secondary/40 p-1.5">
                               <audio
                                 controls
                                 preload="metadata"
@@ -149,23 +149,23 @@ export function RecordingsList({
                             </div>
                           )}
                         </Table.Cell>
-                        <Table.Cell className="hidden max-w-40 truncate text-muted-foreground sm:table-cell">
+                        <Table.Cell className="hidden max-w-40 truncate font-medium text-muted-foreground sm:table-cell">
                           {recording.guild}
                         </Table.Cell>
-                        <Table.Cell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
+                        <Table.Cell className="hidden whitespace-nowrap font-mono text-xs text-muted-foreground md:table-cell">
                           {formatDateTime(recording.startedAt)}
                         </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
+                        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-bold text-foreground">
                           {formatDuration(recording.duration)}
                         </Table.Cell>
                         <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-muted-foreground">
                           {formatBytes(recording.fileSize)}
                         </Table.Cell>
                         <Table.Cell>
-                          <span className="flex items-center justify-end gap-1">
+                          <span className="flex items-center justify-end gap-1.5">
                             <Button
                               type="button"
-                              variant={isPreviewing ? 'secondary' : 'ghost'}
+                              variant={isPreviewing ? 'default' : 'outline'}
                               size="icon-sm"
                               aria-pressed={isPreviewing}
                               aria-label={
@@ -188,7 +188,7 @@ export function RecordingsList({
                             </Button>
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="icon-sm"
                               aria-label={`Broadcast recording #${recording.number} to VC`}
                               title="Broadcast to VC"
@@ -197,7 +197,7 @@ export function RecordingsList({
                             >
                               <RadioIcon aria-hidden="true" />
                             </Button>
-                            <Button variant="ghost" size="icon-sm" asChild>
+                            <Button variant="outline" size="icon-sm" asChild>
                               <a
                                 href={downloadRecordingUrl(recording.filename)}
                                 download={recording.filename}

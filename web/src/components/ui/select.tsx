@@ -130,7 +130,11 @@ function SelectTrigger({
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-invalid={ariaInvalid}
-      className={cn(size === 'sm' && 'h-7 text-[0.8rem]', className)}
+      className={cn(
+        'rounded-[3px] border border-input bg-card font-sans font-normal text-foreground shadow-none transition-[border-color,background-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring data-[focus-visible=true]:border-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-0 data-[focus-visible=true]:outline-ring data-[open=true]:border-ring aria-[invalid=true]:border-destructive',
+        size === 'sm' && 'h-7 min-h-7 text-xs',
+        className,
+      )}
     >
       {children}
       <HeroSelect.Indicator />
@@ -149,15 +153,21 @@ function SelectContent({
   align?: 'start' | 'center' | 'end'
 }) {
   return (
-    <HeroSelect.Popover>
-      <ListBox className={className}>{children}</ListBox>
+    <HeroSelect.Popover className="rounded-[4px] border border-border bg-popover p-1 shadow-[0_8px_24px_-6px_rgba(17,19,21,0.16)]">
+      <ListBox className={cn('p-0', className)}>{children}</ListBox>
     </HeroSelect.Popover>
   )
 }
 
 function SelectLabel({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <Header className={cn('px-1.5 py-1 text-xs text-muted-foreground', className)} {...props} />
+    <Header
+      className={cn(
+        'px-2 py-1 font-sans text-xs font-semibold text-muted-foreground',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 
@@ -179,10 +189,13 @@ function SelectItem({
       id={value}
       textValue={textValue ?? getTextContent(children)}
       isDisabled={disabled}
-      className={className}
+      className={cn(
+        'rounded-[3px] px-2.5 py-1.5 font-sans text-sm font-normal text-foreground transition-colors duration-150 data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-[-2px] data-[focus-visible=true]:outline-ring data-[focused=true]:bg-secondary data-[focused=true]:text-foreground data-[hovered=true]:bg-secondary data-[hovered=true]:text-foreground data-[selected=true]:bg-secondary data-[selected=true]:font-semibold data-[selected=true]:text-foreground',
+        className,
+      )}
     >
       {children}
-      <ListBox.ItemIndicator />
+      <ListBox.ItemIndicator className="text-current" />
     </ListBox.Item>
   )
 }

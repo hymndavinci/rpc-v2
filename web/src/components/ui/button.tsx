@@ -38,17 +38,32 @@ const variantMap: Record<ShadcnButtonVariant, ButtonVariants['variant']> = {
   secondary: 'secondary',
 }
 
+const operateVariantClasses: Record<ShadcnButtonVariant, string> = {
+  default:
+    'border border-primary bg-primary text-primary-foreground shadow-none hover:bg-primary/88 active:scale-100 data-[pressed=true]:scale-100',
+  secondary:
+    'border border-border bg-secondary text-secondary-foreground shadow-none hover:bg-secondary/75 active:scale-100 data-[pressed=true]:scale-100',
+  outline:
+    'border border-border bg-card text-foreground shadow-none hover:bg-secondary active:scale-100 data-[pressed=true]:scale-100',
+  destructive:
+    'border border-destructive bg-destructive text-danger-foreground shadow-none hover:bg-destructive/90 active:scale-100 data-[pressed=true]:scale-100',
+  ghost:
+    'border border-transparent bg-transparent text-foreground shadow-none hover:bg-secondary active:scale-100 data-[pressed=true]:scale-100',
+  link:
+    'border border-transparent bg-transparent text-info shadow-none underline-offset-4 hover:underline active:scale-100 data-[pressed=true]:scale-100',
+}
+
 const sizeMap: Record<
   ShadcnButtonSize,
   { size: ButtonVariants['size']; isIconOnly?: boolean; extra?: string }
 > = {
   default: { size: 'md' },
-  xs: { size: 'sm', extra: 'h-6 px-2 text-xs' },
+  xs: { size: 'sm', extra: 'h-7 px-2.5 text-xs' },
   sm: { size: 'sm' },
   lg: { size: 'lg' },
   icon: { size: 'md', isIconOnly: true },
-  'icon-xs': { size: 'sm', isIconOnly: true },
-  'icon-sm': { size: 'sm', isIconOnly: true },
+  'icon-xs': { size: 'sm', isIconOnly: true, extra: 'size-7' },
+  'icon-sm': { size: 'sm', isIconOnly: true, extra: 'size-8' },
   'icon-lg': { size: 'lg', isIconOnly: true },
 }
 
@@ -72,7 +87,8 @@ function Button({
   const mapped = sizeMap[size]
   const heroVariant = variantMap[variant]
   const mergedClassName = cn(
-    variant === 'link' && 'underline underline-offset-4 hover:underline',
+    'rounded-[3px] font-sans font-medium tracking-normal transition-[background-color,border-color,color,opacity] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-2 data-[focus-visible=true]:outline-ring disabled:pointer-events-none disabled:opacity-50',
+    operateVariantClasses[variant],
     mapped.extra,
     className,
   )

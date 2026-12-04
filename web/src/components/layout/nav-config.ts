@@ -22,7 +22,7 @@ import {
   Wrench,
 } from 'lucide-react'
 
-export type NavGroupId = 'live' | 'tools' | 'system'
+export type NavGroupId = 'presence' | 'automation' | 'system'
 
 export interface NavItem {
   title: string
@@ -43,6 +43,14 @@ export interface NavGroup {
 export const PLACEHOLDER_DESCRIPTION =
   'This section is being rebuilt with the new design system.'
 
+const RICH_PRESENCE_ITEM: NavItem = {
+  title: 'Rich Presence',
+  path: '/commands/rpc',
+  icon: Gamepad2,
+  group: 'presence',
+  description: 'Set custom presence details, assets, buttons and presets.',
+}
+
 export const NAV_ITEMS: NavItem[] = [
   {
     title: 'Home',
@@ -57,7 +65,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: 'Automation modules, presence, reactions, schedulers and recorder.',
     children: [
       {
-        title: 'RPC',
+        title: 'Rich Presence',
         path: '/commands/rpc',
         icon: Gamepad2,
         description: 'Set custom presence details, assets, buttons and presets.',
@@ -112,53 +120,54 @@ export const NAV_ITEMS: NavItem[] = [
       },
     ],
   },
+  RICH_PRESENCE_ITEM,
   {
     title: 'Stream Badge',
     path: '/stream',
     icon: Radio,
-    group: 'live',
+    group: 'presence',
     description: 'Stream 24/7 Go Live or camera badge in a voice channel.',
-  },
-  {
-    title: 'Music',
-    path: '/music',
-    icon: Music,
-    group: 'live',
-    description: 'Lavalink music player, queue controls and saved playlists.',
   },
   {
     title: 'AFK',
     path: '/afk',
     icon: Coffee,
-    group: 'live',
+    group: 'presence',
     description: 'Toggle away status, auto-reply message and mention logs.',
+  },
+  {
+    title: 'Music',
+    path: '/music',
+    icon: Music,
+    group: 'automation',
+    description: 'Lavalink music player, queue controls and saved playlists.',
   },
   {
     title: 'Quests',
     path: '/quest',
     icon: Target,
-    group: 'live',
+    group: 'automation',
     description: 'Auto-enroll and complete active Discord quests.',
   },
   {
     title: 'Farming',
     path: '/farming',
     icon: Fish,
-    group: 'live',
+    group: 'automation',
     description: 'Virtual Fisher & OwO Bot with anti-24/7 breaks and CAPTCHA pause.',
   },
   {
     title: 'AI Chat',
     path: '/ai',
     icon: Bot,
-    group: 'tools',
+    group: 'system',
     description: 'Configure AI assistant model, persona and channel replies.',
   },
   {
     title: 'Server Cloner',
     path: '/server-cloner',
     icon: DatabaseBackup,
-    group: 'tools',
+    group: 'system',
     description: 'Clone server roles, categories and channels.',
   },
   {
@@ -179,27 +188,31 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: 'live',
-    label: 'Live & Presence',
-    items: NAV_ITEMS.filter((item) => item.group === 'live'),
+    id: 'presence',
+    label: 'Presence',
+    items: NAV_ITEMS.filter((item) => item.group === 'presence'),
   },
   {
-    id: 'tools',
-    label: 'Tools',
-    items: NAV_ITEMS.filter((item) => item.group === 'tools'),
+    id: 'automation',
+    label: 'Media & Automation',
+    items: NAV_ITEMS.filter((item) => item.group === 'automation'),
   },
   {
     id: 'system',
-    label: 'System',
+    label: 'Tools & System',
     items: NAV_ITEMS.filter((item) => item.group === 'system'),
   },
 ]
 
 const FLAT_ITEMS: Map<string, NavItem> = (() => {
   const map = new Map<string, NavItem>()
+  // Register children first so promoted top-level entries (e.g. Rich Presence)
+  // take precedence when resolving titles and group membership.
+  for (const item of NAV_ITEMS) {
+    for (const child of item.children ?? []) map.set(child.path, child)
+  }
   for (const item of NAV_ITEMS) {
     map.set(item.path, item)
-    for (const child of item.children ?? []) map.set(child.path, child)
   }
   return map
 })()

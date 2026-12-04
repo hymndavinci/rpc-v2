@@ -24,17 +24,17 @@ export function MusicEmptyState({
   return (
     <div
       role="status"
-      className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center"
+      className="flex flex-col items-center gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 px-4 py-6 text-center"
     >
       <span
         aria-hidden="true"
-        className="mb-1 flex size-10 items-center justify-center rounded-lg bg-default"
+        className="mb-1 flex size-10 items-center justify-center rounded-[3px] bg-secondary text-muted-foreground"
       >
-        <Icon className="size-5 text-muted-foreground" />
+        <Icon className="size-5" />
       </span>
-      <p className="text-sm font-medium">{title}</p>
+      <p className="text-sm font-semibold text-foreground">{title}</p>
       {description && (
-        <p className="max-w-xs text-sm text-muted-foreground">{description}</p>
+        <p className="max-w-xs text-xs text-muted-foreground">{description}</p>
       )}
       {action && <div className="mt-1">{action}</div>}
     </div>

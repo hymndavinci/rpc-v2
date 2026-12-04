@@ -83,11 +83,13 @@ function Overview({ job }: { job: WorkerJob }) {
   ]
 
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {entries.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="truncate text-sm font-medium" title={value}>
+        <div key={label} className="rounded-[3px] border border-separator bg-secondary/40 px-2.5 py-2">
+          <dt className="text-xs font-medium text-muted-foreground">
+            {label}
+          </dt>
+          <dd className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums" title={value}>
             {value}
           </dd>
         </div>
@@ -99,10 +101,10 @@ function Overview({ job }: { job: WorkerJob }) {
 function JsonSection({ title, content }: { title: string; content: string }) {
   return (
     <section>
-      <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+      <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
         {title}
       </h3>
-      <pre className="max-h-56 overflow-auto rounded-md border bg-default/40 p-3 font-mono text-xs leading-relaxed">
+      <pre className="max-h-56 overflow-auto rounded-[3px] border border-separator bg-secondary/40 p-3 font-mono text-xs leading-relaxed">
         {content}
       </pre>
     </section>
@@ -199,7 +201,7 @@ export function JobDetailDialog({ jobId, onOpenChange }: JobDetailDialogProps) {
             {logs && (
               <section>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  <h3 className="text-xs font-semibold text-muted-foreground">
                     Logs
                   </h3>
                   <CopyButton
@@ -208,7 +210,7 @@ export function JobDetailDialog({ jobId, onOpenChange }: JobDetailDialogProps) {
                     toastMessage="Job logs copied"
                   />
                 </div>
-                <pre className="max-h-56 overflow-auto rounded-md border bg-default/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                <pre className="max-h-56 overflow-auto rounded-[3px] border border-separator bg-secondary/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                   {logs}
                 </pre>
               </section>

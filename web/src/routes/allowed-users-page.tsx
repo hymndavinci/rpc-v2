@@ -168,7 +168,7 @@ export function AllowedUsersPage() {
               skeletonRows={4}
             >
               {filteredUsers.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+                <div className="flex flex-col items-center gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 py-6 text-center text-xs text-muted-foreground">
                   <p>No allowed users match &ldquo;{search.trim()}&rdquo;.</p>
                   <Button type="button" variant="outline" size="xs" onClick={() => setSearch('')}>
                     Clear search

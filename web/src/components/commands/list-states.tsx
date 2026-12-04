@@ -9,9 +9,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function TableSkeleton({ rows = 3, label = 'Loading list' }: { rows?: number; label?: string }) {
   return (
-    <div aria-busy="true" aria-label={label} className="space-y-2">
+    <div aria-busy="true" aria-label={label} className="space-y-2.5">
       {Array.from({ length: rows }, (_, index) => (
-        <Skeleton key={index} className="h-8 w-full" />
+        <Skeleton key={index} className="h-10 w-full rounded-[3px]" />
       ))}
     </div>
   )
@@ -28,17 +28,17 @@ export function EmptyState({ icon: Icon = PackageOpenIcon, title, description, a
   return (
     <div
       role="status"
-      className="flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-8 text-center"
+      className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-separator bg-secondary/40 px-5 py-10 text-center"
     >
       <div
         aria-hidden="true"
-        className="mb-3 flex size-9 items-center justify-center rounded-lg bg-default text-muted-foreground"
+        className="mb-3 flex size-10 items-center justify-center rounded-[3px] bg-secondary text-muted-foreground"
       >
         <Icon className="size-4" />
       </div>
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-xs text-[13px] leading-relaxed text-muted-foreground">{description}</p>
+        <p className="mt-1.5 max-w-xs text-[13px] leading-relaxed text-muted-foreground">{description}</p>
       )}
       {action && <div className="mt-4">{action}</div>}
     </div>

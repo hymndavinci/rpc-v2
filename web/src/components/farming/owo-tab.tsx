@@ -205,8 +205,8 @@ export function OwoTabSection({
   if (statusQuery.isPending) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-32 w-full rounded-lg" />
-        <Skeleton className="h-64 w-full rounded-lg" />
+        <Skeleton className="h-32 w-full rounded-[4px]" />
+        <Skeleton className="h-64 w-full rounded-[4px]" />
       </div>
     )
   }
@@ -505,10 +505,10 @@ export function OwoTabSection({
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {/* Hunt */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Hunt</p>
+                  <p className="text-sm font-semibold text-foreground">Hunt</p>
                   <p className="text-xs text-muted-foreground">Catch animals periodically</p>
                 </div>
                 <Switch
@@ -519,7 +519,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-hunt-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-hunt-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-hunt-min"
                     min={15}
@@ -529,7 +529,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-hunt-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-hunt-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-hunt-max"
                     min={15}
@@ -542,10 +542,10 @@ export function OwoTabSection({
             </div>
 
             {/* Battle */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Battle</p>
+                  <p className="text-sm font-semibold text-foreground">Battle</p>
                   <p className="text-xs text-muted-foreground">Fight pets for XP &amp; streaks</p>
                 </div>
                 <Switch
@@ -556,7 +556,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-battle-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-battle-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-battle-min"
                     min={15}
@@ -566,7 +566,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-battle-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-battle-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-battle-max"
                     min={15}
@@ -579,10 +579,10 @@ export function OwoTabSection({
             </div>
 
             {/* OwO Text */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">OwO Text</p>
+                  <p className="text-sm font-semibold text-foreground">OwO Text</p>
                   <p className="text-xs text-muted-foreground">Send random owo / uwu messages</p>
                 </div>
                 <Switch
@@ -593,7 +593,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-text-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-text-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-text-min"
                     min={10}
@@ -603,7 +603,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-text-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-text-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-text-max"
                     min={10}
@@ -616,16 +616,16 @@ export function OwoTabSection({
             </div>
 
             {/* Daily + Cookie + Lottery */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Daily &amp; Once-a-Day Tasks</p>
+                  <p className="text-sm font-semibold text-foreground">Daily &amp; Once-a-Day Tasks</p>
                   <p className="text-xs text-muted-foreground">Daily reward, cookie, and lottery</p>
                 </div>
               </div>
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="owo-daily-en" className="text-xs font-medium">
+                  <Label htmlFor="owo-daily-en" className="text-xs font-medium text-foreground">
                     Auto Daily (24h)
                   </Label>
                   <Switch
@@ -636,9 +636,9 @@ export function OwoTabSection({
                   />
                 </div>
 
-                <div className="space-y-1.5 border-t border-border/50 pt-2">
+                <div className="space-y-1.5 border-t border-separator pt-2">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="owo-cookie-en" className="text-xs font-medium">
+                    <Label htmlFor="owo-cookie-en" className="text-xs font-medium text-foreground">
                       Auto Cookie (24h)
                     </Label>
                     <Switch
@@ -658,9 +658,9 @@ export function OwoTabSection({
                   />
                 </div>
 
-                <div className="space-y-1.5 border-t border-border/50 pt-2">
+                <div className="space-y-1.5 border-t border-separator pt-2">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="owo-lottery-en" className="text-xs font-medium">
+                    <Label htmlFor="owo-lottery-en" className="text-xs font-medium text-foreground">
                       Auto Lottery (24h)
                     </Label>
                     <Switch
@@ -671,7 +671,7 @@ export function OwoTabSection({
                     />
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="owo-lottery-amt" className="shrink-0 text-xs text-muted-foreground">
+                    <Label htmlFor="owo-lottery-amt" className="shrink-0 text-xs font-medium text-muted-foreground">
                       Bet amount
                     </Label>
                     <NumberInput
@@ -688,10 +688,10 @@ export function OwoTabSection({
             </div>
 
             {/* Pray */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Pray</p>
+                  <p className="text-sm font-semibold text-foreground">Pray</p>
                   <p className="text-xs text-muted-foreground">Self or mention a target user</p>
                 </div>
                 <Switch
@@ -702,7 +702,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-pray-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-pray-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-pray-min"
                     min={300}
@@ -712,7 +712,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-pray-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-pray-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-pray-max"
                     min={300}
@@ -723,7 +723,7 @@ export function OwoTabSection({
                 </div>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="owo-pray-target" className="text-xs">Target User ID (optional)</Label>
+                <Label htmlFor="owo-pray-target" className="text-xs font-medium text-muted-foreground">Target User ID (optional)</Label>
                 <Input
                   id="owo-pray-target"
                   value={cmds.pray.targetUserId}
@@ -735,10 +735,10 @@ export function OwoTabSection({
             </div>
 
             {/* Curse */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Curse</p>
+                  <p className="text-sm font-semibold text-foreground">Curse</p>
                   <p className="text-xs text-muted-foreground">Self or mention a target user</p>
                 </div>
                 <Switch
@@ -749,7 +749,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-curse-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-curse-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-curse-min"
                     min={300}
@@ -759,7 +759,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-curse-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-curse-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-curse-max"
                     min={300}
@@ -770,7 +770,7 @@ export function OwoTabSection({
                 </div>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="owo-curse-target" className="text-xs">Target User ID (optional)</Label>
+                <Label htmlFor="owo-curse-target" className="text-xs font-medium text-muted-foreground">Target User ID (optional)</Label>
                 <Input
                   id="owo-curse-target"
                   value={cmds.curse.targetUserId}
@@ -782,10 +782,10 @@ export function OwoTabSection({
             </div>
 
             {/* Auto Sell */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Auto Sell</p>
+                  <p className="text-sm font-semibold text-foreground">Auto Sell</p>
                   <p className="text-xs text-muted-foreground">Sell selected animal rarities</p>
                 </div>
                 <Switch
@@ -796,7 +796,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-sell-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-sell-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-sell-min"
                     min={30}
@@ -806,7 +806,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-sell-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-sell-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-sell-max"
                     min={30}
@@ -817,7 +817,7 @@ export function OwoTabSection({
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Rarities</Label>
+                <Label className="text-xs font-medium text-muted-foreground">Rarities</Label>
                 <RarityPicker
                   selected={cmds.sell.rarities}
                   onChange={(rarities) => updateCommand('sell', { rarities })}
@@ -826,10 +826,10 @@ export function OwoTabSection({
             </div>
 
             {/* Auto Sacrifice */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Auto Sacrifice</p>
+                  <p className="text-sm font-semibold text-foreground">Auto Sacrifice</p>
                   <p className="text-xs text-muted-foreground">Sacrifice selected rarities for essence</p>
                 </div>
                 <Switch
@@ -840,7 +840,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-sac-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-sac-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-sac-min"
                     min={30}
@@ -850,7 +850,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-sac-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-sac-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-sac-max"
                     min={30}
@@ -861,7 +861,7 @@ export function OwoTabSection({
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Rarities</Label>
+                <Label className="text-xs font-medium text-muted-foreground">Rarities</Label>
                 <RarityPicker
                   selected={cmds.sac.rarities}
                   onChange={(rarities) => updateCommand('sac', { rarities })}
@@ -870,10 +870,10 @@ export function OwoTabSection({
             </div>
 
             {/* Coinflip */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Coinflip</p>
+                  <p className="text-sm font-semibold text-foreground">Coinflip</p>
                   <p className="text-xs text-muted-foreground">Auto-stops if session loss hits maxLoss</p>
                 </div>
                 <Switch
@@ -884,7 +884,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-cf-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-cf-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-cf-min"
                     min={15}
@@ -894,7 +894,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-cf-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-cf-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-cf-max"
                     min={15}
@@ -904,7 +904,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-cf-bet" className="text-xs">Bet</Label>
+                  <Label htmlFor="owo-cf-bet" className="text-xs font-medium text-muted-foreground">Bet</Label>
                   <NumberInput
                     id="owo-cf-bet"
                     min={1}
@@ -914,7 +914,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-cf-side" className="text-xs">Side</Label>
+                  <Label htmlFor="owo-cf-side" className="text-xs font-medium text-muted-foreground">Side</Label>
                   <Select
                     value={cmds.coinflip.side}
                     onValueChange={(val) =>
@@ -931,7 +931,7 @@ export function OwoTabSection({
                   </Select>
                 </div>
                 <div className="col-span-2 space-y-1">
-                  <Label htmlFor="owo-cf-maxloss" className="text-xs">Max Session Loss (0 = unlimited)</Label>
+                  <Label htmlFor="owo-cf-maxloss" className="text-xs font-medium text-muted-foreground">Max Session Loss (0 = unlimited)</Label>
                   <NumberInput
                     id="owo-cf-maxloss"
                     min={0}
@@ -944,10 +944,10 @@ export function OwoTabSection({
             </div>
 
             {/* Slots */}
-            <div className="space-y-3 rounded-lg border border-border/70 p-3.5">
+            <div className="space-y-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold">Slots</p>
+                  <p className="text-sm font-semibold text-foreground">Slots</p>
                   <p className="text-xs text-muted-foreground">Auto-stops if session loss hits maxLoss</p>
                 </div>
                 <Switch
@@ -958,7 +958,7 @@ export function OwoTabSection({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="owo-slots-min" className="text-xs">Min (sec)</Label>
+                  <Label htmlFor="owo-slots-min" className="text-xs font-medium text-muted-foreground">Min (sec)</Label>
                   <NumberInput
                     id="owo-slots-min"
                     min={15}
@@ -968,7 +968,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-slots-max" className="text-xs">Max (sec)</Label>
+                  <Label htmlFor="owo-slots-max" className="text-xs font-medium text-muted-foreground">Max (sec)</Label>
                   <NumberInput
                     id="owo-slots-max"
                     min={15}
@@ -978,7 +978,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-slots-bet" className="text-xs">Bet</Label>
+                  <Label htmlFor="owo-slots-bet" className="text-xs font-medium text-muted-foreground">Bet</Label>
                   <NumberInput
                     id="owo-slots-bet"
                     min={1}
@@ -988,7 +988,7 @@ export function OwoTabSection({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="owo-slots-maxloss" className="text-xs">Max Loss (0 = off)</Label>
+                  <Label htmlFor="owo-slots-maxloss" className="text-xs font-medium text-muted-foreground">Max Loss (0 = off)</Label>
                   <NumberInput
                     id="owo-slots-maxloss"
                     min={0}
@@ -1008,26 +1008,38 @@ export function OwoTabSection({
           onChange={(nextBreak) => updateForm((p) => ({ ...p, breakConfig: nextBreak }))}
         />
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {isDirty ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saveMutation.isPending}
-              onClick={() => setDraft(null)}
-            >
-              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-              Discard Changes
-            </Button>
-          ) : null}
-          <Button type="submit" disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? (
-              <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-border bg-card px-4 py-3 shadow-xs">
+          <span className="text-xs font-medium">
+            {isDirty ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span className="inline-block size-2 rounded-[1px] bg-primary" aria-hidden="true" />
+                Unsaved configuration changes
+              </span>
             ) : (
-              <SaveIcon aria-hidden="true" className="size-3.5" />
+              <span className="text-muted-foreground">Configuration synced</span>
             )}
-            Save Config
-          </Button>
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDirty ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveMutation.isPending}
+                onClick={() => setDraft(null)}
+              >
+                <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+                Discard Changes
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? (
+                <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+              ) : (
+                <SaveIcon aria-hidden="true" className="size-3.5" />
+              )}
+              Save Config
+            </Button>
+          </div>
         </div>
       </form>
 

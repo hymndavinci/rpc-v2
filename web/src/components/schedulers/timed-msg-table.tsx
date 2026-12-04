@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Chip, Table } from '@heroui/react'
+import { Table } from '@heroui/react'
 import { PencilIcon } from 'lucide-react'
 
 import type { TimedMsgJob } from '@/api/schedulers'
 import { formatDateTime } from '@/lib/format'
 import { ConfirmDeleteButton } from '@/components/commands/confirm-delete-button'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ChannelTarget } from './channel-target'
 
@@ -64,7 +65,7 @@ export function TimedMsgTable({
                 <Table.Row
                   key={job.id}
                   id={job.id}
-                  className={editingJobId === job.id ? 'bg-accent-soft/30' : undefined}
+                  className={editingJobId === job.id ? 'bg-primary/15' : undefined}
                 >
                   <Table.Cell className="max-w-40">
                     <ChannelTarget
@@ -82,9 +83,12 @@ export function TimedMsgTable({
                   <Table.Cell className="whitespace-nowrap">
                     <span className="flex items-center gap-2">
                       {formatDateTime(job.timestamp)}
-                      <Chip color={due ? 'danger' : 'default'} variant="soft" size="sm">
+                      <Badge
+                        variant={due ? 'destructive' : 'secondary'}
+                        className="font-mono text-xs tabular-nums"
+                      >
                         {Number.isNaN(targetMs) ? 'invalid' : formatCountdown(targetMs, nowMs)}
-                      </Chip>
+                      </Badge>
                     </span>
                   </Table.Cell>
                   <Table.Cell className="hidden font-mono text-xs text-muted-foreground lg:table-cell">

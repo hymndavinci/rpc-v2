@@ -120,19 +120,21 @@ export function AutoMsgForm({ editingJob = null, onCancelEdit }: AutoMsgFormProp
       }}
     >
       {isEditing && (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-accent/40 bg-accent-soft/30 px-2.5 py-1.5 text-xs">
+        <div className="flex items-center justify-between gap-2 rounded-[3px] border border-border bg-secondary px-2.5 py-1.5 text-xs">
           <span className="truncate">
             Editing schedule for{' '}
-            <strong className="font-medium">
+            <strong className="font-bold">
               {editingJob.channelName ? `#${editingJob.channelName}` : editingJob.channelId}
             </strong>
           </span>
-          <Badge variant="secondary">Editing</Badge>
+          <Badge variant="default">Editing</Badge>
         </div>
       )}
 
       <section aria-label="Target" className="space-y-3">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Target</p>
+        <p className="text-xs font-semibold text-muted-foreground">
+          Target
+        </p>
         <EntityField
           key={fieldKey}
           kind="channel"
@@ -147,7 +149,9 @@ export function AutoMsgForm({ editingJob = null, onCancelEdit }: AutoMsgFormProp
       </section>
 
       <section aria-label="Schedule" className="space-y-3">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Schedule</p>
+        <p className="text-xs font-semibold text-muted-foreground">
+          Schedule
+        </p>
         <IntervalFields
           value={interval}
           unit={unit}
@@ -163,7 +167,9 @@ export function AutoMsgForm({ editingJob = null, onCancelEdit }: AutoMsgFormProp
       </section>
 
       <section aria-label="Message" className="space-y-3">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Message</p>
+        <p className="text-xs font-semibold text-muted-foreground">
+          Message
+        </p>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="auto-msg-message" className="text-[13px]">Message content</Label>

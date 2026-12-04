@@ -15,7 +15,7 @@ export function PlaceholderHints({ mode }: { mode: WelcomeType }) {
     <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>Placeholders:</span>
       {PLACEHOLDER_TOKENS.map((token) => (
-        <Badge key={token} variant="secondary" className="font-mono font-normal">
+        <Badge key={token} variant="secondary" className="font-mono font-bold">
           {token}
         </Badge>
       ))}
@@ -93,12 +93,12 @@ export function TextColorField({ value, onChange, disabled }: TextColorFieldProp
           id={id}
           type="color"
           aria-label="Username color"
-          className="h-9 w-12 cursor-pointer p-1"
+          className="h-9 w-12 cursor-pointer rounded-[3px] border border-input bg-card p-1"
           value={normalizeHexColor(value)}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
         />
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="rounded-[3px] border border-separator bg-secondary px-2 py-1 font-mono text-xs font-medium text-foreground tabular-nums">
           {normalizeHexColor(value).toUpperCase()}
         </span>
       </div>

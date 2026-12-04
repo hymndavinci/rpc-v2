@@ -1,14 +1,10 @@
-import {
-  LoaderCircleIcon,
-  RefreshCwIcon,
-  XCircleIcon,
-} from 'lucide-react'
-
 import type { StreamRunStatus } from '@/api/stream'
 import { useTickingNow } from '@/components/music/use-ticking-now'
-import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { StatusPill } from '@/components/ui/status-badge'
+import { cn } from '@/lib/utils'
 import {
+  BADGE_MILESTONE_HOURS,
   formatSessionDuration,
   formatTotalDuration,
   getBadgeMilestoneProgress,
@@ -17,38 +13,15 @@ import {
 export function StatusBadge({ status }: { status: StreamRunStatus }) {
   switch (status) {
     case 'streaming':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-semibold tracking-wider text-white uppercase">
-          <span className="relative flex size-2" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-200 opacity-85" />
-            <span className="relative inline-flex size-2 rounded-full bg-white" />
-          </span>
-          LIVE
-        </span>
-      )
+      return <StatusPill tone="online" label="Live" pulse />
     case 'connecting':
-      return (
-        <Badge variant="secondary">
-          <LoaderCircleIcon aria-hidden="true" className="size-3 animate-spin" />
-          Connecting
-        </Badge>
-      )
+      return <StatusPill tone="idle" label="Connecting" pulse />
     case 'reconnecting':
-      return (
-        <Badge variant="secondary">
-          <RefreshCwIcon aria-hidden="true" className="size-3 animate-spin" />
-          Reconnecting
-        </Badge>
-      )
+      return <StatusPill tone="idle" label="Reconnecting" pulse />
     case 'error':
-      return (
-        <Badge variant="destructive">
-          <XCircleIcon aria-hidden="true" className="size-3" />
-          Error
-        </Badge>
-      )
+      return <StatusPill tone="dnd" label="Error" />
     default:
-      return <Badge variant="outline">Idle</Badge>
+      return <StatusPill tone="offline" label="Offline" />
   }
 }
 
@@ -81,19 +54,45 @@ export function TotalStreamedText({
   const tickDelta =
     isStreaming && dataUpdatedAt > 0 ? Math.max(0, tickNow - dataUpdatedAt) : 0
   const liveTotalMs = isStreaming ? totalStreamMs + tickDelta : totalStreamMs
+  const totalHours = Math.max(0, liveTotalMs / 3_600_000)
   const milestone = getBadgeMilestoneProgress(liveTotalMs)
 
   return (
-    <>
-      <div className="mt-2 min-h-7 font-mono text-lg leading-7 font-medium tabular-nums">
-        {formatTotalDuration(liveTotalMs)}
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="font-mono text-2xl leading-none font-bold tracking-tight text-foreground tabular-nums">
+          {formatTotalDuration(liveTotalMs)}
+        </div>
+        <span className="rounded-[3px] border border-separator bg-secondary px-2 py-0.5 font-mono text-xs font-medium text-foreground">
+          {milestone.label}
+        </span>
       </div>
       <Progress
         value={milestone.percent}
-        className="mt-2 h-1.5"
+        className="h-2.5"
         aria-label={`Streaming badge milestone progress: ${milestone.percent} percent`}
       />
-      <p className="mt-1 truncate text-xs text-muted-foreground">{milestone.label}</p>
-    </>
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        aria-label="Stream milestone tiers from 12 hours to 1000 hours"
+      >
+        {BADGE_MILESTONE_HOURS.map((tier) => {
+          const unlocked = totalHours >= tier
+          return (
+            <span
+              key={tier}
+              className={cn(
+                'rounded-[3px] border px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums',
+                unlocked
+                  ? 'border-primary bg-primary font-semibold text-primary-foreground'
+                  : 'border-separator bg-secondary/50 text-muted-foreground',
+              )}
+            >
+              {tier}h
+            </span>
+          )
+        })}
+      </div>
+    </div>
   )
 }

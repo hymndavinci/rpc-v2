@@ -106,7 +106,7 @@ export function AiPersonalityCard({ config, saving, onSave }: AiPersonalityCardP
         <CardDescription>Name, persona and response style for chat replies.</CardDescription>
         {isDirty && (
           <CardAction>
-            <Badge variant="outline" className="border-warning/60 bg-warning/10 text-warning">
+            <Badge variant="outline" className="bg-warning text-warning-foreground">
               Unsaved
             </Badge>
           </CardAction>
@@ -146,7 +146,7 @@ export function AiPersonalityCard({ config, saving, onSave }: AiPersonalityCardP
           </div>
 
           <div className="flex items-center gap-3 sm:col-span-2">
-            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            <span className="text-xs font-medium text-muted-foreground">
               Persona
             </span>
             <Separator className="flex-1" />

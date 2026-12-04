@@ -1,8 +1,8 @@
 import { CopyIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
-import { Chip } from '@heroui/react'
 
 import type { ClonerOptions } from '@/api/cloner'
 import { OptionCheckbox } from '@/components/cloner/option-checkbox'
+import { Badge } from '@/components/ui/badge'
 
 interface OptionDefinition {
   key: keyof ClonerOptions
@@ -85,10 +85,12 @@ export function ClonerOptionsList({ options, onChange, disabled = false }: Clone
 
   return (
     <fieldset className="space-y-4" disabled={disabled}>
-      <legend className="text-sm font-medium">What should be cloned?</legend>
+      <legend className="text-xs font-semibold text-foreground">
+        What should be cloned?
+      </legend>
 
-      <div className="space-y-3 rounded-lg border border-danger/30 bg-danger-soft p-4">
-        <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-danger uppercase">
+      <div className="space-y-3 rounded-[3px] border border-destructive/40 bg-destructive/10 p-4">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-destructive">
           <Trash2Icon aria-hidden="true" className="size-3.5" />
           Cleanup — deletes content on the target
         </p>
@@ -107,23 +109,21 @@ export function ClonerOptionsList({ options, onChange, disabled = false }: Clone
         {mismatchWarnings.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-1" role="status" aria-live="polite">
             {mismatchWarnings.map((warning) => (
-              <Chip
+              <Badge
                 key={warning.deleteKey}
-                color="warning"
-                variant="soft"
-                size="sm"
-                className="border border-warning/40"
+                variant="outline"
+                className="border-warning/40 bg-warning/15 text-warning-text"
               >
                 <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
                 {warning.label}
-              </Chip>
+              </Badge>
             ))}
           </div>
         )}
       </div>
 
       <div>
-        <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
           <CopyIcon aria-hidden="true" className="size-3.5" />
           Copy — creates content from the source
         </p>

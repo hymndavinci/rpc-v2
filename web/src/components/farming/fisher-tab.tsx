@@ -187,8 +187,8 @@ export function FisherTabSection({
   if (statusQuery.isPending) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-32 w-full rounded-lg" />
-        <Skeleton className="h-64 w-full rounded-lg" />
+        <Skeleton className="h-32 w-full rounded-[4px]" />
+        <Skeleton className="h-64 w-full rounded-[4px]" />
       </div>
     )
   }
@@ -552,8 +552,10 @@ export function FisherTabSection({
             </div>
 
             {form.captchaAutoSolve ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="fisher-ocr-key">OCR.space API Key</Label>
+              <div className="space-y-1.5 rounded-[3px] border border-separator bg-secondary/40 p-3.5">
+                <Label htmlFor="fisher-ocr-key" className="text-xs font-semibold">
+                  OCR.space API Key
+                </Label>
                 <Input
                   id="fisher-ocr-key"
                   type="password"
@@ -565,8 +567,10 @@ export function FisherTabSection({
                 <p className="text-xs text-muted-foreground">
                   Text captchas with an embedded code are answered automatically, without a key. The
                   free OCR.space key is only needed for image captchas; env fallback{' '}
-                  <code>OCR_API_KEY</code>. If OCR fails, fishing stays paused for manual
-                  verification.
+                  <code className="rounded-[3px] border border-separator bg-card px-1 py-0.5 font-mono text-xs font-medium text-foreground">
+                    OCR_API_KEY
+                  </code>
+                  . If OCR fails, fishing stays paused for manual verification.
                 </p>
               </div>
             ) : null}
@@ -579,26 +583,38 @@ export function FisherTabSection({
           onChange={(nextBreak) => updateForm((p) => ({ ...p, breakConfig: nextBreak }))}
         />
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {isDirty ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saveMutation.isPending}
-              onClick={() => setDraft(null)}
-            >
-              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-              Discard Changes
-            </Button>
-          ) : null}
-          <Button type="submit" disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? (
-              <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-border bg-card px-4 py-3 shadow-xs">
+          <span className="text-xs font-medium">
+            {isDirty ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span className="inline-block size-2 rounded-[1px] bg-primary" aria-hidden="true" />
+                Unsaved configuration changes
+              </span>
             ) : (
-              <SaveIcon aria-hidden="true" className="size-3.5" />
+              <span className="text-muted-foreground">Configuration synced</span>
             )}
-            Save Config
-          </Button>
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDirty ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveMutation.isPending}
+                onClick={() => setDraft(null)}
+              >
+                <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+                Discard Changes
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? (
+                <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+              ) : (
+                <SaveIcon aria-hidden="true" className="size-3.5" />
+              )}
+              Save Config
+            </Button>
+          </div>
         </div>
       </form>
 

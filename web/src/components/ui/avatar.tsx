@@ -7,8 +7,7 @@ import { cn } from '@/lib/utils'
  * shadcn-compatible Avatar backed by HeroUI v3 Avatar.
  * Size mapping preserves the old visual sizes (HeroUI's scale runs one step
  * larger: md = size-10, sm = size-8). All current usages override size via
- * className (size-5/6/7) anyway. HeroUI avatars are squircle by default;
- * --avatar-radius is overridden to full circle in index.css (Discord-style).
+ * className (size-5/6/7) anyway. --avatar-radius is set to 3px in index.css.
  */
 
 const sizeMap = { default: 'sm', sm: 'sm', lg: 'md' } as const
@@ -25,7 +24,10 @@ function Avatar({
       data-slot="avatar"
       data-size={size}
       size={sizeMap[size]}
-      className={cn('group/avatar', className)}
+      className={cn(
+        'group/avatar rounded-[3px] border border-border bg-secondary',
+        className,
+      )}
       {...props}
     />
   )
@@ -40,7 +42,7 @@ function AvatarImage({
   return (
     <HeroAvatar.Image
       data-slot="avatar-image"
-      className={cn('object-cover', className)}
+      className={cn('rounded-[2px] object-cover', className)}
       {...props}
     />
   )
@@ -50,7 +52,7 @@ function AvatarFallback({ className, ...props }: Omit<React.ComponentProps<'div'
   return (
     <HeroAvatar.Fallback
       data-slot="avatar-fallback"
-      className={cn('text-muted-foreground', className)}
+      className={cn('rounded-[2px] font-sans text-xs font-semibold text-foreground', className)}
       {...props}
     />
   )
@@ -61,7 +63,7 @@ function AvatarBadge({ className, ...props }: React.ComponentProps<'span'>) {
     <span
       data-slot="avatar-badge"
       className={cn(
-        'absolute right-0 bottom-0 z-10 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-background select-none',
+        'absolute right-0 bottom-0 z-10 inline-flex items-center justify-center rounded-[2px] border border-card bg-status-online text-primary-foreground select-none',
         'group-data-[size=sm]/avatar:size-2 group-data-[size=sm]/avatar:[&>svg]:hidden',
         'group-data-[size=default]/avatar:size-2.5 group-data-[size=default]/avatar:[&>svg]:size-2',
         'group-data-[size=lg]/avatar:size-3 group-data-[size=lg]/avatar:[&>svg]:size-2',
@@ -90,7 +92,10 @@ function AvatarGroupCount({
   return (
     <HeroAvatarGroup.Count
       data-slot="avatar-group-count"
-      className={cn('text-muted-foreground', className)}
+      className={cn(
+        'rounded-[3px] border border-border bg-secondary font-mono text-xs font-semibold tabular-nums text-foreground',
+        className,
+      )}
       {...props}
     />
   )

@@ -76,12 +76,15 @@ export function WorkerPage() {
 
       <WorkerHealthCard />
 
-      <section aria-label="Jobs" className="rounded-lg border bg-card">
-        <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
-          <h2 className="flex shrink-0 items-center gap-2 pt-1 text-sm font-medium">
+      <section
+        aria-label="Jobs"
+        className="overflow-hidden rounded-[4px] border border-border bg-card shadow-xs"
+      >
+        <div className="flex flex-col gap-3 border-b border-separator bg-secondary/40 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+          <h2 className="flex shrink-0 items-center gap-2 pt-1 text-[15px] font-semibold tracking-tight text-foreground">
             Jobs
             {workerHealthy && !jobsQuery.isPending && !jobsQuery.isError && (
-              <Badge variant="secondary" aria-label={`${validJobs.length} jobs`}>
+              <Badge variant="secondary" className="tabular-nums" aria-label={`${validJobs.length} jobs`}>
                 {validJobs.length}
               </Badge>
             )}

@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { Chip } from '@heroui/react'
 import {
   ListMusicIcon,
   LoaderCircleIcon,
@@ -23,6 +22,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Slider } from '@/components/ui/slider'
+import { StatusPill } from '@/components/ui/status-badge'
 import { clamp, formatMs } from './format'
 import { StopButton } from './stop-button'
 
@@ -105,27 +105,22 @@ export function NowPlaying({
         {track && (
           <CardAction>
             {status.isPlaying && !effectivePaused ? (
-              <Chip color="success" variant="soft" size="sm">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-                Playing
-              </Chip>
+              <StatusPill tone="online" label="Playing" pulse />
             ) : (
-              <Chip color="default" variant="soft" size="sm">
-                Paused
-              </Chip>
+              <StatusPill tone="offline" label="Paused" />
             )}
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-3.5">
         {track ? (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3.5 rounded-[3px] border border-separator bg-secondary/40 p-3">
             <img
               key={track.uri ?? track.title}
               src={track.cover ?? FALLBACK_COVER}
               alt=""
               loading="lazy"
-              className="size-16 shrink-0 rounded-lg object-cover ring-1 ring-foreground/10"
+              className="size-20 shrink-0 rounded-[3px] border border-separator object-cover sm:size-24"
               onError={(event) => {
                 const image = event.currentTarget
                 if (!image.dataset.fallback) {
@@ -134,49 +129,57 @@ export function NowPlaying({
                 }
               }}
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 space-y-1">
               {isExternalHttpUrl(track.uri) ? (
                 <a
                   href={track.uri}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block truncate text-sm font-semibold hover:underline"
+                  className="block truncate text-base font-bold tracking-tight text-foreground hover:underline sm:text-lg"
                   title={track.title}
                 >
                   {track.title}
                 </a>
               ) : (
-                <p className="truncate text-sm font-semibold" title={track.title}>
+                <p
+                  className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
+                  title={track.title}
+                >
                   {track.title}
                 </p>
               )}
-              <p className="truncate text-sm text-muted-foreground" title={track.author}>
+              <p className="truncate text-sm font-medium text-muted-foreground" title={track.author}>
                 {track.author}
               </p>
               {track.requester && (
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="inline-block rounded-[3px] border border-separator bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">
                   Requested by {track.requester}
                 </p>
               )}
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-3 text-muted-foreground">
+          <div className="flex items-center gap-3.5 rounded-[3px] border border-dashed border-separator bg-secondary/40 p-3 text-muted-foreground">
             <span
               aria-hidden="true"
-              className="flex size-16 shrink-0 items-center justify-center rounded-lg bg-default"
+              className="flex size-16 shrink-0 items-center justify-center rounded-[3px] bg-secondary text-muted-foreground"
             >
-              <ListMusicIcon className="size-5" />
+              <ListMusicIcon className="size-6" />
             </span>
-            <p className="text-sm">
-              {connected
-                ? 'Nothing is queued yet. Search for a track below.'
-                : 'Not connected to voice.'}
-            </p>
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-foreground">
+                Deck idle
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {connected
+                  ? 'Nothing is queued yet. Search for a track below.'
+                  : 'Not connected to voice.'}
+              </p>
+            </div>
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <Slider
             aria-label="Seek"
             value={[sliderValue]}
@@ -187,14 +190,18 @@ export function NowPlaying({
             onValueChange={(value) => onSeekPreview(value[0] ?? 0)}
             onValueCommit={(value) => onSeekCommit(value[0] ?? 0)}
           />
-          <div className="flex items-center justify-between font-mono text-xs text-muted-foreground tabular-nums">
-            <span>{formatMs(sliderValue)}</span>
-            <span>{formatMs(duration)}</span>
+          <div className="flex items-center justify-between font-mono text-xs font-medium text-foreground tabular-nums">
+            <span className="rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5">
+              {formatMs(sliderValue)}
+            </span>
+            <span className="rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 text-muted-foreground">
+              {formatMs(duration)}
+            </span>
           </div>
         </div>
 
         <div
-          className="flex flex-wrap items-center gap-2 pt-0.5"
+          className="flex flex-wrap items-center gap-2 rounded-[3px] border border-separator bg-secondary/40 p-2.5"
           role="group"
           aria-label="Playback transport controls"
         >
@@ -246,17 +253,17 @@ export function NowPlaying({
           <StopButton connected={connected} pending={stopPending} onStop={onStop} />
         </div>
 
-        <div className="flex items-center gap-2 border-t border-separator pt-3">
+        <div className="flex items-center gap-2.5 border-t border-separator pt-3">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon-sm"
             onClick={handleToggleVolumeMute}
             disabled={!connected || !hasTrack}
             aria-label={volume === 0 ? 'Restore volume' : 'Mute playback volume'}
             title={volume === 0 ? 'Restore volume' : 'Mute volume'}
           >
-            <VolumeIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            <VolumeIcon aria-hidden="true" className="size-4" />
           </Button>
           <Slider
             aria-label={`Volume, ${Math.round(volume)} percent`}
@@ -267,7 +274,7 @@ export function NowPlaying({
             disabled={!connected || !hasTrack}
             onValueChange={(value) => onVolumeChange(value[0] ?? 0)}
           />
-          <span className="w-10 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
+          <span className="w-12 shrink-0 rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 text-center font-mono text-xs font-medium text-foreground tabular-nums">
             {Math.round(volume)}%
           </span>
         </div>

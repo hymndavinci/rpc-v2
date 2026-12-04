@@ -136,7 +136,7 @@ export function WelcomerSetupDialog({
 
         <form noValidate className="space-y-4" onSubmit={handleSubmit}>
           <section aria-label="Destination" className="space-y-4">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            <p className="text-xs font-semibold text-muted-foreground">
               Destination
             </p>
             <WelcomerGuildSelect
@@ -167,7 +167,7 @@ export function WelcomerSetupDialog({
           <Separator />
 
           <section aria-label="Greeting style" className="space-y-4">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            <p className="text-xs font-semibold text-muted-foreground">
               Greeting style
             </p>
             <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
@@ -199,7 +199,7 @@ export function WelcomerSetupDialog({
           <Separator />
 
           <section aria-label="Message" className="space-y-4">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            <p className="text-xs font-semibold text-muted-foreground">
               Message
             </p>
             {welcomeType === 'text' ? (

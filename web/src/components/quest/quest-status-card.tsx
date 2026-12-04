@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { StatusPill } from '@/components/ui/status-badge'
 
 const STATUS_META: Record<
   QuestCard['status'],
@@ -100,29 +101,38 @@ function QuestCardItem({ quest }: { quest: QuestCard }) {
 
   return (
     <Card size="sm">
-      <CardContent className="space-y-2.5">
+      <CardContent className="space-y-3">
         <div className="flex items-start justify-between gap-2">
-          <p className="min-w-0 text-sm leading-snug font-medium">{quest.name}</p>
-          <Badge variant={meta.variant}>
+          <p className="min-w-0 text-sm leading-snug font-semibold text-foreground">
+            {quest.name}
+          </p>
+          <Badge variant={meta.variant} className="shrink-0">
             <StatusIcon aria-hidden="true" />
             {meta.label}
           </Badge>
         </div>
         {quest.progress && (
-          <div>
-            <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
-              <span>Progress</span>
-              <span aria-label={`Progress ${quest.progress.percent} percent`}>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="font-medium">Progress</span>
+              <span
+                className="rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-foreground tabular-nums"
+                aria-label={`Progress ${quest.progress.percent} percent`}
+              >
                 {quest.progress.current}/{quest.progress.target || '?'} · {quest.progress.percent}%
               </span>
             </div>
-            <Progress value={quest.progress.percent} aria-label={`${quest.name} progress`} />
+            <Progress
+              value={quest.progress.percent}
+              className="h-3"
+              aria-label={`${quest.name} progress`}
+            />
           </div>
         )}
         {quest.reward && (
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <TargetIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            Reward: <span className="font-medium text-foreground">{quest.reward}</span>
+          <p className="inline-flex items-center gap-1.5 rounded-[3px] border border-separator bg-secondary/40 px-2 py-1 text-xs font-medium text-muted-foreground">
+            <TargetIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            Reward: <span className="font-semibold text-foreground">{quest.reward}</span>
           </p>
         )}
       </CardContent>
@@ -168,33 +178,31 @@ export function QuestStatusCards({ data }: QuestStatusCardsProps) {
   const failedCount = displayedQuests.filter((q) => q.status === 'failed').length
 
   return (
-    <section aria-label="Quest status" className="space-y-3">
+    <section aria-label="Quest status" className="space-y-4">
       <Card size="sm">
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <Badge variant={data.isRunning ? 'default' : 'outline'}>
-              <PlayIcon
-                aria-hidden="true"
-                className={data.isRunning ? 'animate-pulse' : undefined}
-              />
-              {data.isRunning ? 'Quest engine running' : 'Idle'}
-            </Badge>
+            <StatusPill
+              tone={data.isRunning ? 'online' : 'offline'}
+              label={data.isRunning ? 'Quest engine running' : 'Idle'}
+              pulse={data.isRunning}
+            />
 
             {activeAccountMeta && (
-              <div className="flex items-center gap-2 rounded-md border bg-default/40 px-2 py-1">
-                <Avatar size="sm" className="size-5">
+              <div className="flex items-center gap-2 rounded-[3px] border border-separator bg-secondary/40 px-2.5 py-1">
+                <Avatar size="sm" className="size-5 rounded-[3px]">
                   {activeAccountMeta.avatarUrl && (
                     <AvatarImage src={activeAccountMeta.avatarUrl} alt={activeAccountMeta.name} />
                   )}
-                  <AvatarFallback className="text-[10px]">
+                  <AvatarFallback className="rounded-[3px] font-mono text-xs font-semibold">
                     {activeAccountMeta.initials || <UserIcon className="size-3" />}
                   </AvatarFallback>
                 </Avatar>
-                <span className="max-w-44 truncate text-xs font-medium">
+                <span className="max-w-44 truncate text-xs font-semibold text-foreground">
                   {activeAccountMeta.name}
                 </span>
                 {activeAccountMeta.slotLabel && (
-                  <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                  <span className="hidden font-mono text-xs font-medium text-muted-foreground sm:inline">
                     · {activeAccountMeta.slotLabel}
                   </span>
                 )}
@@ -203,23 +211,26 @@ export function QuestStatusCards({ data }: QuestStatusCardsProps) {
           </div>
 
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-2"
             aria-label="Quest run summary counts"
           >
-            <Badge variant={activeCount > 0 ? 'default' : 'outline'} className="font-mono text-xs">
+            <Badge
+              variant={activeCount > 0 ? 'default' : 'outline'}
+              className="font-mono text-xs tabular-nums"
+            >
               <PlayIcon aria-hidden="true" className="size-3" />
               Active: {activeCount}
             </Badge>
             <Badge
               variant={completedCount > 0 ? 'secondary' : 'outline'}
-              className="font-mono text-xs"
+              className="font-mono text-xs tabular-nums"
             >
-              <CircleCheckIcon aria-hidden="true" className="size-3 text-emerald-500" />
+              <CircleCheckIcon aria-hidden="true" className="size-3 text-success" />
               Completed: {completedCount}
             </Badge>
             <Badge
               variant={failedCount > 0 ? 'destructive' : 'outline'}
-              className="font-mono text-xs"
+              className="font-mono text-xs tabular-nums"
             >
               <XCircleIcon aria-hidden="true" className="size-3" />
               Failed: {failedCount}
@@ -229,14 +240,14 @@ export function QuestStatusCards({ data }: QuestStatusCardsProps) {
       </Card>
 
       {displayedQuests.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {usingLogFallback && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Showing quest progress detected from recent logs.
             </p>
           )}
           <div
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+            className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3"
             aria-label={`${displayedQuests.length} quests`}
           >
             {displayedQuests.map((quest) => (

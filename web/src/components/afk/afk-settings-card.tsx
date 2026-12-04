@@ -94,7 +94,7 @@ export function AfkSettingsCard({ settings, saving, onSave }: AfkSettingsCardPro
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor={reasonId} className="text-[13px]">AFK reason</Label>
             {reasonDirty && (
-              <Badge variant="outline" className="border-warning/60 bg-warning/10 text-warning">
+              <Badge variant="outline" className="bg-warning text-warning-foreground">
                 Unsaved
               </Badge>
             )}

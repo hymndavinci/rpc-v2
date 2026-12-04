@@ -1,22 +1,24 @@
-import { Skeleton } from '@/components/ui/skeleton'
-import { useSession } from '@/api/session'
 import { useLatency } from '@/api/home'
+import { useSession } from '@/api/session'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 import { PRESENCE_STATUSES, resolveStatus } from './status-meta'
 
-/** Avatar + name + live presence dot, mirroring the legacy identity block. */
+/** Avatar + name + live presence indicator. */
 export function PresenceIdentity() {
   const { data: session } = useSession()
-  const { data: telemetry } = useLatency(session?.status === 'authenticated' ? session.data.activeAccount : null)
+  const { data: telemetry } = useLatency(
+    session?.status === 'authenticated' ? session.data.activeAccount : null,
+  )
 
   if (!session || session.status !== 'authenticated') {
     return (
       <div className="flex items-center gap-3" aria-busy="true">
-        <Skeleton className="size-12 rounded-full" />
+        <Skeleton className="size-10 shrink-0 rounded-[3px]" />
         <div className="space-y-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-4 w-32 rounded-[3px]" />
+          <Skeleton className="h-3 w-24 rounded-[3px]" />
         </div>
       </div>
     )
@@ -25,7 +27,8 @@ export function PresenceIdentity() {
   const data = session.data
   const status = resolveStatus(telemetry?.status ?? data.status ?? 'online')
   const meta = PRESENCE_STATUSES.find((option) => option.value === status)
-  const handle = data.discriminator && data.discriminator !== '0' ? `#${data.discriminator}` : null
+  const handle =
+    data.discriminator && data.discriminator !== '0' ? `#${data.discriminator}` : null
   const emoji = telemetry?.emoji ?? data.emoji
   const customStatus = telemetry?.customStatus ?? data.customStatus
   const customLine = [emoji, customStatus]
@@ -38,31 +41,42 @@ export function PresenceIdentity() {
         <img
           src={data.avatarUrl}
           alt=""
-          className="size-12 rounded-full border border-border object-cover"
+          className="size-10 shrink-0 rounded-[3px] border border-border object-cover"
         />
       ) : (
         <div
           aria-hidden="true"
-          className="grid size-12 place-items-center rounded-full border border-border bg-default text-base font-semibold"
+          className="grid size-10 shrink-0 place-items-center rounded-[3px] border border-border bg-secondary font-heading text-sm font-semibold text-foreground"
         >
           {data.username.charAt(0).toUpperCase()}
         </div>
       )}
 
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold leading-tight">{data.username}</p>
-        <p className="mt-1 flex items-center gap-1 font-mono text-xs text-muted-foreground">
-          <span aria-hidden="true" className={cn('size-2 rounded-full', meta?.dotClassName)} />
-          <span>
-            {status.charAt(0).toUpperCase() + status.slice(1)}
-            {handle ? ` ${handle}` : ''}
-          </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="truncate font-heading text-sm font-semibold leading-tight text-foreground">
+            {data.username}
+          </p>
+          {handle && (
+            <span className="rounded-[3px] border border-border bg-secondary px-1.5 py-px font-mono text-xs font-medium text-foreground">
+              {handle}
+            </span>
+          )}
+        </div>
+        <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className={cn('size-2 shrink-0 rounded-[1px]', meta?.dotClassName)}
+          />
+          <span>{meta?.label ?? status}</span>
           <span className="sr-only">(live)</span>
         </p>
         {customLine ? (
-          <p className="mt-1 truncate text-sm text-foreground/80">{customLine}</p>
+          <p className="mt-1 truncate text-xs text-foreground/85" title={customLine}>
+            {customLine}
+          </p>
         ) : (
-          <p className="mt-1 truncate text-sm text-muted-foreground">No custom status</p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">No custom status set</p>
         )}
       </div>
     </div>

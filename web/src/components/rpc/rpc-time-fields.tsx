@@ -27,19 +27,19 @@ export function RpcTimeFields() {
   const progressEnabled = watch('enableProgressBar')
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
         <CardTitle>Timing</CardTitle>
         <CardDescription>Elapsed timestamps and the optional progress bar.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 p-4">
         <FormField
           control={control}
           name="enableProgressBar"
           render={({ field }) => (
-            <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3">
+            <FormItem className="flex flex-row items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5 shadow-none">
               <div className="space-y-0.5">
-                <FormLabel className="text-[13px]">Progress bar</FormLabel>
+                <FormLabel className="text-[13px] font-semibold">Progress bar</FormLabel>
                 <FormDescription>Spotify-like position and duration bar.</FormDescription>
               </div>
               <FormControl>
@@ -55,11 +55,18 @@ export function RpcTimeFields() {
             name="startTimeValue"
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-[13px]">
+                <FormLabel className="text-[13px] font-semibold">
                   {progressEnabled ? 'Position (elapsed)' : 'Start time from now'}
                 </FormLabel>
                 <FormControl>
-                  <Input type="number" min={0} placeholder="e.g. 5" {...field} value={field.value ?? ''} />
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="e.g. 5"
+                    className="font-mono text-xs tabular-nums"
+                    {...field}
+                    value={field.value ?? ''}
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -70,7 +77,7 @@ export function RpcTimeFields() {
             name="startUnit"
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-[13px]">Unit</FormLabel>
+                <FormLabel className="text-[13px] font-semibold">Unit</FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
                     <SelectTrigger className="w-full">
@@ -92,15 +99,22 @@ export function RpcTimeFields() {
         </div>
 
         {progressEnabled && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 rounded-[3px] border border-separator bg-secondary/40 p-3.5 sm:grid-cols-2">
             <FormField
               control={control}
               name="endTimeValue"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[13px]">Total duration (end time)</FormLabel>
+                  <FormLabel className="text-[13px] font-semibold">Total duration (end time)</FormLabel>
                   <FormControl>
-                    <Input type="number" min={0} placeholder="e.g. 210" {...field} value={field.value ?? ''} />
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="e.g. 210"
+                      className="font-mono text-xs tabular-nums"
+                      {...field}
+                      value={field.value ?? ''}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -111,7 +125,7 @@ export function RpcTimeFields() {
               name="endUnit"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[13px]">Unit</FormLabel>
+                  <FormLabel className="text-[13px] font-semibold">Unit</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger className="w-full">

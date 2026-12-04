@@ -31,8 +31,10 @@ export function OptionCheckbox({
       onChange={onCheckedChange}
       isDisabled={disabled}
       className={cn(
-        'rounded-lg border p-3 text-sm transition-colors',
-        checked ? 'border-primary/40 bg-primary/5' : 'bg-card',
+        'rounded-[3px] border p-3 text-sm transition-colors',
+        checked
+          ? 'border-border bg-secondary'
+          : 'border-separator bg-card hover:bg-secondary/40',
       )}
     >
       <Checkbox.Content>

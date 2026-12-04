@@ -1,54 +1,76 @@
-import { useId, useState } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
-import { ChevronRightIcon } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { CircleHelpIcon } from 'lucide-react'
 
 import { useLiveSummary, type LiveSummary } from '@/api/live-summary'
-import { useSession } from '@/api/session'
+import { useSession, type SessionAccount, type SessionData } from '@/api/session'
+import { Avatar, AvatarBadge, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useDocumentHidden } from '@/hooks/use-document-hidden'
 import { NAV_GROUPS, NAV_ITEMS } from './nav-config'
 import { cn } from '@/lib/utils'
 
-const COMMANDS_OPEN_STORAGE_KEY = 'hymn_nav_commands_open'
-
-const linkClass = cn(
-  'relative flex items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-[13px] font-medium outline-none transition-colors duration-120',
-  'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground',
-  'aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground',
-  'before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-transparent aria-[current=page]:before:bg-primary',
-  '[&[aria-current=page]>svg]:text-primary',
+const navLinkBase = cn(
+  'group relative flex items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium text-foreground/75 transition-colors duration-150 md:py-1.5',
+  'hover:bg-card/80 hover:text-foreground',
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+  'aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:hover:bg-primary aria-[current=page]:hover:text-primary-foreground',
 )
 
-const childLinkClass = cn(
-  linkClass,
-  'py-2 md:py-1 pl-7 text-xs font-normal',
-)
+const collapsedLinkClass = cn(navLinkBase, 'justify-center px-0 py-2')
 
-function readStoredCommandsOpen(fallback: boolean): boolean {
-  try {
-    const raw = localStorage.getItem(COMMANDS_OPEN_STORAGE_KEY)
-    if (raw === '1' || raw === 'true') return true
-    if (raw === '0' || raw === 'false') return false
-    return fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeStoredCommandsOpen(open: boolean) {
-  try {
-    localStorage.setItem(COMMANDS_OPEN_STORAGE_KEY, open ? '1' : '0')
-  } catch {
-    // storage unavailable
-  }
-}
-
-function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | undefined }) {
+function getLiveIndicatorColor(path: string, summary: LiveSummary | undefined): string | null {
   if (!summary) return null
+  if (path === '/stream' && summary.stream.isRunning) return 'bg-status-online'
+  if (path === '/music') {
+    if (summary.music.isPlaying) return 'bg-status-online'
+    if (summary.music.paused || summary.music.isConnectedToVoice) return 'bg-status-idle'
+  }
+  if (path === '/afk' && summary.afk.isOn) return 'bg-status-idle'
+  if (path === '/quest' && summary.quest.isRunning) return 'bg-info'
+  return null
+}
+
+function getLiveStatusLabel(path: string, summary: LiveSummary | undefined): string | null {
+  if (!summary) return null
+  if (path === '/stream' && summary.stream.isRunning) return 'Live'
+  if (path === '/music') {
+    if (summary.music.isPlaying) return 'Playing'
+    if (summary.music.paused) return 'Paused'
+    if (summary.music.isConnectedToVoice) return 'Connected'
+  }
+  if (path === '/afk' && summary.afk.isOn) return 'Active'
+  if (path === '/quest' && summary.quest.isRunning) return 'Running'
+  return null
+}
+
+function NavLiveBadge({
+  path,
+  summary,
+  collapsed,
+}: {
+  path: string
+  summary: LiveSummary | undefined
+  collapsed: boolean
+}) {
+  if (!summary) return null
+
+  if (collapsed) {
+    const dotColor = getLiveIndicatorColor(path, summary)
+    if (!dotColor) return null
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute top-1.5 right-1.5 size-2 rounded-[1px] ring-2 ring-sidebar',
+          dotColor,
+        )}
+      />
+    )
+  }
 
   if (path === '/stream' && summary.stream.isRunning) {
     return (
-      <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] leading-none font-semibold tracking-wide text-emerald-500">
-        <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
+      <span className="ml-auto inline-flex items-center gap-1 rounded-[3px] bg-success px-1.5 py-0.5 text-xs leading-none font-medium text-success-foreground">
+        <span className="size-1.5 animate-pulse rounded-[1px] bg-current" aria-hidden="true" />
         LIVE
       </span>
     )
@@ -58,7 +80,7 @@ function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | 
     if (summary.music.isPlaying) {
       return (
         <span
-          className="ml-auto size-2 shrink-0 rounded-full bg-emerald-500"
+          className="ml-auto size-2 shrink-0 rounded-[1px] bg-status-online"
           title={summary.music.title ? `Playing: ${summary.music.title}` : 'Music playing'}
           aria-label="Music playing"
         />
@@ -67,7 +89,7 @@ function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | 
     if (summary.music.paused || summary.music.isConnectedToVoice) {
       return (
         <span
-          className="ml-auto size-2 shrink-0 rounded-full bg-amber-500"
+          className="ml-auto size-2 shrink-0 rounded-[1px] bg-status-idle"
           title={summary.music.paused ? 'Music paused' : 'Connected to voice'}
           aria-label={summary.music.paused ? 'Music paused' : 'Connected to voice'}
         />
@@ -77,7 +99,7 @@ function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | 
 
   if (path === '/afk' && summary.afk.isOn) {
     return (
-      <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none font-semibold tracking-wide text-amber-500">
+      <span className="ml-auto rounded-[3px] border border-warning/35 bg-warning/15 px-1.5 py-0.5 text-xs leading-none font-medium text-warning-text group-aria-[current=page]:border-transparent group-aria-[current=page]:bg-warning group-aria-[current=page]:text-warning-foreground">
         ON
       </span>
     )
@@ -86,7 +108,7 @@ function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | 
   if (path === '/quest' && summary.quest.isRunning) {
     return (
       <span
-        className="ml-auto size-2 shrink-0 animate-pulse rounded-full bg-primary"
+        className="ml-auto size-2 shrink-0 animate-pulse rounded-[1px] bg-info"
         title="Quest runner active"
         aria-label="Quest runner active"
       />
@@ -99,130 +121,114 @@ function NavLiveBadge({ path, summary }: { path: string; summary: LiveSummary | 
 interface SidebarNavProps {
   /** Called after a navigation so the mobile drawer can close itself. */
   onNavigate?: () => void
+  /** Compact icon-rail presentation for desktop collapsed sidebar. */
+  collapsed?: boolean
 }
 
-export function SidebarNav({ onNavigate }: SidebarNavProps) {
-  // The nav renders twice (desktop sidebar + mobile drawer), so the group
-  // id must be unique per instance.
-  const commandsGroupId = useId()
+export function SidebarNav({ onNavigate, collapsed = false }: SidebarNavProps) {
   const location = useLocation()
-  const commandsActive = location.pathname.startsWith('/commands')
-  const [commandsOpen, setCommandsOpen] = useState<boolean>(() =>
-    readStoredCommandsOpen(commandsActive),
-  )
-
   const hidden = useDocumentHidden()
   const { data: session } = useSession()
   const activeAccount =
     session?.status === 'authenticated' ? session.data.activeAccount : null
   const { data: summary } = useLiveSummary(hidden, activeAccount)
 
-  const toggleCommands = () => {
-    setCommandsOpen((prev) => {
-      const next = !prev
-      writeStoredCommandsOpen(next)
-      return next
-    })
-  }
+  const coreItems = NAV_ITEMS.filter((item) => !item.group)
+  const itemLinkClass = collapsed ? collapsedLinkClass : navLinkBase
 
-  const topItems = NAV_ITEMS.filter((item) => !item.group && !item.children)
-  const commands = NAV_ITEMS.find((item) => item.children)
-  const commandChildren = commands?.children ?? []
+  const isCommandsActive =
+    location.pathname === '/commands' ||
+    (location.pathname.startsWith('/commands/') &&
+      !location.pathname.startsWith('/commands/rpc'))
 
   return (
     <nav aria-label="Main">
+      {!collapsed && (
+        <div
+          aria-hidden="true"
+          className="mb-1.5 px-2.5 text-xs font-semibold text-muted-foreground"
+        >
+          Core
+        </div>
+      )}
       <ul className="space-y-0.5">
-        {topItems.map((item) => (
-          <li key={item.path}>
-            <NavLink
-              to={item.path}
-              end={item.path === '/'}
-              className={linkClass}
-              onClick={onNavigate}
-            >
-              <item.icon aria-hidden="true" className="size-4 shrink-0" />
-              <span className="truncate">{item.title}</span>
-            </NavLink>
-          </li>
-        ))}
-
-        {commands && (
-          <li>
-            <div className="flex items-center">
-              <NavLink
-                to={commands.path}
-                end
-                className={cn(linkClass, 'flex-1')}
-                onClick={onNavigate}
-              >
-                <commands.icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="truncate">{commands.title}</span>
-              </NavLink>
-              <button
-                type="button"
-                aria-label={
-                  commandsOpen
-                    ? `Collapse ${commands.title} section`
-                    : `Expand ${commands.title} section`
-                }
-                aria-controls={commandsGroupId}
-                aria-expanded={commandsOpen}
-                onClick={toggleCommands}
-                className="mr-1 rounded-md p-1.5 text-sidebar-foreground/60 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <ChevronRightIcon
-                  aria-hidden="true"
-                  className={cn(
-                    'size-3.5 transition-transform duration-150',
-                    commandsOpen && 'rotate-90',
-                  )}
-                />
-              </button>
-            </div>
-            {commandsOpen && (
-              <ul id={commandsGroupId} className="mt-1 ml-4 space-y-0.5 border-l border-sidebar-border/70 pl-1">
-                {commandChildren.map((child) => (
-                  <li key={child.path}>
-                    <NavLink
-                      to={child.path}
-                      className={childLinkClass}
-                      onClick={onNavigate}
-                    >
-                      <child.icon aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
-                      <span className="truncate">{child.title}</span>
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        )}
+        {coreItems.map((item) => {
+          const isCommands = item.path === '/commands'
+          return (
+            <li key={item.path}>
+              {isCommands ? (
+                <Link
+                  to={item.path}
+                  aria-current={isCommandsActive ? 'page' : undefined}
+                  className={itemLinkClass}
+                  title={collapsed ? item.title : undefined}
+                  aria-label={collapsed ? item.title : undefined}
+                  onClick={onNavigate}
+                >
+                  <item.icon aria-hidden="true" className="size-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{item.title}</span>}
+                </Link>
+              ) : (
+                <NavLink
+                  to={item.path}
+                  end={item.path === '/'}
+                  className={itemLinkClass}
+                  title={collapsed ? item.title : undefined}
+                  aria-label={collapsed ? item.title : undefined}
+                  onClick={onNavigate}
+                >
+                  <item.icon aria-hidden="true" className="size-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{item.title}</span>}
+                </NavLink>
+              )}
+            </li>
+          )
+        })}
 
         {NAV_GROUPS.map(
           (group) =>
             group.items.length > 0 && (
-              <li key={group.id} className="pt-3">
-                <div
-                  aria-hidden="true"
-                  className="px-2.5 pb-1 text-[10px] font-semibold tracking-widest text-sidebar-foreground/50 uppercase"
-                >
-                  {group.label}
-                </div>
+              <li key={group.id} className={collapsed ? 'pt-2.5' : 'pt-4'}>
+                {collapsed ? (
+                  <div
+                    aria-hidden="true"
+                    className="mx-1.5 mb-2.5 border-t border-border"
+                  />
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className="mb-1.5 px-2.5 text-xs font-semibold text-muted-foreground"
+                  >
+                    {group.label}
+                  </div>
+                )}
                 <ul className="space-y-0.5">
-                  {group.items.map((item) => (
-                    <li key={item.path}>
-                      <NavLink
-                        to={item.path}
-                        end={item.path === '/'}
-                        className={linkClass}
-                        onClick={onNavigate}
-                      >
-                        <item.icon aria-hidden="true" className="size-4 shrink-0" />
-                        <span className="truncate">{item.title}</span>
-                        <NavLiveBadge path={item.path} summary={summary} />
-                      </NavLink>
-                    </li>
-                  ))}
+                  {group.items.map((item) => {
+                    const liveStatus = getLiveStatusLabel(item.path, summary)
+                    const collapsedLabel = liveStatus
+                      ? `${item.title} — ${liveStatus}`
+                      : item.title
+                    return (
+                      <li key={item.path}>
+                        <NavLink
+                          to={item.path}
+                          end={item.path === '/'}
+                          className={itemLinkClass}
+                          title={collapsed ? collapsedLabel : undefined}
+                          aria-label={collapsed ? collapsedLabel : undefined}
+                          onClick={onNavigate}
+                        >
+                          <item.icon aria-hidden="true" className="size-4 shrink-0" />
+                          {!collapsed && <span className="truncate">{item.title}</span>}
+                          <NavLiveBadge
+                            path={item.path}
+                            summary={summary}
+                            collapsed={collapsed}
+                          />
+                        </NavLink>
+                      </li>
+                    )
+                  })}
                 </ul>
               </li>
             ),
@@ -232,14 +238,147 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
   )
 }
 
-export function BrandMark() {
-  return (
-    <div className="flex items-center gap-1.5 px-1 select-none">
-      <span className="text-sm font-semibold tracking-tight">Hymn</span>
-      <span className="rounded bg-primary px-1 py-px text-[10px] leading-none font-semibold text-primary-foreground">
-        +
+export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
+  if (collapsed) {
+    return (
+      <span
+        className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground select-none"
+        title="Hymn+ Dashboard"
+      >
+        H+
       </span>
-      <span className="text-[11px] text-muted-foreground">Dashboard</span>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2 select-none">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary font-mono text-xs font-bold text-primary-foreground">
+        H+
+      </span>
+      <span className="text-sm leading-none font-bold tracking-tight text-foreground">
+        HYMN+
+      </span>
+    </div>
+  )
+}
+
+function findActiveAccount(session: SessionData): SessionAccount | null {
+  if (session.activeAccount !== null) {
+    const match = session.accounts.find((account) => account.index === session.activeAccount)
+    if (match) return match
+  }
+  return session.accounts[0] ?? null
+}
+
+function statusDotClass(status: string | null | undefined, ready: boolean): string {
+  if (!ready) return 'bg-status-offline'
+  switch ((status ?? '').toLowerCase()) {
+    case 'online':
+      return 'bg-status-online'
+    case 'idle':
+      return 'bg-status-idle'
+    case 'dnd':
+      return 'bg-status-dnd'
+    default:
+      return 'bg-status-offline'
+  }
+}
+
+interface SidebarFooterProps {
+  collapsed?: boolean
+  onOpenHelp?: () => void
+}
+
+export function SidebarFooter({ collapsed = false, onOpenHelp }: SidebarFooterProps) {
+  const { data: sessionState } = useSession()
+  if (sessionState?.status !== 'authenticated') return null
+
+  const session = sessionState.data
+  const active = findActiveAccount(session)
+  const displayName = active?.username ?? session.username
+  const displayAvatar = active?.avatarUrl ?? session.avatarUrl
+  const displayStatus = session.status ?? active?.status ?? 'online'
+  const displayReady = active ? active.ready : true
+  const totalCount = session.accounts.length
+  const readyCount = session.accounts.filter((account) => account.ready).length
+  const statusSummary =
+    totalCount > 1
+      ? `${readyCount}/${totalCount} online`
+      : displayReady
+        ? 'Connected'
+        : 'Offline'
+
+  const helpButton = onOpenHelp ? (
+    <button
+      type="button"
+      onClick={onOpenHelp}
+      aria-label="Keyboard shortcuts and help"
+      title="Shortcuts & help (?)"
+      className="inline-flex size-7 shrink-0 items-center justify-center rounded-[3px] border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <CircleHelpIcon aria-hidden="true" className="size-4" />
+    </button>
+  ) : null
+
+  if (collapsed) {
+    return (
+      <div className="flex shrink-0 flex-col items-center gap-2 border-t border-border bg-sidebar px-2 py-2.5">
+        {helpButton}
+        <div
+          className="relative inline-flex shrink-0"
+          title={`${displayName} · ${statusSummary}`}
+        >
+          <Avatar size="sm" className="size-7 rounded-[3px] border border-border">
+            {displayAvatar && <AvatarImage src={displayAvatar} alt={displayName} />}
+            <AvatarFallback className="rounded-[3px] bg-card font-mono text-xs font-semibold text-foreground">
+              {displayName.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <AvatarBadge
+            aria-hidden="true"
+            className={cn(
+              'size-2 rounded-[1px] ring-2 ring-sidebar',
+              statusDotClass(displayStatus, displayReady),
+            )}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex shrink-0 items-center gap-2.5 border-t border-border bg-sidebar px-3 py-2.5">
+      <div className="relative inline-flex shrink-0">
+        <Avatar size="sm" className="size-7 rounded-[3px] border border-border">
+          {displayAvatar && <AvatarImage src={displayAvatar} alt={displayName} />}
+          <AvatarFallback className="rounded-[3px] bg-card font-mono text-xs font-semibold text-foreground">
+            {displayName.slice(0, 2).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+        <AvatarBadge
+          aria-hidden="true"
+          className={cn(
+            'size-2 rounded-[1px] ring-2 ring-sidebar',
+            statusDotClass(displayStatus, displayReady),
+          )}
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xs font-semibold text-foreground">{displayName}</div>
+        <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'inline-block size-1.5 rounded-[1px]',
+              readyCount > 0 || (totalCount === 0 && displayReady)
+                ? 'bg-status-online'
+                : 'bg-status-offline',
+            )}
+          />
+          <span className="truncate">{statusSummary}</span>
+        </div>
+      </div>
+      {helpButton}
     </div>
   )
 }

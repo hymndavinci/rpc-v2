@@ -1,9 +1,9 @@
 import { Link, useLocation } from 'react-router-dom'
-import { MenuIcon, SearchIcon } from 'lucide-react'
+import { MenuIcon, MoonIcon, SearchIcon, SunIcon } from 'lucide-react'
 
 import { useSession } from '@/api/session'
+import { toggleThemeAction, useTheme } from '@/hooks/use-theme'
 import { AccountSwitcher } from './account-switcher'
-import { AppearanceMenu } from './appearance-menu'
 import { findActiveNav } from './nav-config'
 import { Button } from '@/components/ui/button'
 
@@ -23,14 +23,16 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
   const isCommandChild =
     location.pathname.startsWith('/commands/') &&
     activeNav !== undefined &&
-    activeNav.path !== '/commands'
+    activeNav.path !== '/commands' &&
+    activeNav.group === undefined
 
   return (
-    <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex h-12 w-full max-w-7xl items-center gap-2 px-4 md:px-6 lg:px-8">
+    <header className="sticky top-0 z-20 h-14 border-b border-border bg-card">
+      <div className="mx-auto flex h-full w-full max-w-7xl items-center gap-3 px-4 md:px-6 lg:px-8">
         <Button
-          variant="ghost"
-          size="icon"
+          type="button"
+          variant="outline"
+          size="icon-sm"
           className="md:hidden"
           aria-label="Open navigation"
           onClick={onOpenNav}
@@ -38,49 +40,52 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
           <MenuIcon aria-hidden="true" />
         </Button>
 
-        <div className="flex min-w-0 items-center text-[13px] font-medium tracking-tight">
+        <div className="flex min-w-0 items-center">
           {isCommandChild ? (
-            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
               <Link
                 to="/commands"
-                className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+                className="shrink-0 rounded-[3px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Commands
               </Link>
-              <span aria-hidden="true" className="text-muted-foreground/50">
+              <span aria-hidden="true" className="text-muted-foreground/60">
                 /
               </span>
-              <span className="truncate">{title}</span>
+              <span className="truncate font-semibold text-foreground">
+                {title}
+              </span>
             </nav>
           ) : (
-            <span className="truncate">{title}</span>
+            <span className="truncate text-sm font-semibold text-foreground">
+              {title}
+            </span>
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-2">
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            variant="outline"
+            size="icon-sm"
             aria-label="Search commands"
             onClick={onOpenPalette}
             className="sm:hidden"
           >
             <SearchIcon aria-hidden="true" />
           </Button>
-          <Button
+          <button
             type="button"
-            variant="ghost"
             aria-label="Search commands"
             onClick={onOpenPalette}
-            className="mr-1 hidden h-8 w-44 items-center justify-start gap-2 border px-2.5 text-[13px] font-normal text-muted-foreground sm:flex lg:w-56"
+            className="hidden h-8 w-52 items-center justify-start gap-2 rounded-[3px] border border-border bg-background px-2.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex lg:w-64"
           >
-            <SearchIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="flex-1 truncate text-left">Search...</span>
-            <kbd className="shrink-0 rounded border border-border bg-default px-1 font-mono text-[10px] leading-4 text-muted-foreground">
-              {IS_MAC ? '⌘K' : 'Ctrl K'}
+            <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="flex-1 truncate text-left">Search commands...</span>
+            <kbd className="shrink-0 rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">
+              {IS_MAC ? '⌘K' : 'Ctrl+K'}
             </kbd>
-          </Button>
+          </button>
           <TopbarActions />
         </div>
       </div>
@@ -90,15 +95,33 @@ export function Topbar({ onOpenNav, onOpenPalette }: TopbarProps) {
 
 function TopbarActions() {
   const { data: session } = useSession()
+  const theme = useTheme()
+
+  const themeToggle = (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon-sm"
+      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      onClick={toggleThemeAction}
+    >
+      {theme === 'dark' ? (
+        <SunIcon aria-hidden="true" className="size-4" />
+      ) : (
+        <MoonIcon aria-hidden="true" className="size-4" />
+      )}
+    </Button>
+  )
 
   if (session?.status !== 'authenticated') {
-    return <AppearanceMenu />
+    return themeToggle
   }
 
   return (
     <>
       <AccountSwitcher session={session.data} />
-      <AppearanceMenu />
+      {themeToggle}
     </>
   )
 }

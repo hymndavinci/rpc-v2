@@ -28,10 +28,10 @@ function StatusSkeleton() {
     <div className="space-y-4" aria-busy="true" aria-label="Loading operations status">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
-          <Skeleton key={index} className="h-[110px] rounded-lg" />
+          <Skeleton key={index} className="h-[118px] rounded-[4px]" />
         ))}
       </div>
-      <Skeleton className="h-10 w-40 rounded-lg" />
+      <Skeleton className="h-10 w-40 rounded-[3px]" />
     </div>
   )
 }
@@ -65,16 +65,19 @@ function OpsStatusSection({ status }: { status: ReturnType<typeof useOpsStatus> 
     <>
       <OpsStatusCards status={status.data} />
 
-      <section aria-label="Backups" className="rounded-lg border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-          <h2 className="flex items-center gap-2 text-sm font-medium">
+      <section
+        aria-label="Backups"
+        className="overflow-hidden rounded-[4px] border border-border bg-card shadow-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator bg-secondary/40 px-4 py-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground">
             Backups
-            <Badge variant="secondary" aria-label={`${backupItems.length} backups`}>
+            <Badge variant="secondary" className="tabular-nums" aria-label={`${backupItems.length} backups`}>
               {backupItems.length}
             </Badge>
           </h2>
         </div>
-        <div className="border-b px-4 py-3">
+        <div className="border-b border-separator px-4 py-3">
           <BackupCreateForm backupDir={status.data.backups?.dir} />
         </div>
         <BackupsTable items={backupItems} />
@@ -97,12 +100,12 @@ function UpdatedAgoLabel({ updatedAt }: { updatedAt: number }) {
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+      className="inline-flex items-center gap-2 rounded-[3px] border border-separator bg-card px-2.5 py-1 font-mono text-xs font-medium text-muted-foreground tabular-nums"
       aria-live="off"
     >
       <span className="relative flex size-2" aria-hidden="true">
-        <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
-        <span className="relative inline-flex size-2 rounded-full bg-success" />
+        <span className="absolute inline-flex size-full rounded-[1px] bg-success opacity-75 motion-safe:animate-ping" />
+        <span className="relative inline-flex size-2 rounded-[1px] bg-success" />
       </span>
       {formatUpdatedAgo(updatedAt, effectiveNow)}
     </span>

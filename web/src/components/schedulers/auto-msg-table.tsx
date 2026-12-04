@@ -51,7 +51,7 @@ export function AutoMsgTable({
               <Table.Row
                 key={job.channelId}
                 id={job.channelId}
-                className={editingChannelId === job.channelId ? 'bg-accent-soft/30' : undefined}
+                className={editingChannelId === job.channelId ? 'bg-primary/15' : undefined}
               >
                 <Table.Cell className="max-w-44">
                   <ChannelTarget

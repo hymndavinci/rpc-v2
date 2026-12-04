@@ -7,16 +7,19 @@
     <script>
       ;(function () {
         try {
-          /* Dark is the default (Linear-style); respect explicit 'light' and
-             resolve 'system' via prefers-color-scheme to prevent theme FOUC. */
-          var theme = localStorage.getItem('hymn_theme')
+          var pref = localStorage.getItem('hymn_theme')
           var isDark =
-            theme === 'system'
-              ? window.matchMedia('(prefers-color-scheme: dark)').matches
-              : theme !== 'light'
-          if (isDark) document.documentElement.classList.add('dark')
-          var bg = localStorage.getItem('hymn_bg')
-          if (bg && bg !== 'plain') document.documentElement.dataset.bg = bg
+            pref === 'dark' ||
+            (pref !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          if (isDark) {
+            document.documentElement.classList.add('dark')
+          } else {
+            document.documentElement.classList.remove('dark')
+          }
+          delete document.documentElement.dataset.bg
+          localStorage.removeItem('hymn_bg')
         } catch (e) {}
       })()
     </script>

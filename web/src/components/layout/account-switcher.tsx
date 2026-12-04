@@ -49,27 +49,32 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
     <Dropdown>
       <Dropdown.Trigger
         className={cn(
-          buttonVariants({ variant: 'ghost', size: 'sm' }),
+          buttonVariants({ variant: 'outline', size: 'sm' }),
           // .dropdown__trigger sets inline-block (same specificity as .button,
           // later in the stylesheet), which stacks avatar/name/chevron
           // vertically. Utilities win over the components layer.
-          'inline-flex items-center gap-2',
+          'inline-flex h-8 items-center gap-2 rounded-[3px] border border-border bg-card px-2.5 font-sans text-xs font-medium text-foreground shadow-none transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-2 data-[focus-visible=true]:outline-ring',
         )}
         aria-label="Account menu"
       >
         <span className="relative inline-flex shrink-0">
-          <Avatar size="sm" className="size-5">
+          <Avatar size="sm" className="size-5 rounded-[3px] border border-border">
             {displayAvatar && <AvatarImage src={displayAvatar} alt={displayName} />}
-            <AvatarFallback className="text-[10px]">
+            <AvatarFallback className="rounded-[3px] bg-secondary font-mono text-xs font-semibold text-foreground">
               {initials(displayName)}
             </AvatarFallback>
           </Avatar>
           <AvatarBadge
             aria-hidden="true"
-            className={cn('size-2', statusDotClass(displayStatus, displayReady))}
+            className={cn(
+              'size-1.5 rounded-[1px] ring-1 ring-card',
+              statusDotClass(displayStatus, displayReady),
+            )}
           />
         </span>
-        <span className="max-w-28 truncate font-normal">{displayName}</span>
+        <span className="max-w-28 truncate text-xs font-medium text-foreground">
+          {displayName}
+        </span>
         {isBusy ? (
           <LoaderCircleIcon
             aria-hidden="true"
@@ -78,25 +83,35 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
         ) : (
           <ChevronDownIcon
             aria-hidden="true"
-            className="size-3 text-muted-foreground"
+            className="size-3.5 text-muted-foreground"
           />
         )}
       </Dropdown.Trigger>
-      <Dropdown.Popover placement="bottom end" className="min-w-60">
+      <Dropdown.Popover
+        placement="bottom end"
+        className="min-w-64 rounded-[4px] border border-border bg-popover p-1 shadow-[0_8px_24px_-6px_rgba(17,19,21,0.16)]"
+      >
         <Dropdown.Menu>
           {session.accounts.length > 0 && (
             <Dropdown.Section>
-              <Header>Accounts</Header>
+              <Header className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+                Accounts
+              </Header>
               {session.accounts.map((account) => {
                 const isActive = active?.index === account.index
                 const avatarSrc =
                   account.avatarUrl ?? (isActive ? session.avatarUrl : null)
+                const accountLabel = `Account ${account.index + 1}`
                 return (
                   <Dropdown.Item
                     key={account.index}
                     id={`account-${account.index}`}
-                    textValue={account.username}
+                    textValue={`${account.username} ${accountLabel}`}
                     isDisabled={isBusy}
+                    className={cn(
+                      'rounded-[3px] text-xs font-medium text-foreground transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-1 data-[focus-visible=true]:outline-ring',
+                      isActive && 'bg-secondary font-semibold text-foreground',
+                    )}
                     onAction={() => {
                       if (!isActive) switchMutation.mutate(account.index)
                     }}
@@ -106,30 +121,30 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
                       className={cn('size-3.5 shrink-0', !isActive && 'opacity-0')}
                     />
                     <span className="relative inline-flex shrink-0">
-                      <Avatar size="sm" className="size-5">
+                      <Avatar size="sm" className="size-5 rounded-[3px] border border-border">
                         {avatarSrc && (
                           <AvatarImage src={avatarSrc} alt={account.username} />
                         )}
-                        <AvatarFallback className="text-[9px]">
+                        <AvatarFallback className="rounded-[3px] bg-secondary font-mono text-xs font-semibold text-foreground">
                           {initials(account.username)}
                         </AvatarFallback>
                       </Avatar>
                       <AvatarBadge
                         aria-hidden="true"
                         className={cn(
-                          'size-1.5 ring-1',
+                          'size-1.5 rounded-[1px] ring-1 ring-card',
                           account.ready ? 'bg-status-online' : 'bg-status-offline',
                         )}
                       />
                     </span>
                     <span className="max-w-28 truncate">{account.username}</span>
                     {account.isMain && (
-                      <span className="rounded bg-primary/15 px-1 py-px text-[9px] font-medium text-primary">
+                      <span className="rounded-[3px] border border-border bg-card px-1.5 py-0.5 text-xs leading-none font-medium text-muted-foreground">
                         Main
                       </span>
                     )}
-                    <span className="ml-auto pl-2 font-mono text-[10px] text-muted-foreground">
-                      TOKEN_{account.index + 1}
+                    <span className="ml-auto pl-2 font-mono text-xs text-muted-foreground tabular-nums">
+                      {accountLabel}
                     </span>
                   </Dropdown.Item>
                 )
@@ -137,7 +152,9 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
             </Dropdown.Section>
           )}
 
-          {session.accounts.length > 0 && <Separator className="my-1" />}
+          {session.accounts.length > 0 && (
+            <Separator className="my-1 h-px bg-separator" />
+          )}
 
           <Dropdown.Section>
             <Dropdown.Item
@@ -145,6 +162,7 @@ export function AccountSwitcher({ session }: { session: SessionData }) {
               variant="danger"
               textValue="Log out"
               isDisabled={logoutMutation.isPending}
+              className="rounded-[3px] text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-1 data-[focus-visible=true]:outline-ring"
               onAction={() => logoutMutation.mutate()}
             >
               {logoutMutation.isPending ? (

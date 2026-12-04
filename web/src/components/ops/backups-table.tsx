@@ -51,11 +51,11 @@ export function BackupsTable({ items }: { items: BackupItem[] }) {
       <div role="status" className="flex flex-col items-center px-4 py-8 text-center">
         <div
           aria-hidden="true"
-          className="mb-3 flex size-9 items-center justify-center rounded-lg bg-default text-muted-foreground"
+          className="mb-3 flex size-10 items-center justify-center rounded-[3px] bg-secondary text-muted-foreground"
         >
           <PackageOpenIcon className="size-4" />
         </div>
-        <h3 className="text-sm font-medium">No backups yet</h3>
+        <h3 className="text-sm font-semibold text-foreground">No backups yet</h3>
         <p className="mt-1 max-w-xs text-sm text-muted-foreground">
           Backup archives (.tar.gz / .zip) in the backup directory will be listed here.
         </p>

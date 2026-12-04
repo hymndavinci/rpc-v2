@@ -1,10 +1,10 @@
-import { CircleAlertIcon, CircleDashedIcon, RotateCwIcon } from 'lucide-react'
-import { Chip } from '@heroui/react'
+import { RotateCwIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
+import { StatusPill } from '@/components/ui/status-badge'
 import { useWorkerHealth } from '@/api/worker'
 import { formatDuration, formatMb } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -12,28 +12,29 @@ import { cn } from '@/lib/utils'
 function HealthBadge({ state }: { state: 'healthy' | 'unconfigured' | 'down' }) {
   if (state === 'healthy') {
     return (
-      <Chip color="success" variant="soft" size="sm" aria-label="Worker status: healthy">
-        <span className="relative flex size-2" aria-hidden="true">
-          <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
-          <span className="relative inline-flex size-2 rounded-full bg-success" />
-        </span>
-        Healthy
-      </Chip>
+      <StatusPill
+        tone="online"
+        label="Healthy"
+        pulse
+        aria-label="Worker status: healthy"
+      />
     )
   }
   if (state === 'unconfigured') {
     return (
-      <Chip color="warning" variant="soft" size="sm" aria-label="Worker status: unconfigured">
-        <CircleDashedIcon aria-hidden="true" className="size-3.5" />
-        Unconfigured
-      </Chip>
+      <StatusPill
+        tone="idle"
+        label="Unconfigured"
+        aria-label="Worker status: unconfigured"
+      />
     )
   }
   return (
-    <Chip color="danger" variant="soft" size="sm" aria-label="Worker status: down">
-      <CircleAlertIcon aria-hidden="true" className="size-3.5" />
-      Down
-    </Chip>
+    <StatusPill
+      tone="dnd"
+      label="Down"
+      aria-label="Worker status: down"
+    />
   )
 }
 
@@ -54,7 +55,7 @@ export function WorkerHealthCard() {
         <CardTitle>Worker server</CardTitle>
         <CardAction>
           {query.isPending ? (
-            <Skeleton className="h-5 w-20 rounded-4xl" aria-hidden="true" />
+            <Skeleton className="h-6 w-24 rounded-[3px]" aria-hidden="true" />
           ) : (
             <HealthBadge state={state} />
           )}
@@ -71,39 +72,49 @@ export function WorkerHealthCard() {
           </div>
         ) : healthyData ? (
           <div className="space-y-3">
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
-              <div>
-                <dt className="text-xs text-muted-foreground">Uptime</dt>
-                <dd className="text-sm font-medium tabular-nums">
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Uptime
+                </dt>
+                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
                   {formatDuration(healthyData.uptime)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Active / max jobs</dt>
-                <dd className="text-sm font-medium tabular-nums">
+              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Active / max jobs
+                </dt>
+                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
                   {active}/{maxConcurrent ?? '—'}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Waiting / storage</dt>
-                <dd className="text-sm font-medium tabular-nums">
+              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Waiting / storage
+                </dt>
+                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
                   {waiting} · {formatMb(healthyData.storage?.usedMb)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Memory (RSS)</dt>
-                <dd className="text-sm font-medium tabular-nums">
+              <div className="rounded-[3px] border border-separator bg-secondary/40 px-3 py-2">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Memory (RSS)
+                </dt>
+                <dd className="mt-0.5 font-mono text-base font-bold tabular-nums">
                   {formatMb(healthyData.memory?.rssMb)}
                 </dd>
               </div>
             </dl>
 
             {hasCapacity && (
-              <div className="space-y-1.5 border-t pt-2.5">
+              <div className="space-y-1.5 border-t border-separator pt-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-muted-foreground">Concurrency utilization</span>
+                  <span className="font-medium text-muted-foreground">
+                    Concurrency utilization
+                  </span>
                   <span className="font-mono tabular-nums text-muted-foreground">
-                    <span className={cn('font-medium text-foreground', utilization >= 100 && 'text-warning')}>
+                    <span className={cn('font-bold text-foreground', utilization >= 100 && 'text-warning-text')}>
                       {utilization}%
                     </span>
                     {' · '}

@@ -88,7 +88,7 @@ export function ServerClonerPage() {
       {wizard.step === 1 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 1 — Source server</CardTitle>
+            <CardTitle>Source server</CardTitle>
             <CardDescription>Choose the server whose structure will be copied.</CardDescription>
           </CardHeader>
           <CardContent className="max-w-xl space-y-4">
@@ -117,7 +117,7 @@ export function ServerClonerPage() {
       {wizard.step === 2 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 2 — Target &amp; options</CardTitle>
+            <CardTitle>Target &amp; options</CardTitle>
             <CardDescription>Choose the destination server and what to clone.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -163,7 +163,7 @@ export function ServerClonerPage() {
       {wizard.step === 3 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 3 — Preview impact</CardTitle>
+            <CardTitle>Preview impact</CardTitle>
             <CardDescription>Review what will be deleted and cloned before running.</CardDescription>
           </CardHeader>
           <CardContent>

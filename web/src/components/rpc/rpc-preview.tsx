@@ -1,18 +1,18 @@
 import { useEffect, useId, useState } from 'react'
-import { Gamepad2Icon, Link2Icon, TriangleAlertIcon } from 'lucide-react'
+import { ClockIcon, Gamepad2Icon, Link2Icon, RadioIcon, TriangleAlertIcon } from 'lucide-react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
-import { Badge } from '@/components/ui/badge'
 import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { StatusPill } from '@/components/ui/status-badge'
 import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
 
 import { DIRECT_IMAGE_HINT, IMAGE_FAILED_TITLE, isHttpUrl, isPinterestPageUrl } from './rpc-image-url'
 import { gameSpoofLabel, timeUnitToMs, type RpcFormValues } from './rpc-types'
@@ -70,9 +70,12 @@ function RpcPreviewImage({ src, title, className }: { src: string; title?: strin
         role="img"
         aria-label="Image failed to load"
         title={IMAGE_FAILED_TITLE}
-        className={`${className} flex items-center justify-center border border-dashed border-destructive/50 bg-destructive/10`}
+        className={cn(
+          className,
+          'flex items-center justify-center border border-dashed border-destructive bg-destructive/10',
+        )}
       >
-        <TriangleAlertIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+        <TriangleAlertIcon aria-hidden="true" className="size-4 text-destructive" />
       </div>
     )
   }
@@ -136,21 +139,36 @@ export function RpcPreview() {
       ].filter((button) => button.label.trim() !== '' && isHttpUrl(button.url))
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Discord preview</CardTitle>
-        <CardDescription>Live view of the form values.</CardDescription>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
+        <CardTitle className="flex items-center gap-2 text-[15px]">
+          <RadioIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          Live preview
+        </CardTitle>
         <CardAction>
-          <Badge variant={enabled ? 'default' : 'secondary'}>
-            {enabled ? 'Live' : 'Draft · RPC off'}
-          </Badge>
+          <StatusPill
+            tone={enabled ? 'online' : 'offline'}
+            label={enabled ? 'Live' : 'Draft · Off'}
+            pulse={enabled}
+          />
         </CardAction>
       </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <label htmlFor={sampleToggleId} className="cursor-pointer select-none">
-            Sample placeholders
-          </label>
+
+      <CardContent className="space-y-3.5 p-4">
+        <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2.5">
+          <div className="min-w-0 space-y-0.5">
+            <label
+              htmlFor={sampleToggleId}
+              className="block cursor-pointer text-xs font-medium text-foreground select-none"
+            >
+              Sample placeholders
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Supports <code className="font-mono text-foreground">{'{wib_full}'}</code>,{' '}
+              <code className="font-mono text-foreground">{'{wib}'}</code>,{' '}
+              <code className="font-mono text-foreground">{'{worker_ms}'}</code>, and account variables.
+            </p>
+          </div>
           <Switch
             id={sampleToggleId}
             checked={samplePlaceholders}
@@ -160,59 +178,79 @@ export function RpcPreview() {
         </div>
 
         <div
-          className={
+          className={cn(
+            'rounded-[4px] border p-4 transition-opacity',
             enabled
-              ? 'rounded-lg border bg-default/40 p-4 transition-opacity'
-              : 'rounded-lg border border-dashed bg-default/30 p-4 opacity-60 transition-opacity'
-          }
+              ? 'border-[#2E3138] bg-[#1E1F22] text-[#F2F3F5]'
+              : 'border-dashed border-border/40 bg-[#1E1F22]/85 text-[#F2F3F5] opacity-75',
+          )}
           aria-label="Presence preview"
         >
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{header}</p>
-          <div className="mt-3 flex items-start gap-3">
-            <div className="relative size-14 shrink-0">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <p className="text-xs font-semibold tracking-wide text-[#B5BAC1]">
+              {header}
+            </p>
+            {gameSpoofing && (
+              <span className="rounded-[3px] bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
+                Native Spoof
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3.5 flex items-start gap-3.5">
+            <div className="relative size-16 shrink-0">
               {isHttpUrl(largeImage) ? (
                 <RpcPreviewImage
                   src={largeImage}
                   title={largeText || undefined}
-                  className="size-14 rounded-md object-cover"
+                  className="size-16 rounded-[4px] bg-[#2B2D31] object-cover"
                 />
               ) : (
                 <div
                   title={largeText || undefined}
-                  className="flex size-14 items-center justify-center rounded-md border bg-background"
+                  className="flex size-16 items-center justify-center rounded-[4px] bg-[#2B2D31]"
                 >
-                  <Gamepad2Icon aria-hidden="true" className="size-5 text-muted-foreground" />
+                  <Gamepad2Icon aria-hidden="true" className="size-6 text-[#B5BAC1]" />
                 </div>
               )}
               {isHttpUrl(smallImage) && (
                 <RpcPreviewImage
                   src={smallImage}
                   title={smallText || undefined}
-                  className="absolute -right-1.5 -bottom-1.5 size-5 rounded-full border-2 border-card object-cover"
+                  className="absolute -right-1.5 -bottom-1.5 size-6 rounded-[3px] bg-[#2B2D31] object-cover ring-2 ring-[#1E1F22]"
                 />
               )}
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{name}</p>
-              {details && <p className="truncate text-[13px]">{details}</p>}
-              {state && <p className="truncate text-[13px] text-muted-foreground">{state}</p>}
+
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="truncate font-heading text-sm font-semibold tracking-tight text-[#F2F3F5]">
+                {name}
+              </p>
+              {details && <p className="truncate text-[13px] text-[#DBDEE1]">{details}</p>}
+              {state && <p className="truncate text-[13px] text-[#B5BAC1]">{state}</p>}
               {startOffsetMs > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">{formatClock(elapsedSeconds)} elapsed</p>
+                <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-[3px] bg-white/10 px-1.5 py-0.5 font-mono text-xs font-medium text-[#DBDEE1] tabular-nums">
+                  <ClockIcon aria-hidden="true" className="size-3 shrink-0" />
+                  {formatClock(elapsedSeconds)} elapsed
+                </p>
               )}
             </div>
           </div>
 
           {(isPinterestPageUrl(largeImage) || isPinterestPageUrl(smallImage)) && (
-            <p className="mt-2 flex items-start gap-2 rounded-md bg-warning/10 p-2 text-xs text-warning">
-              <TriangleAlertIcon aria-hidden="true" className="mt-1 size-3 shrink-0" />
+            <p className="mt-3 flex items-start gap-2 rounded-[3px] border border-warning/50 bg-warning/20 p-2.5 text-xs font-medium text-[#FDE68A]">
+              <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
               <span>Pinterest page link detected — {DIRECT_IMAGE_HINT}</span>
             </p>
           )}
 
           {showProgress && (
-            <div className="mt-3">
-              <Progress value={Math.min(100, (elapsedSeconds * 1000 * 100) / endOffsetMs)} aria-label="Progress bar preview" />
-              <div className="mt-1 flex justify-between font-mono text-xs text-muted-foreground">
+            <div className="mt-3.5 space-y-1.5">
+              <Progress
+                value={Math.min(100, (elapsedSeconds * 1000 * 100) / endOffsetMs)}
+                aria-label="Progress bar preview"
+              />
+              <div className="flex justify-between font-mono text-xs font-medium text-[#B5BAC1] tabular-nums">
                 <span>{formatClock(elapsedSeconds)}</span>
                 <span>{formatClock(Math.floor(endOffsetMs / 1000))}</span>
               </div>
@@ -220,13 +258,13 @@ export function RpcPreview() {
           )}
 
           {buttons.length > 0 && (
-            <div className="mt-3 grid gap-2">
+            <div className="mt-3.5 grid gap-2">
               {buttons.map((button) => (
                 <div
                   key={`${button.label}-${button.url}`}
-                  className="flex items-center justify-center gap-2 rounded-md border bg-background px-3 py-2 text-[13px]"
+                  className="flex items-center justify-center gap-2 rounded-[3px] bg-[#383A40] px-3 py-2 text-xs font-medium text-[#F2F3F5]"
                 >
-                  <Link2Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                  <Link2Icon aria-hidden="true" className="size-3.5 shrink-0 text-[#B5BAC1]" />
                   <span className="truncate">{button.label}</span>
                 </div>
               ))}

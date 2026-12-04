@@ -15,7 +15,7 @@ function DebugBlock({
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <h2 className="text-xs font-semibold text-muted-foreground">
           {title}
         </h2>
         {state.status === 'error' && (
@@ -26,13 +26,13 @@ function DebugBlock({
         )}
       </div>
       {state.status === 'pending' ? (
-        <Skeleton className="h-32 w-full rounded-md" aria-hidden="true" />
+        <Skeleton className="h-32 w-full rounded-[3px]" aria-hidden="true" />
       ) : state.error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        <p className="rounded-[3px] border border-destructive/40 bg-destructive/10 p-3 font-mono text-xs text-destructive">
           {state.error}
         </p>
       ) : (
-        <pre className="max-h-64 overflow-auto rounded-md border bg-default/40 p-3 font-mono text-xs leading-relaxed">
+        <pre className="max-h-64 overflow-auto rounded-[3px] border border-separator bg-secondary/40 p-3 font-mono text-xs leading-relaxed">
           {state.body ?? ''}
         </pre>
       )}
@@ -61,16 +61,16 @@ export function DebugPanel() {
   return (
     <section
       aria-label="Debug diagnostics"
-      className="rounded-lg border bg-card"
+      className="overflow-hidden rounded-[4px] border border-border bg-card shadow-xs"
     >
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls="debug-panel-content"
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-4 py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        <span className="flex items-center gap-2 text-sm font-medium">
+        <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground">
           <TerminalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
           Debug diagnostics
         </span>
@@ -81,7 +81,7 @@ export function DebugPanel() {
       </button>
 
       {open && (
-        <div id="debug-panel-content" className="space-y-3 border-t px-4 py-3">
+        <div id="debug-panel-content" className="space-y-3 border-t border-separator px-4 py-3">
           <DebugBlock
             title="Runtime"
             state={{

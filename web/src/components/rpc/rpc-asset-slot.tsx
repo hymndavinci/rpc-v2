@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { FormControl, FormDescription, FormField, FormItem, FormLabel } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
+import { cn } from '@/lib/utils'
 
 import { DIRECT_IMAGE_HINT, EXTERNAL_URL_HINT, isHttpUrl, isPinterestPageUrl } from './rpc-image-url'
 import type { RpcFormValues } from './rpc-types'
@@ -82,14 +83,15 @@ export function RpcAssetSlot({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onPaste={handlePaste}
-      className={
+      className={cn(
+        'space-y-3 rounded-[4px] border border-dashed p-3.5 transition-colors',
         dragging
-          ? 'space-y-3 rounded-lg border-2 border-dashed border-accent bg-accent-soft/30 p-3 transition-colors'
-          : 'space-y-3 rounded-lg border p-3 transition-colors'
-      }
+          ? 'border-ring bg-accent/5'
+          : 'border-border bg-secondary/35',
+      )}
     >
       <div className="flex items-center gap-3">
-        <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-default/40">
+        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-separator bg-card">
           {isHttpUrl(urlValue) && !thumbFailed ? (
             <img
               src={urlValue}
@@ -101,21 +103,21 @@ export function RpcAssetSlot({
               className="size-full object-cover"
             />
           ) : isHttpUrl(urlValue) && thumbFailed ? (
-            <TriangleAlertIcon aria-hidden="true" className="size-4 text-warning" />
+            <TriangleAlertIcon aria-hidden="true" className="size-4 text-warning-text" />
           ) : (
             <ImageIcon aria-hidden="true" className="size-4 text-muted-foreground" />
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{title}</p>
+          <p className="font-heading text-sm font-semibold tracking-tight">{title}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {dragging ? 'Drop image to upload…' : 'Drop or paste an image anywhere here'}
+            {dragging ? 'Drop image to upload…' : 'Drop or paste image here'}
           </p>
         </div>
         {hasUrl && (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon-xs"
             disabled={uploading}
             aria-label={`Clear ${title.toLowerCase()}`}
@@ -132,13 +134,19 @@ export function RpcAssetSlot({
         name={urlField}
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[13px]">{title} URL</FormLabel>
+            <FormLabel className="text-[13px] font-semibold">{title} URL</FormLabel>
             <FormControl>
-              <Input type="url" placeholder="https://…" {...field} value={field.value ?? ''} />
+              <Input
+                type="url"
+                placeholder="https://…"
+                className="font-mono text-xs"
+                {...field}
+                value={field.value ?? ''}
+              />
             </FormControl>
             <FormDescription>{EXTERNAL_URL_HINT}</FormDescription>
             {isPinterestPageUrl(field.value) && (
-              <p className="text-xs text-warning">
+              <p className="rounded-[3px] border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-foreground">
                 Pinterest page link detected. {DIRECT_IMAGE_HINT}
               </p>
             )}
@@ -151,7 +159,7 @@ export function RpcAssetSlot({
         name={textField}
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[13px]">{title} tooltip</FormLabel>
+            <FormLabel className="text-[13px] font-semibold">{title} tooltip</FormLabel>
             <FormControl>
               <Input placeholder="Shown on hover" {...field} value={field.value ?? ''} />
             </FormControl>

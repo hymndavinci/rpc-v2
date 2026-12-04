@@ -19,7 +19,10 @@ function Input({
     <HeroInput
       type={type}
       fullWidth
-      className={cn('w-full', className)}
+      className={cn(
+        'w-full rounded-[3px] border border-input bg-card text-foreground shadow-none transition-[border-color,background-color] duration-150 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:border-destructive aria-[invalid=true]:focus-visible:outline-destructive',
+        className,
+      )}
       {...props}
     />
   )

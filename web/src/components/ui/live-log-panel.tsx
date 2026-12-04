@@ -71,9 +71,9 @@ const DEFAULT_QUICK_FILTERS: LiveLogQuickFilter[] = [
 ]
 
 function getLogLineToneClass(line: string): string {
-  if (ERROR_LINE_RE.test(line)) return 'text-red-600 dark:text-red-400'
-  if (WARN_LINE_RE.test(line)) return 'text-amber-600 dark:text-amber-400'
-  if (SUCCESS_LINE_RE.test(line)) return 'text-emerald-600 dark:text-emerald-400'
+  if (ERROR_LINE_RE.test(line)) return 'text-destructive'
+  if (WARN_LINE_RE.test(line)) return 'text-warning-text'
+  if (SUCCESS_LINE_RE.test(line)) return 'text-success'
   return 'text-foreground/90'
 }
 
@@ -200,23 +200,23 @@ export function LiveLogPanel({
   const showJumpPill = filteredLines.length > 0 && (!autoScroll || isScrolledUp)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/40 px-4 py-3">
+        <CardTitle as="h2">{title}</CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
           <span>{description}</span>
-          <Badge variant="secondary" aria-label={`${filteredLines.length} of ${lines.length} log lines`}>
+          <Badge variant="outline" aria-label={`${filteredLines.length} of ${lines.length} log lines`}>
             {isFiltered
               ? `${filteredLines.length} / ${lines.length} lines`
               : `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`}
           </Badge>
         </CardDescription>
         <CardAction>
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex items-center justify-end gap-1.5">
             <Button
               type="button"
               size="xs"
-              variant={autoScroll && !isScrolledUp ? 'secondary' : 'outline'}
+              variant={autoScroll && !isScrolledUp ? 'default' : 'outline'}
               onClick={handleToggleAutoScroll}
               aria-pressed={autoScroll}
               title={autoScroll ? 'Pause auto-scroll' : 'Enable auto-scroll'}
@@ -224,85 +224,84 @@ export function LiveLogPanel({
               <ArrowDownToLineIcon aria-hidden="true" className="size-3.5" />
               Auto-scroll
             </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => void handleCopy()}
-              disabled={filteredLines.length === 0}
-              aria-label="Copy visible logs"
-              title="Copy logs"
-            >
-              {copied ? (
-                <CheckIcon aria-hidden="true" className="size-3.5 text-emerald-500" />
-              ) : (
-                <CopyIcon aria-hidden="true" className="size-3.5" />
-              )}
-              Copy
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={handleDownload}
-              disabled={lines.length === 0}
-              aria-label="Download logs as .log file"
-              title="Download .log"
-            >
-              <DownloadIcon aria-hidden="true" className="size-3.5" />
-              .log
-            </Button>
-            {onClear && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    disabled={clearPending || lines.length === 0}
-                    aria-label="Clear logs"
-                    title="Clear logs"
-                  >
-                    {clearPending ? (
-                      <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
-                    ) : (
-                      <Trash2Icon aria-hidden="true" className="size-3.5" />
-                    )}
-                    Clear
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent size="sm">
-                  <AlertDialogHeader>
-                    <AlertDialogMedia>
-                      <TriangleAlertIcon aria-hidden="true" />
-                    </AlertDialogMedia>
-                    <AlertDialogTitle>Clear {title.toLowerCase()}?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      The in-memory log buffer for the active account will be wiped. This cannot be
-                      undone.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={onClear}
-                      disabled={clearPending}
+            <div className="inline-flex items-center gap-1" role="group" aria-label="Log actions">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={() => void handleCopy()}
+                disabled={filteredLines.length === 0}
+                aria-label="Copy visible logs"
+                title="Copy visible logs"
+              >
+                {copied ? (
+                  <CheckIcon aria-hidden="true" className="size-3.5 text-success" />
+                ) : (
+                  <CopyIcon aria-hidden="true" className="size-3.5" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={handleDownload}
+                disabled={lines.length === 0}
+                aria-label="Download logs as .log file"
+                title="Download .log"
+              >
+                <DownloadIcon aria-hidden="true" className="size-3.5" />
+              </Button>
+              {onClear && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={clearPending || lines.length === 0}
+                      aria-label="Clear logs"
+                      title="Clear logs"
                     >
-                      {clearPending && (
-                        <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+                      {clearPending ? (
+                        <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin" />
+                      ) : (
+                        <Trash2Icon aria-hidden="true" className="size-3.5" />
                       )}
-                      Clear logs
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent size="sm">
+                    <AlertDialogHeader>
+                      <AlertDialogMedia>
+                        <TriangleAlertIcon aria-hidden="true" />
+                      </AlertDialogMedia>
+                      <AlertDialogTitle>Clear {title.toLowerCase()}?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        The in-memory log buffer for the active account will be wiped. This cannot be
+                        undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        onClick={onClear}
+                        disabled={clearPending}
+                      >
+                        {clearPending && (
+                          <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+                        )}
+                        Clear logs
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </div>
           </div>
         </CardAction>
       </CardHeader>
 
-      <CardContent className="space-y-2.5">
+      <CardContent className="space-y-3 p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1 sm:max-w-xs">
             <SearchIcon
@@ -314,14 +313,14 @@ export function LiveLogPanel({
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Filter logs…"
               aria-label={`Filter ${title.toLowerCase()}`}
-              className="h-8 pr-7 pl-8 text-xs"
+              className="h-8 pr-7 pl-8 font-mono text-xs"
             />
             {search !== '' && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Clear log filter"
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-[3px] p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
               >
                 <XIcon aria-hidden="true" className="size-3.5" />
               </button>
@@ -331,7 +330,7 @@ export function LiveLogPanel({
           <div
             role="group"
             aria-label="Quick log filters"
-            className="flex flex-wrap items-center gap-1"
+            className="flex flex-wrap items-center gap-1.5"
           >
             {filters.map((filter) => {
               const active = activeFilter?.id === filter.id
@@ -342,10 +341,10 @@ export function LiveLogPanel({
                   onClick={() => setActiveFilterId(filter.id)}
                   aria-pressed={active}
                   className={cn(
-                    'inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium transition-colors',
+                    'inline-flex h-7 items-center rounded-[3px] border px-2.5 font-sans text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     active
-                      ? 'border-primary/40 bg-primary/15 text-foreground'
-                      : 'border-border bg-transparent text-muted-foreground hover:bg-default/60 hover:text-foreground',
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground',
                   )}
                 >
                   {filter.label}
@@ -360,12 +359,12 @@ export function LiveLogPanel({
             ref={scrollRef}
             onScroll={handleScroll}
             aria-label={`${title} output`}
-            className="h-80 overflow-y-auto rounded-md border bg-default/30 p-3 font-mono text-xs leading-relaxed"
+            className="h-80 overflow-y-auto rounded-[4px] border border-border bg-secondary/35 p-3 font-mono text-xs leading-relaxed"
           >
             {lines.length === 0 ? (
-              <p className="font-sans text-muted-foreground">{emptyMessage}</p>
+              <p className="font-sans text-xs text-muted-foreground">{emptyMessage}</p>
             ) : filteredLines.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 font-sans text-muted-foreground">
+              <div className="flex flex-col items-start gap-2 font-sans text-xs text-muted-foreground">
                 <p>No log lines match the current filter.</p>
                 <Button
                   type="button"
@@ -395,7 +394,7 @@ export function LiveLogPanel({
             <button
               type="button"
               onClick={handleJumpToBottom}
-              className="absolute right-4 bottom-3 inline-flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs font-medium text-foreground backdrop-blur-xs transition-colors hover:bg-default"
+              className="absolute right-4 bottom-3 inline-flex items-center gap-1.5 rounded-[3px] border border-primary bg-primary px-2.5 py-1.5 font-sans text-xs font-medium text-primary-foreground shadow-[0_4px_12px_rgba(17,19,21,0.16)] transition-colors duration-150 hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <ArrowDownIcon aria-hidden="true" className="size-3.5" />
               Jump to bottom

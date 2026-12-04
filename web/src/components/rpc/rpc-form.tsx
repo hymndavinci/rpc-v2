@@ -70,7 +70,7 @@ function PlaceholderChip({
     <Button
       type="button"
       variant="outline"
-      className="h-6 gap-1 rounded-md px-2 font-mono text-xs"
+      className="h-7 gap-1 rounded-[3px] border border-border bg-card px-2 font-mono text-xs font-medium text-foreground shadow-none hover:border-primary hover:bg-primary hover:text-primary-foreground"
       aria-label={`Insert or copy placeholder ${token}`}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void handleClick()}
@@ -111,19 +111,19 @@ export function RpcFormFields() {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
         <CardTitle>Presence</CardTitle>
         <CardDescription>Main activity shown on the Discord profile.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 p-4">
         <FormField
           control={control}
           name="enabled"
           render={({ field }) => (
-            <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3">
+            <FormItem className="flex flex-row items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 p-3.5 shadow-none">
               <div className="space-y-0.5">
-                <FormLabel className="text-[13px]">Enable Rich Presence</FormLabel>
+                <FormLabel className="text-[13px] font-semibold">Enable Rich Presence</FormLabel>
                 <FormDescription>Applies this custom activity to the account.</FormDescription>
               </div>
               <FormControl>
@@ -139,7 +139,7 @@ export function RpcFormFields() {
             name="type"
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-[13px]">Activity type</FormLabel>
+                <FormLabel className="text-[13px] font-semibold">Activity type</FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
                     <SelectTrigger className="w-full">
@@ -163,7 +163,7 @@ export function RpcFormFields() {
             name="name"
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-[13px]">Name (top line)</FormLabel>
+                <FormLabel className="text-[13px] font-semibold">Name (top line)</FormLabel>
                 <FormControl>
                   <Input
                     placeholder="Hymn+ / {username}"
@@ -185,11 +185,12 @@ export function RpcFormFields() {
           name="applicationId"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="text-[13px]">Application ID (optional)</FormLabel>
+              <FormLabel className="text-[13px] font-semibold">Application ID (optional)</FormLabel>
               <FormControl>
                 <Input
                   inputMode="numeric"
                   placeholder="Defaults to the account user ID"
+                  className="font-mono text-xs"
                   {...field}
                   value={field.value ?? ''}
                 />
@@ -198,48 +199,50 @@ export function RpcFormFields() {
           )}
         />
 
-        <FormField
-          control={control}
-          name="details"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel className="text-[13px]">Details (second line)</FormLabel>
-              <FormControl>
-                <Input
-                  placeholder="Worker {worker_status} / {worker_ms}"
-                  {...field}
-                  value={field.value ?? ''}
-                  onFocus={(event) => {
-                    lastFocusedRef.current = { field: 'details', element: event.currentTarget }
-                  }}
-                />
-              </FormControl>
-            </FormItem>
-          )}
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            control={control}
+            name="details"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-[13px] font-semibold">Details (second line)</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Worker {worker_status} / {worker_ms}"
+                    {...field}
+                    value={field.value ?? ''}
+                    onFocus={(event) => {
+                      lastFocusedRef.current = { field: 'details', element: event.currentTarget }
+                    }}
+                  />
+                </FormControl>
+              </FormItem>
+            )}
+          />
 
-        <FormField
-          control={control}
-          name="state"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel className="text-[13px]">State (third line)</FormLabel>
-              <FormControl>
-                <Input
-                  placeholder="{wib} WIB · Ping {latency}"
-                  {...field}
-                  value={field.value ?? ''}
-                  onFocus={(event) => {
-                    lastFocusedRef.current = { field: 'state', element: event.currentTarget }
-                  }}
-                />
-              </FormControl>
-            </FormItem>
-          )}
-        />
+          <FormField
+            control={control}
+            name="state"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-[13px] font-semibold">State (third line)</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="{wib} WIB · Ping {latency}"
+                    {...field}
+                    value={field.value ?? ''}
+                    onFocus={(event) => {
+                      lastFocusedRef.current = { field: 'state', element: event.currentTarget }
+                    }}
+                  />
+                </FormControl>
+              </FormItem>
+            )}
+          />
+        </div>
 
-        <details className="group rounded-lg border bg-default/40 p-3">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium">
+        <details className="group rounded-[3px] border border-separator bg-secondary/40 p-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-[3px] text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <span className="flex items-center gap-1.5">
               <ChevronDownIcon
                 aria-hidden="true"
@@ -247,14 +250,14 @@ export function RpcFormFields() {
               />
               Dynamic placeholders
             </span>
-            <span className="text-muted-foreground group-open:hidden">
-              Click to expand · templates refresh every 30s
+            <span className="text-xs font-normal text-muted-foreground group-open:hidden">
+              Click to expand · refreshes every 30s
             </span>
           </summary>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2.5 text-xs text-muted-foreground">
             Click a chip to insert into the last focused text field (or copy to clipboard).
           </p>
-          <div className="mt-2 flex flex-wrap gap-2" role="list" aria-label="Dynamic placeholders">
+          <div className="mt-2.5 flex flex-wrap gap-1.5" role="list" aria-label="Dynamic placeholders">
             {PLACEHOLDER_TAGS.map((tag) => (
               <span key={tag} role="listitem">
                 <PlaceholderChip tag={tag} onSelect={handleInsertOrCopy} />

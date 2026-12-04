@@ -113,7 +113,7 @@ export function ReactionPage() {
         title="Auto Reaction"
         description="Automatically react to messages using configurable rules."
         actions={
-          <div className="flex items-center gap-2.5 rounded-lg border p-2">
+          <div className="flex items-center gap-2.5 rounded-[3px] border border-separator bg-card px-3 py-1.5">
             <Switch
               id="reaction-global"
               checked={draft.global}
@@ -125,7 +125,7 @@ export function ReactionPage() {
                 else commit({ ...draft, global: false })
               }}
             />
-            <label htmlFor="reaction-global" className="cursor-pointer text-sm font-medium">
+            <label htmlFor="reaction-global" className="cursor-pointer text-xs font-medium text-foreground">
               Enable everywhere
             </label>
           </div>

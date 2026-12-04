@@ -61,7 +61,7 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
       <form onSubmit={handleSubmit} className="space-y-2">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-40">
-            <label htmlFor="backup-mode" className="text-sm font-medium">
+            <label htmlFor="backup-mode" className="mb-1 block text-xs font-medium text-muted-foreground">
               Backup mode
             </label>
             <Select
@@ -80,7 +80,7 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
           </div>
 
           <div className="min-w-32">
-            <label htmlFor="backup-format" className="text-sm font-medium">
+            <label htmlFor="backup-format" className="mb-1 block text-xs font-medium text-muted-foreground">
               Format
             </label>
             <Select
@@ -109,12 +109,12 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
         </p>
       </form>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-default/40 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2 text-xs">
         {backupDir ? (
           <div className="flex min-w-0 items-center gap-2">
             <FolderIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="shrink-0 text-muted-foreground">Directory:</span>
-            <code className="truncate font-mono text-foreground" title={backupDir}>
+            <span className="shrink-0 font-medium text-muted-foreground">Directory:</span>
+            <code className="truncate font-mono font-medium text-foreground" title={backupDir}>
               {backupDir}
             </code>
             <Button
@@ -132,7 +132,7 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
             </Button>
           </div>
         ) : (
-          <span className="text-muted-foreground">Restore instructions</span>
+          <span className="font-medium text-muted-foreground">Restore instructions</span>
         )}
 
         <button
@@ -140,7 +140,7 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
           onClick={() => setRestoreOpen((open) => !open)}
           aria-expanded={restoreOpen}
           aria-controls="backup-restore-guide"
-          className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex items-center gap-1 rounded-[3px] border border-transparent px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:border-separator hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <TerminalIcon aria-hidden="true" className="size-3.5" />
           How to restore
@@ -154,20 +154,20 @@ export function BackupCreateForm({ backupDir }: { backupDir?: string } = {}) {
       {restoreOpen && (
         <div
           id="backup-restore-guide"
-          className="space-y-2 rounded-md border bg-default/30 p-3 text-xs text-muted-foreground"
+          className="space-y-2 rounded-[3px] border border-separator bg-secondary/40 p-3 text-xs text-muted-foreground"
         >
-          <p>
+          <p className="font-medium text-foreground">
             Stop the bot before restoring, then extract the downloaded archive into the project root
             or run the restore helper script:
           </p>
-          <div className="space-y-1.5 font-mono text-[11px] text-foreground">
-            <p className="rounded border bg-background px-2.5 py-1.5">
+          <div className="space-y-1.5 font-mono text-xs text-foreground">
+            <p className="rounded-[3px] border border-separator bg-card px-2.5 py-1.5">
               tar -xzf &lt;backup-file&gt;.tar.gz
             </p>
-            <p className="rounded border bg-background px-2.5 py-1.5">
+            <p className="rounded-[3px] border border-separator bg-card px-2.5 py-1.5">
               unzip &lt;backup-file&gt;.zip
             </p>
-            <p className="rounded border bg-background px-2.5 py-1.5">
+            <p className="rounded-[3px] border border-separator bg-card px-2.5 py-1.5">
               node scripts/restore-backup.js &lt;backup-file&gt;
             </p>
           </div>

@@ -116,14 +116,14 @@ export function RpcAssets() {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
         <CardTitle>Images</CardTitle>
         <CardDescription>
           External URLs or uploads (JPG, PNG, GIF, WebP up to 8 MB). Game spoofing ignores these.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-5 p-4">
         <div className="grid gap-4 lg:grid-cols-2">
           <RpcAssetSlot
             title="Large image"
@@ -143,31 +143,39 @@ export function RpcAssets() {
           />
         </div>
 
-        <div>
-          <p className="text-sm font-medium">Uploaded gallery</p>
+        <div className="space-y-2.5 border-t border-separator pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-heading text-sm font-semibold tracking-tight">Uploaded gallery</p>
+            <Badge variant="outline">{gallery.length} saved</Badge>
+          </div>
           {gallery.length === 0 ? (
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="rounded-[3px] border border-dashed border-border bg-secondary/30 px-3 py-2.5 text-xs text-muted-foreground">
               No uploaded images yet. Upload, drop, or paste a file above to add one.
             </p>
           ) : (
-            <ul className="mt-2 space-y-2" role="list" aria-label="Uploaded images">
+            <ul className="space-y-2" role="list" aria-label="Uploaded images">
               {gallery.map((entry) => {
                 const isLarge = largeName === entry.filename
                 const isSmall = smallName === entry.filename
                 return (
-                  <li key={entry.filename} className="flex flex-wrap items-center gap-3 rounded-lg border p-2">
+                  <li
+                    key={entry.filename}
+                    className="flex flex-wrap items-center gap-3 rounded-[3px] border border-separator bg-card p-2.5 transition-colors hover:bg-secondary/35"
+                  >
                     <img
                       src={entry.url}
                       alt=""
                       aria-hidden="true"
                       loading="lazy"
-                      className="size-12 shrink-0 rounded-md border object-cover"
+                      className="size-12 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <span className="block truncate font-mono text-xs">{entry.filename}</span>
+                      <span className="block truncate font-mono text-xs font-medium text-foreground">
+                        {entry.filename}
+                      </span>
                       {(isLarge || isSmall) && (
-                        <div className="flex flex-wrap gap-1">
-                          {isLarge && <Badge variant="secondary">Large</Badge>}
+                        <div className="flex flex-wrap gap-1.5">
+                          {isLarge && <Badge variant="default">Large</Badge>}
                           {isSmall && <Badge variant="secondary">Small</Badge>}
                         </div>
                       )}

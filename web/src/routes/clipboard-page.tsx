@@ -138,7 +138,7 @@ export function ClipboardPage() {
                   <Table.Body>
                     {filtered.map((entry) => (
                       <Table.Row key={entry.trigger} id={entry.trigger}>
-                        <Table.Cell className="max-w-48 truncate font-medium">{entry.trigger}</Table.Cell>
+                        <Table.Cell className="max-w-48 truncate font-mono font-bold">{entry.trigger}</Table.Cell>
                         <Table.Cell className="max-w-md truncate text-muted-foreground">
                           {entry.response}
                         </Table.Cell>

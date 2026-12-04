@@ -17,7 +17,11 @@ function Card({
 }: React.ComponentProps<'div'> & { size?: 'default' | 'sm' }) {
   return (
     <HeroCard
-      className={cn(size === 'sm' && 'gap-2 p-3', className)}
+      className={cn(
+        'rounded-[4px] border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(17,19,21,0.05)]',
+        size === 'sm' && 'gap-2 p-3.5',
+        className,
+      )}
       {...props}
     >
       {children}
@@ -39,12 +43,30 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<'div'>) {
-  return <HeroCard.Title className={className} {...props} />
+function CardTitle({
+  as: Tag = 'div',
+  className,
+  ...props
+}: React.ComponentProps<'div'> & { as?: 'h2' | 'h3' | 'div' }) {
+  return (
+    <Tag
+      data-slot="card-title"
+      className={cn(
+        'font-sans text-[15px] leading-snug font-semibold tracking-tight text-foreground',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
-  return <HeroCard.Description className={className} {...props} />
+  return (
+    <HeroCard.Description
+      className={cn('text-xs text-muted-foreground', className)}
+      {...props}
+    />
+  )
 }
 
 function CardAction({ className, ...props }: React.ComponentProps<'div'>) {

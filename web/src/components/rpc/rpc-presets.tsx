@@ -50,10 +50,12 @@ export function RpcPresets() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Presets</CardTitle>
-        <CardDescription>Saved name / application ID / image combinations.</CardDescription>
+    <Card className="gap-0 overflow-hidden p-0">
+      <CardHeader className="border-b border-separator bg-secondary/50 px-4 py-3">
+        <div className="space-y-0.5">
+          <CardTitle>Presets</CardTitle>
+          <CardDescription>Saved name / application ID / image combinations.</CardDescription>
+        </div>
         <CardAction>
           <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
             <PlusIcon aria-hidden="true" />
@@ -61,7 +63,7 @@ export function RpcPresets() {
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-4">
         <ListStates
           isLoading={query.isPending}
           error={query.isError ? query.error : undefined}
@@ -73,11 +75,14 @@ export function RpcPresets() {
         >
           <ul className="space-y-2" role="list" aria-label="RPC presets">
             {(query.data ?? []).map((preset) => (
-              <li key={preset.key} className="flex items-center gap-3 rounded-lg border p-3">
+              <li
+                key={preset.key}
+                className="flex items-center gap-3 rounded-[3px] border border-separator bg-card p-3 transition-colors hover:bg-secondary/35"
+              >
                 {preset.image === '' ? (
                   <div
                     aria-hidden="true"
-                    className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-default text-xs font-medium text-muted-foreground"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-[3px] border border-separator bg-secondary font-heading text-sm font-semibold text-foreground"
                   >
                     {preset.name.charAt(0).toUpperCase()}
                   </div>
@@ -88,11 +93,13 @@ export function RpcPresets() {
                     aria-hidden="true"
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    className="size-9 shrink-0 rounded-md border object-cover"
+                    className="size-10 shrink-0 rounded-[3px] border border-separator bg-secondary object-cover"
                   />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{preset.name}</p>
+                  <p className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+                    {preset.name}
+                  </p>
                   <p className="truncate font-mono text-xs text-muted-foreground">
                     {preset.applicationId || 'No application ID'}
                   </p>

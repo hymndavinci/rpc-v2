@@ -92,13 +92,16 @@ export function RpcPresetDialog({ open, onOpenChange }: RpcPresetDialogProps) {
           }}
         >
           <FormItem>
-            <Label htmlFor="rpc-preset-key" className="text-[13px]">Key</Label>
+            <Label htmlFor="rpc-preset-key" className="text-[13px] font-semibold">
+              Key
+            </Label>
             <Input
               id="rpc-preset-key"
               value={key}
               onChange={(event) => setKey(event.target.value)}
               placeholder="lowercase-key"
               aria-describedby="rpc-preset-key-hint"
+              className="font-mono text-xs"
               required
             />
             <p id="rpc-preset-key-hint" className="text-xs text-muted-foreground">
@@ -106,27 +109,35 @@ export function RpcPresetDialog({ open, onOpenChange }: RpcPresetDialogProps) {
             </p>
           </FormItem>
           <FormItem>
-            <Label htmlFor="rpc-preset-name" className="text-[13px]">Name</Label>
+            <Label htmlFor="rpc-preset-name" className="text-[13px] font-semibold">
+              Name
+            </Label>
             <Input id="rpc-preset-name" value={name} onChange={(event) => setName(event.target.value)} required />
           </FormItem>
           <FormItem>
-            <Label htmlFor="rpc-preset-app-id" className="text-[13px]">Application ID</Label>
+            <Label htmlFor="rpc-preset-app-id" className="text-[13px] font-semibold">
+              Application ID
+            </Label>
             <Input
               id="rpc-preset-app-id"
               value={applicationId}
               onChange={(event) => setApplicationId(event.target.value)}
               inputMode="numeric"
+              className="font-mono text-xs"
               required
             />
           </FormItem>
           <FormItem>
-            <Label htmlFor="rpc-preset-image" className="text-[13px]">Large image URL (optional)</Label>
+            <Label htmlFor="rpc-preset-image" className="text-[13px] font-semibold">
+              Large image URL (optional)
+            </Label>
             <Input
               id="rpc-preset-image"
               value={image}
               onChange={(event) => setImage(event.target.value)}
               type="url"
               placeholder="https://…"
+              className="font-mono text-xs"
             />
           </FormItem>
           <DialogFooter>

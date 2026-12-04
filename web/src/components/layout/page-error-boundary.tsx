@@ -89,11 +89,14 @@ export class PageErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children
 
     return (
-      <div className="flex min-h-dvh items-center justify-center p-6">
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
         <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <AlertTriangleIcon aria-hidden="true" className="size-5 text-warning" />
+          <CardHeader className="gap-2">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-[3px] border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+              <AlertTriangleIcon aria-hidden="true" className="size-3.5" />
+              Render error
+            </span>
+            <CardTitle as="h2" className="text-base font-semibold tracking-tight text-foreground">
               This page failed to load
             </CardTitle>
             <CardDescription>
@@ -101,7 +104,7 @@ export class PageErrorBoundary extends Component<Props, State> {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <pre className="max-h-32 overflow-auto rounded-md bg-default p-3 font-mono text-xs text-muted-foreground">
+            <pre className="max-h-32 overflow-auto rounded-[3px] border border-border bg-background p-3 font-mono text-xs text-foreground">
               {error.message || 'Unknown error'}
             </pre>
             <div className="flex flex-wrap gap-2">

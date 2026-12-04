@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Header, ListBox, Modal, toast, useOverlayState } from '@heroui/react'
+import { Modal, toast, useOverlayState } from '@heroui/react'
 import {
   CircleDotIcon,
+  CircleHelpIcon,
   CoffeeIcon,
   CornerDownLeftIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
-  PaletteIcon,
   PauseIcon,
   PlayIcon,
   RadioIcon,
@@ -30,21 +30,19 @@ import { musicAction, musicKeys } from '@/api/music'
 import { questQueryKey, startAccountQuests, stopAccountQuests } from '@/api/quest'
 import { SESSION_QUERY_KEY, useLogout, useSession, useSwitchAccount } from '@/api/session'
 import { startStream, stopStream, streamKeys } from '@/api/stream'
-import { setBackgroundAction, useBackground } from '@/hooks/use-background'
 import { useDocumentHidden } from '@/hooks/use-document-hidden'
-import { setTheme, useThemePreference } from '@/hooks/use-theme'
+import { setTheme, toggleThemeAction, useTheme } from '@/hooks/use-theme'
 import { friendlyErrorMessage } from '@/lib/errors'
-import { BACKGROUNDS } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { NAV_ITEMS, type NavItem } from './nav-config'
 
-type CommandSection = 'Pages' | 'Quick Actions' | 'Switch Account' | 'Appearance & Session'
+type CommandSection = 'Pages' | 'Quick Actions' | 'Switch Account' | 'Help & Session'
 
 const SECTION_ORDER: CommandSection[] = [
   'Pages',
   'Quick Actions',
   'Switch Account',
-  'Appearance & Session',
+  'Help & Session',
 ]
 
 interface PaletteCommand {
@@ -59,8 +57,29 @@ interface PaletteCommand {
   run: () => void
 }
 
-/** Every nav destination, flattened: parents first, then their children. */
-const PAGE_ITEMS: NavItem[] = NAV_ITEMS.flatMap((item) => [item, ...(item.children ?? [])])
+/**
+ * Every nav destination, deduplicated by path with top-level entries taking
+ * precedence (so promoted pages like Rich Presence appear once).
+ */
+const PAGE_ITEMS: NavItem[] = (() => {
+  const seen = new Set<string>()
+  const result: NavItem[] = []
+  for (const item of NAV_ITEMS) {
+    if (!seen.has(item.path)) {
+      seen.add(item.path)
+      result.push(item)
+    }
+  }
+  for (const item of NAV_ITEMS) {
+    for (const child of item.children ?? []) {
+      if (!seen.has(child.path)) {
+        seen.add(child.path)
+        result.push(child)
+      }
+    }
+  }
+  return result
+})()
 
 const PRESENCE_OPTIONS: { status: PresenceStatus; label: string; keywords: string }[] = [
   { status: 'online', label: 'Set presence: Online', keywords: 'status presence green active' },
@@ -72,13 +91,14 @@ const PRESENCE_OPTIONS: { status: PresenceStatus; label: string; keywords: strin
 interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onOpenHelp: () => void
 }
 
 /**
  * Lightweight shortcut host: keeps Cmd/Ctrl+K always active while only
  * mounting the dialog & its `useLiveSummary` query when `open === true`.
  */
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({ open, onOpenChange, onOpenHelp }: CommandPaletteProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -91,24 +111,30 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   }, [onOpenChange, open])
 
   if (!open) return null
-  return <CommandPaletteDialog onOpenChange={onOpenChange} />
+  return <CommandPaletteDialog onOpenChange={onOpenChange} onOpenHelp={onOpenHelp} />
 }
 
 /**
- * Linear-style command palette (Cmd/Ctrl+K), mounted only while open so
- * `useLiveSummary` does not poll continuously across every route.
+ * Command palette (Cmd/Ctrl+K), mounted only while open so `useLiveSummary`
+ * does not poll continuously across every route.
  */
-function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+function CommandPaletteDialog({
+  onOpenChange,
+  onOpenHelp,
+}: {
+  onOpenChange: (open: boolean) => void
+  onOpenHelp: () => void
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const themePreference = useThemePreference()
-  const background = useBackground()
   const hidden = useDocumentHidden()
+  const theme = useTheme()
   const { data: sessionState } = useSession()
   const session = sessionState?.status === 'authenticated' ? sessionState.data : null
   const activeAccount = session?.activeAccount ?? null
   const { data: summary } = useLiveSummary(hidden, activeAccount)
 
+  const listboxId = useId()
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const itemRefs = useRef(new Map<string, HTMLElement>())
@@ -139,6 +165,7 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
       id: `page:${item.path}`,
       title: item.title,
       description: item.description,
+      keywords: item.path === '/commands/rpc' ? 'rpc presence status activity' : undefined,
       icon: item.icon,
       hint: item.path,
       section: 'Pages',
@@ -326,81 +353,69 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
     // Switch Account
     const accountCommands: PaletteCommand[] = (session?.accounts ?? [])
       .filter((account) => account.index !== activeAccount)
-      .map((account) => ({
-        id: `account:switch:${account.index}`,
-        title: `Switch to ${account.username}`,
-        description: `Switch active selfbot account to TOKEN_${account.index + 1}`,
-        keywords: `account token_${account.index + 1} switch ${account.isMain ? 'main' : ''}`,
-        icon: UserRoundIcon,
-        hint: `TOKEN_${account.index + 1}`,
-        section: 'Switch Account' as const,
-        run: () => {
-          onOpenChange(false)
-          switchMutate(account.index)
-        },
-      }))
+      .map((account) => {
+        const accountLabel = `Account ${account.index + 1}`
+        return {
+          id: `account:switch:${account.index}`,
+          title: `Switch to ${account.username}`,
+          description: `Switch active selfbot account to ${accountLabel}`,
+          keywords: `account ${account.index + 1} switch ${account.isMain ? 'main' : ''}`,
+          icon: UserRoundIcon,
+          hint: accountLabel,
+          section: 'Switch Account' as const,
+          run: () => {
+            onOpenChange(false)
+            switchMutate(account.index)
+          },
+        }
+      })
 
-    // Appearance & Session
-    const appearanceAndSession: PaletteCommand[] = [
+    // Help & Session
+    const helpAndSession: PaletteCommand[] = [
       {
-        id: 'action:theme-light',
-        title: 'Theme: Light',
-        description: 'Switch interface to light appearance',
-        keywords: 'theme light mode appearance',
-        icon: SunIcon,
-        hint: themePreference === 'light' ? 'ACTIVE' : undefined,
-        section: 'Appearance & Session',
+        id: 'action:theme-toggle',
+        title: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+        description: theme === 'dark' ? 'Use crisp light Operate palette' : 'Use Vercel dark palette',
+        keywords: 'theme dark light mode appearance vercel',
+        icon: theme === 'dark' ? SunIcon : MoonIcon,
+        section: 'Help & Session',
         run: () => {
-          setTheme('light')
           onOpenChange(false)
-        },
-      },
-      {
-        id: 'action:theme-dark',
-        title: 'Theme: Dark',
-        description: 'Switch interface to dark appearance',
-        keywords: 'theme dark mode appearance',
-        icon: MoonIcon,
-        hint: themePreference === 'dark' ? 'ACTIVE' : undefined,
-        section: 'Appearance & Session',
-        run: () => {
-          setTheme('dark')
-          onOpenChange(false)
+          toggleThemeAction()
         },
       },
       {
         id: 'action:theme-system',
-        title: 'Theme: System',
-        description: 'Follow your operating system light or dark preference',
-        keywords: 'theme system auto os appearance',
+        title: 'Use system theme',
+        description: 'Follow OS light or dark preference automatically',
+        keywords: 'theme system auto os dark light',
         icon: MonitorIcon,
-        hint: themePreference === 'system' ? 'ACTIVE' : undefined,
-        section: 'Appearance & Session',
+        section: 'Help & Session',
         run: () => {
-          setTheme('system')
           onOpenChange(false)
+          setTheme('system')
         },
       },
-      ...BACKGROUNDS.map((bg) => ({
-        id: `action:bg-${bg.id}`,
-        title: `Background: ${bg.label}`,
-        description: `Apply ${bg.label.toLowerCase()} canvas pattern`,
-        keywords: `background pattern wallpaper ${bg.id} ${bg.label.toLowerCase()}`,
-        icon: PaletteIcon,
-        hint: background === bg.id ? 'ACTIVE' : undefined,
-        section: 'Appearance & Session' as const,
+      {
+        id: 'action:help-shortcuts',
+        title: 'Keyboard shortcuts & help',
+        description: 'View shortcuts, RPC placeholders, and Stream Badge modes',
+        keywords: 'help shortcuts guide keyboard rpc placeholders stream modes ?',
+        icon: CircleHelpIcon,
+        hint: '?',
+        section: 'Help & Session',
         run: () => {
-          setBackgroundAction(bg.id)
           onOpenChange(false)
+          onOpenHelp()
         },
-      })),
+      },
       {
         id: 'action:logout',
         title: 'Log out',
         description: 'End current dashboard session',
         keywords: 'sign out logout exit session',
         icon: LogOutIcon,
-        section: 'Appearance & Session',
+        section: 'Help & Session',
         run: () => {
           onOpenChange(false)
           logoutMutate()
@@ -408,19 +423,19 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
       },
     ]
 
-    return [...pages, ...quickActions, ...accountCommands, ...appearanceAndSession]
+    return [...pages, ...quickActions, ...accountCommands, ...helpAndSession]
   }, [
     activeAccount,
-    background,
     logoutMutate,
     navigate,
     onOpenChange,
+    onOpenHelp,
     queryClient,
     runAsyncAction,
     session,
     summary,
     switchMutate,
-    themePreference,
+    theme,
   ])
 
   const filtered = useMemo(() => {
@@ -452,6 +467,9 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
   const clampedActiveIndex = ordered.length > 0 ? Math.min(activeIndex, ordered.length - 1) : 0
   const activeCommand = ordered[clampedActiveIndex]
 
+  const getOptionId = (index: number) => `${listboxId}-opt-${index}`
+  const activeOptionId = activeCommand ? getOptionId(clampedActiveIndex) : undefined
+
   useEffect(() => {
     if (!activeCommand) return
     itemRefs.current.get(activeCommand.id)?.scrollIntoView({ block: 'nearest' })
@@ -466,6 +484,12 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
       if (ordered.length > 0) {
         setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
       }
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      if (ordered.length > 0) setActiveIndex(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      if (ordered.length > 0) setActiveIndex(ordered.length - 1)
     } else if (event.key === 'Enter') {
       event.preventDefault()
       activeCommand?.run()
@@ -477,42 +501,63 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
     const isActive = index === clampedActiveIndex
     const Icon = command.icon
     return (
-      <ListBox.Item
+      <div
         key={command.id}
-        id={command.id}
-        textValue={command.title}
+        id={getOptionId(index)}
+        role="option"
+        aria-selected={isActive}
         ref={(element) => {
           if (element) itemRefs.current.set(command.id, element)
           else itemRefs.current.delete(command.id)
         }}
-        onAction={command.run}
-        onHoverStart={() => setActiveIndex(index)}
+        onClick={command.run}
+        onMouseEnter={() => setActiveIndex(index)}
         className={cn(
-          'min-h-0 gap-2 rounded-md py-1.5 text-[13px]',
-          isActive && 'bg-default',
+          'flex cursor-pointer items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium transition-colors duration-100 select-none',
+          isActive
+            ? 'bg-primary text-primary-foreground'
+            : 'text-foreground hover:bg-secondary',
         )}
       >
-        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            'size-4 shrink-0',
+            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+          )}
+        />
         <div className="min-w-0 flex-1">
           <div className="truncate">{command.title}</div>
           {command.description && (
-            <div className="truncate text-[11px] text-muted-foreground">
+            <div
+              className={cn(
+                'truncate text-xs font-normal',
+                isActive ? 'text-primary-foreground/75' : 'text-muted-foreground',
+              )}
+            >
               {command.description}
             </div>
           )}
         </div>
         {command.hint && (
-          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+          <span
+            className={cn(
+              'shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-xs leading-none tabular-nums',
+              isActive
+                ? 'border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground'
+                : 'border-border bg-secondary text-muted-foreground',
+            )}
+          >
             {command.hint}
           </span>
         )}
         {isActive && (
           <CornerDownLeftIcon
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="size-3.5 shrink-0 text-primary-foreground"
           />
         )}
-      </ListBox.Item>
+      </div>
     )
   }
 
@@ -523,60 +568,81 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
       </Modal.Trigger>
       <Modal.Backdrop variant="opaque">
         <Modal.Container placement="top" size="lg" scroll="outside">
-          <Modal.Dialog className="gap-0 overflow-hidden p-0">
+          <Modal.Dialog className="gap-0 overflow-hidden rounded-[4px] border border-border bg-card p-0 shadow-[0_16px_40px_-12px_rgba(17,19,21,0.22)]">
             <Modal.Heading className="sr-only">Command palette</Modal.Heading>
 
-            <div className="flex items-center gap-2 border-b px-3">
+            <div className="flex items-center gap-2.5 border-b border-border bg-card px-3.5 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring">
               <SearchIcon
                 aria-hidden="true"
                 className="size-4 shrink-0 text-muted-foreground"
               />
               <input
                 autoFocus
+                role="combobox"
+                aria-expanded="true"
+                aria-autocomplete="list"
+                aria-controls={listboxId}
+                aria-activedescendant={activeOptionId}
+                aria-label="Search commands"
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value)
                   setActiveIndex(0)
                 }}
                 onKeyDown={onInputKeyDown}
-                placeholder="Search pages, quick actions, accounts, themes..."
-                aria-label="Search commands"
+                placeholder="Search pages, quick actions, accounts, help..."
                 autoComplete="off"
                 spellCheck={false}
-                className="h-11 w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+                className="h-11 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
-              <kbd className="shrink-0 rounded border border-border bg-default px-1 font-mono text-[10px] leading-4 text-muted-foreground">
-                esc
-              </kbd>
+              <Kbd>esc</Kbd>
             </div>
 
             <div className="max-h-[55vh] overflow-y-auto p-1.5">
               {ordered.length === 0 ? (
-                <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">
+                <p
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="Commands"
+                  className="px-2 py-8 text-center text-xs text-muted-foreground"
+                >
                   No results for &ldquo;{query}&rdquo;
                 </p>
               ) : (
-                <ListBox aria-label="Commands" selectionMode="none">
-                  {grouped.map((group) => (
-                    <ListBox.Section key={group.section}>
-                      <Header className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground">
-                        {group.section}
-                      </Header>
-                      {group.items.map(renderCommand)}
-                    </ListBox.Section>
-                  ))}
-                </ListBox>
+                <div id={listboxId} role="listbox" aria-label="Commands">
+                  {grouped.map((group) => {
+                    const groupLabelId = `${listboxId}-group-${group.section.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+                    return (
+                      <div
+                        key={group.section}
+                        role="group"
+                        aria-labelledby={groupLabelId}
+                        className="mb-1 last:mb-0"
+                      >
+                        <div
+                          id={groupLabelId}
+                          className="px-2.5 pt-2 pb-1 text-xs font-semibold text-muted-foreground"
+                        >
+                          {group.section}
+                        </div>
+                        <div className="space-y-0.5">
+                          {group.items.map(renderCommand)}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               )}
             </div>
 
-            <div className="flex items-center gap-3 border-t px-3 py-2 text-[11px] text-muted-foreground">
-              <span className="flex items-center gap-1">
+            <div className="flex items-center gap-4 border-t border-separator bg-background px-3.5 py-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
                 <Kbd>↑↓</Kbd> navigate
               </span>
-              <span className="flex items-center gap-1">
+              <span className="flex items-center gap-1.5">
                 <Kbd>↵</Kbd> select
               </span>
-              <span className="flex items-center gap-1">
+              <span className="flex items-center gap-1.5">
                 <Kbd>esc</Kbd> close
               </span>
             </div>
@@ -589,7 +655,7 @@ function CommandPaletteDialog({ onOpenChange }: { onOpenChange: (open: boolean) 
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="rounded border border-border bg-default px-1 font-mono text-[10px] leading-4 text-muted-foreground">
+    <kbd className="shrink-0 rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs leading-none text-muted-foreground">
       {children}
     </kbd>
   )

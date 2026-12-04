@@ -4,7 +4,6 @@ import type { LucideIcon } from 'lucide-react'
 import type { ClonerCounts, ClonerOptions, DryRunResult } from '@/api/cloner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
 const COUNT_LABELS: Array<{ key: keyof ClonerCounts; label: string }> = [
@@ -37,30 +36,28 @@ function CountGroup({
 }) {
   const total = counts.roles + counts.channels + counts.emojis
   return (
-    <Card
-      size="sm"
+    <div
       className={cn(
+        'rounded-[3px] border border-separator bg-secondary/40 p-3.5',
         total === 0 && 'opacity-60',
-        tone === 'danger' && total > 0 && 'border-danger/40',
+        tone === 'danger' && total > 0 && 'border-destructive/40 bg-destructive/5',
       )}
     >
-      <CardContent>
-        <h2
-          className={cn(
-            'mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase',
-            tone === 'danger' && total > 0 ? 'text-danger' : 'text-muted-foreground',
-          )}
-        >
-          <Icon aria-hidden="true" className="size-3.5" />
-          {title}
-        </h2>
-        <ul className="space-y-1.5">
-          {COUNT_LABELS.map(({ key, label }) => (
-            <CountRow key={key} label={label} count={counts[key]} />
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+      <h2
+        className={cn(
+          'mb-2 flex items-center gap-1.5 text-xs font-semibold',
+          tone === 'danger' && total > 0 ? 'text-destructive' : 'text-muted-foreground',
+        )}
+      >
+        <Icon aria-hidden="true" className="size-3.5" />
+        {title}
+      </h2>
+      <ul className="space-y-1.5">
+        {COUNT_LABELS.map(({ key, label }) => (
+          <CountRow key={key} label={label} count={counts[key]} />
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -100,19 +97,19 @@ export function DryRunPreview({ result, options }: DryRunPreviewProps) {
   return (
     <div className="space-y-4">
       <p
-        className="flex flex-wrap items-center gap-2 rounded-lg border bg-default/30 px-3 py-2 text-sm"
+        className="flex flex-wrap items-center gap-2 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2 text-sm"
         aria-live="polite"
       >
-        <span className="inline-flex items-center gap-1.5 font-medium">
+        <span className="inline-flex items-center gap-1.5 font-bold">
           <ServerIcon aria-hidden="true" className="size-4 text-muted-foreground" />
           {result.source.name}
         </span>
-        <ArrowRightIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-        <span className="inline-flex items-center gap-1.5 font-medium">
+        <ArrowRightIcon aria-hidden="true" className="size-4 text-foreground" />
+        <span className="inline-flex items-center gap-1.5 font-bold">
           <ServerIcon aria-hidden="true" className="size-4 text-muted-foreground" />
           {result.target.name}
         </span>
-        <span className="text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           Source: {result.source.rolesCount} roles · {result.source.channelsCount} channels ·{' '}
           {result.source.emojisCount} emojis
         </span>
@@ -129,10 +126,10 @@ export function DryRunPreview({ result, options }: DryRunPreviewProps) {
         </Alert>
       )}
 
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-x-auto rounded-[4px] border border-separator bg-card">
         <table className="w-full border-collapse text-sm" aria-label="Before and after impact diff">
           <thead>
-            <tr className="border-b bg-default/40 text-xs font-medium text-muted-foreground">
+            <tr className="border-b border-separator bg-secondary/50 text-xs font-semibold text-muted-foreground">
               <th scope="col" className="px-3 py-2 text-left">
                 Resource
               </th>
@@ -147,19 +144,19 @@ export function DryRunPreview({ result, options }: DryRunPreviewProps) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y tabular-nums">
+          <tbody className="divide-y divide-border/30 tabular-nums">
             {diffRows.map((row) => (
               <tr key={row.label}>
-                <th scope="row" className="px-3 py-2 text-left font-medium">
+                <th scope="row" className="px-3 py-2 text-left font-bold">
                   {row.label}
                 </th>
-                <td className="px-3 py-2 text-right text-muted-foreground">
+                <td className="px-3 py-2 text-right font-mono text-xs text-muted-foreground">
                   {row.targetNow}
                 </td>
                 <td
                   className={cn(
                     'px-3 py-2 text-right font-mono text-xs',
-                    row.willDelete > 0 ? 'font-medium text-danger' : 'text-muted-foreground',
+                    row.willDelete > 0 ? 'font-bold text-destructive' : 'text-muted-foreground',
                   )}
                 >
                   {row.willDelete > 0 ? `-${row.willDelete}` : '0'}
@@ -167,7 +164,7 @@ export function DryRunPreview({ result, options }: DryRunPreviewProps) {
                 <td
                   className={cn(
                     'px-3 py-2 text-right font-mono text-xs',
-                    row.willCopy > 0 ? 'font-medium text-success' : 'text-muted-foreground',
+                    row.willCopy > 0 ? 'font-bold text-success' : 'text-muted-foreground',
                   )}
                 >
                   {row.willCopy > 0 ? `+${row.willCopy}` : '0'}

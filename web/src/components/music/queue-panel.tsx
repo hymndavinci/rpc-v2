@@ -96,7 +96,7 @@ function TrackList({
   }
 
   return (
-    <ol className="flex max-h-80 flex-col gap-0.5 overflow-y-auto pr-1" aria-label="Track list">
+    <ol className="flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Track list">
       {tracks.map((track, index) => (
         <TrackRow
           key={`${index}-${track.uri ?? track.title}`}
@@ -122,18 +122,24 @@ function TrackRow({
     <li
       className={
         isNext
-          ? 'flex items-center gap-2.5 rounded-md bg-accent-soft/50 px-1.5 py-1.5'
-          : 'flex items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-default/60'
+          ? 'flex items-center gap-2.5 rounded-[3px] border border-border bg-secondary px-2.5 py-2'
+          : 'flex items-center gap-2.5 rounded-[3px] border border-separator bg-card px-2.5 py-2 transition-colors hover:bg-secondary/50'
       }
     >
-      <span className="w-5 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-        {position}
+      <span
+        className={
+          isNext
+            ? 'w-6 shrink-0 rounded-[3px] bg-primary py-0.5 text-center font-mono text-xs font-semibold text-primary-foreground tabular-nums'
+            : 'w-6 shrink-0 text-center font-mono text-xs font-medium text-muted-foreground tabular-nums'
+        }
+      >
+        {String(position).padStart(2, '0')}
       </span>
       <img
         src={track.cover ?? FALLBACK_COVER}
         alt=""
         loading="lazy"
-        className="size-8 shrink-0 rounded object-cover ring-1 ring-foreground/10"
+        className="size-9 shrink-0 rounded-[3px] border border-separator object-cover"
         onError={(event) => {
           const image = event.currentTarget
           if (!image.dataset.fallback) {
@@ -148,13 +154,13 @@ function TrackRow({
             href={track.uri}
             target="_blank"
             rel="noopener noreferrer"
-            className="block truncate text-sm hover:underline"
+            className="block truncate text-sm font-semibold text-foreground hover:underline"
             title={track.title}
           >
             {track.title}
           </a>
         ) : (
-          <p className="truncate text-sm" title={track.title}>
+          <p className="truncate text-sm font-semibold text-foreground" title={track.title}>
             {track.title}
           </p>
         )}
@@ -163,7 +169,7 @@ function TrackRow({
         </p>
       </div>
       {track.duration !== null && (
-        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+        <span className="shrink-0 rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
           {formatMs(track.duration)}
         </span>
       )}

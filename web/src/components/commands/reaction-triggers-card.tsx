@@ -123,14 +123,14 @@ export function ReactionTriggersCard({
       <CardContent className="space-y-3">
         <form onSubmit={handleSubmit} noValidate className="space-y-3">
           {editingKey !== null && (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-accent/40 bg-accent-soft/30 px-2.5 py-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2 rounded-[3px] border border-border bg-secondary px-2.5 py-1.5 text-xs">
               <span className="truncate">
                 Editing{' '}
-                <strong className="font-medium">
+                <strong className="font-bold">
                   {isUser ? (userNames[editingKey] ?? editingKey) : editingKey}
                 </strong>
               </span>
-              <Badge variant="secondary">Editing</Badge>
+              <Badge variant="default">Editing</Badge>
             </div>
           )}
 
@@ -139,7 +139,7 @@ export function ReactionTriggersCard({
               editingKey !== null ? (
                 <div className="space-y-1.5">
                   <label className="text-sm font-medium">User</label>
-                  <div className="flex h-9 items-center gap-2 rounded-md border bg-default/40 px-3 text-sm">
+                  <div className="flex h-9 items-center gap-2 rounded-[3px] border border-separator bg-secondary/40 px-3 text-sm">
                     <span className="truncate font-medium">
                       {userNames[editingKey] ?? 'Unknown User'}
                     </span>
@@ -233,7 +233,7 @@ export function ReactionTriggersCard({
           }
         >
           {filteredEntries.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+            <div className="flex flex-col items-center gap-2 rounded-[3px] border border-dashed border-separator bg-secondary/40 py-6 text-center text-xs text-muted-foreground">
               <p>No triggers match &ldquo;{search.trim()}&rdquo;.</p>
               <Button type="button" variant="outline" size="xs" onClick={() => setSearch('')}>
                 Clear search
@@ -280,7 +280,12 @@ export function ReactionTriggersCard({
                         <Table.Cell>
                           <span className="flex max-w-48 flex-wrap gap-1" aria-label={`${triggerEmojis.length} reactions`}>
                             {triggerEmojis.map((emoji, index) => (
-                              <span key={`${emoji}-${index}`} className="rounded bg-default px-1.5 py-0.5 text-sm leading-5">{emoji}</span>
+                              <span
+                                key={`${emoji}-${index}`}
+                                className="rounded-[3px] border border-separator bg-secondary px-1.5 py-0.5 text-sm leading-5"
+                              >
+                                {emoji}
+                              </span>
                             ))}
                           </span>
                         </Table.Cell>

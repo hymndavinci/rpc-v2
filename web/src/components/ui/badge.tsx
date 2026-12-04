@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 /*
  * shadcn-compatible Badge backed by HeroUI v3 Chip (HeroUI's Badge is a dot
- * indicator, not a label pill — Chip is the equivalent).
+ * indicator, not a label chip — Chip is the equivalent).
  */
 
 type ShadcnBadgeVariant =
@@ -21,12 +21,36 @@ const variantMap: Record<
   ShadcnBadgeVariant,
   { color: ChipVariants['color']; variant: ChipVariants['variant']; extra?: string }
 > = {
-  default: { color: 'accent', variant: 'primary' },
-  secondary: { color: 'default', variant: 'secondary' },
-  destructive: { color: 'danger', variant: 'soft' },
-  outline: { color: 'default', variant: 'tertiary' },
-  ghost: { color: 'default', variant: 'soft' },
-  link: { color: 'accent', variant: 'tertiary', extra: 'underline underline-offset-4' },
+  default: {
+    color: 'accent',
+    variant: 'primary',
+    extra: 'border-primary bg-primary text-primary-foreground',
+  },
+  secondary: {
+    color: 'default',
+    variant: 'secondary',
+    extra: 'border-border bg-secondary text-secondary-foreground',
+  },
+  destructive: {
+    color: 'danger',
+    variant: 'soft',
+    extra: 'border-destructive bg-destructive text-danger-foreground',
+  },
+  outline: {
+    color: 'default',
+    variant: 'tertiary',
+    extra: 'border-border bg-card text-foreground',
+  },
+  ghost: {
+    color: 'default',
+    variant: 'soft',
+    extra: 'border-transparent bg-secondary text-foreground',
+  },
+  link: {
+    color: 'accent',
+    variant: 'tertiary',
+    extra: 'border-transparent bg-transparent text-info underline underline-offset-4',
+  },
 }
 
 function Badge({
@@ -40,7 +64,11 @@ function Badge({
   asChild?: boolean
 }) {
   const mapped = variantMap[variant]
-  const mergedClassName = cn(mapped.extra, className)
+  const mergedClassName = cn(
+    'rounded-[3px] border px-2 py-0.5 font-sans text-xs font-medium tracking-normal shadow-none',
+    mapped.extra,
+    className,
+  )
 
   if (asChild && React.isValidElement(children)) {
     const child = children as React.ReactElement<{ className?: string }>

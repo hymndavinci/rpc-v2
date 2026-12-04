@@ -22,7 +22,11 @@ export function QuestControls({
   const busy = startPending || stopPending
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div
+      className="flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label="Quest watcher controls"
+    >
       <Button
         type="button"
         size="sm"
@@ -40,7 +44,7 @@ export function QuestControls({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant={isRunning ? 'destructive' : 'outline'}
         onClick={onStop}
         disabled={busy || !isRunning}
         aria-label="Stop quests for active account"

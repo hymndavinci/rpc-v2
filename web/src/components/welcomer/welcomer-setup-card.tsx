@@ -24,16 +24,16 @@ export function WelcomerSetupCard({ setup, pending = false, onEdit, onDelete }: 
           src={setup.icon ?? 'https://cdn.discordapp.com/embed/avatars/0.png'}
           alt=""
           loading="lazy"
-          className="size-9 shrink-0 rounded-full object-cover"
+          className="size-9 shrink-0 rounded-[3px] border border-separator object-cover"
         />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate font-medium">{setup.guildName}</span>
-            <Badge variant="outline" className="font-normal">
+            <span className="truncate font-semibold text-foreground">{setup.guildName}</span>
+            <Badge variant="outline">
               {setup.welcomeType === 'text' ? 'Text' : 'Card'}
             </Badge>
           </p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
+          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
             #{setup.channelName} · {setup.channelId}
           </p>
           <p className="mt-2 line-clamp-2 break-words text-[13px] leading-relaxed">{preview}</p>

@@ -115,8 +115,8 @@ function CachedGuildPicker({
         aria-label={`Choose ${role} server from cached servers`}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-field-background px-3 text-left text-sm transition-colors outline-none',
-          'hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-9 w-full items-center justify-between gap-2 rounded-[3px] border border-input bg-field-background px-3 text-left text-sm font-medium transition-colors',
+          'hover:bg-secondary/40 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50',
         )}
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -124,7 +124,7 @@ function CachedGuildPicker({
             <img
               src={selectedGuild.icon}
               alt=""
-              className="size-4 shrink-0 rounded-full object-cover"
+              className="size-4 shrink-0 rounded-[3px] border border-separator object-cover"
             />
           ) : (
             <ServerIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -150,7 +150,7 @@ function CachedGuildPicker({
         <div
           role="listbox"
           aria-label={`Cached ${role} servers`}
-          className="absolute z-30 mt-1 w-full rounded-lg border bg-popover p-1.5 text-popover-foreground"
+          className="absolute z-30 mt-1.5 w-full rounded-[4px] border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
         >
           <div className="relative mb-1.5">
             <SearchIcon
@@ -168,7 +168,7 @@ function CachedGuildPicker({
             />
           </div>
 
-          <div className="max-h-52 overflow-y-auto">
+          <div className="max-h-52 space-y-0.5 overflow-y-auto">
             {filteredGuilds.length === 0 ? (
               <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">
                 No matching cached servers.
@@ -188,8 +188,10 @@ function CachedGuildPicker({
                       setSearch('')
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                      isSelected ? 'bg-primary/10 text-foreground' : 'hover:bg-default',
+                      'flex w-full items-center justify-between gap-2 rounded-[3px] border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                      isSelected
+                        ? 'border-border/30 bg-primary text-primary-foreground'
+                        : 'border-transparent hover:bg-secondary',
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -197,25 +199,35 @@ function CachedGuildPicker({
                         <img
                           src={guild.icon}
                           alt=""
-                          className="size-5 shrink-0 rounded-full object-cover"
+                          className="size-5 shrink-0 rounded-[3px] border border-separator object-cover"
                         />
                       ) : (
                         <span
                           aria-hidden="true"
-                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-default text-[10px] font-semibold text-muted-foreground uppercase"
+                          className={cn(
+                            'flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-separator text-xs font-semibold uppercase',
+                            isSelected
+                              ? 'bg-primary-foreground text-primary'
+                              : 'bg-secondary text-foreground',
+                          )}
                         >
                           {guild.name.slice(0, 1)}
                         </span>
                       )}
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{guild.name}</span>
-                        <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        <span className="block truncate font-semibold">{guild.name}</span>
+                        <span
+                          className={cn(
+                            'block truncate font-mono text-xs',
+                            isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                          )}
+                        >
                           {guild.id}
                         </span>
                       </span>
                     </span>
                     {isSelected && (
-                      <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                      <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary-foreground" />
                     )}
                   </button>
                 )
@@ -278,7 +290,7 @@ export function GuildIdField({
       setAsyncResult({
         id,
         state: 'invalid',
-        message: friendlyErrorMessage(error, 'Guild not found.'),
+        message: friendlyErrorMessage(error, 'Server not found.'),
       })
       resolvedRef.current(null)
     },
@@ -341,7 +353,7 @@ export function GuildIdField({
         )}
         {status.state === 'valid' && (
           <>
-            <Badge variant="outline" className="text-success">
+            <Badge variant="outline" className="bg-success text-success-foreground">
               <CheckCircle2Icon aria-hidden="true" />
               Valid
             </Badge>

@@ -155,7 +155,7 @@ export function MirrorAddDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       {!isControlled && (
         <DialogTrigger asChild>
-          <Button size="sm" disabled={disabled}>
+          <Button type="button" size="sm" disabled={disabled}>
             <PlusIcon aria-hidden="true" />
             Add mirror
           </Button>

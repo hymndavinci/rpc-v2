@@ -75,19 +75,19 @@ function StorageBreakdownCard({ storage }: { storage: Record<string, OpsStorageE
   const totalBytes = buckets.reduce((sum, bucket) => sum + bucket.bytes, 0)
 
   return (
-    <Card size="sm" role="region" aria-label="Storage breakdown">
+    <Card size="sm" role="region" aria-label="Storage breakdown" className="gap-3 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <HardDriveIcon aria-hidden="true" className="size-3.5" />
+        <h2 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <HardDriveIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           Storage breakdown
         </h2>
-        <span className="font-mono text-xs font-medium tabular-nums">
+        <span className="rounded-[3px] border border-separator bg-secondary px-2 py-0.5 font-mono text-xs font-medium tabular-nums">
           {formatBytes(totalBytes)} tracked
         </span>
       </div>
 
       <div
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-default"
+        className="flex h-3 w-full overflow-hidden rounded-[3px] border border-separator bg-secondary"
         role="img"
         aria-label={`Storage distribution across ${buckets.length} buckets totaling ${formatBytes(totalBytes)}`}
       >
@@ -101,7 +101,7 @@ function StorageBreakdownCard({ storage }: { storage: Record<string, OpsStorageE
                 style={{ width: `${pct}%` }}
                 title={`${bucket.label}: ${bucket.human} (${pct.toFixed(1)}%)`}
                 className={cn(
-                  'h-full min-w-[2px] transition-all first:rounded-l-full last:rounded-r-full',
+                  'h-full min-w-[3px] border-r border-card/60 transition-[width] last:border-r-0',
                   BUCKET_COLORS[index % BUCKET_COLORS.length],
                 )}
               />
@@ -109,34 +109,68 @@ function StorageBreakdownCard({ storage }: { storage: Record<string, OpsStorageE
           })}
       </div>
 
-      <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
-        {buckets.map((bucket, index) => {
-          const pct = totalBytes > 0 ? (bucket.bytes / totalBytes) * 100 : 0
-          return (
-            <li
-              key={bucket.key}
-              className="flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'size-2 shrink-0 rounded-full',
-                    BUCKET_COLORS[index % BUCKET_COLORS.length],
-                  )}
-                />
-                <span className="truncate text-foreground" title={bucket.label}>
-                  {bucket.label}
-                </span>
-              </span>
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                <span className="font-medium text-foreground">{bucket.human}</span>{' '}
-                ({pct.toFixed(1)}%)
-              </span>
-            </li>
-          )
-        })}
-      </ul>
+      <div className="overflow-x-auto rounded-[4px] border border-separator">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-separator bg-secondary/50 text-xs font-semibold text-muted-foreground">
+              <th scope="col" className="px-3 py-1.5 text-left">
+                Storage bucket
+              </th>
+              <th scope="col" className="px-3 py-1.5 text-right">
+                Size
+              </th>
+              <th scope="col" className="hidden px-3 py-1.5 text-right sm:table-cell">
+                Share
+              </th>
+              <th scope="col" className="px-3 py-1.5 text-right">
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-separator font-mono tabular-nums">
+            {buckets.map((bucket, index) => {
+              const pct = totalBytes > 0 ? (bucket.bytes / totalBytes) * 100 : 0
+              const hasData = bucket.bytes > 0
+              return (
+                <tr key={bucket.key} className="hover:bg-secondary/30">
+                  <td className="px-3 py-1.5">
+                    <span className="flex min-w-0 items-center gap-2 font-sans">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'size-2.5 shrink-0 rounded-[1px] border border-border/20',
+                          BUCKET_COLORS[index % BUCKET_COLORS.length],
+                        )}
+                      />
+                      <span className="truncate font-medium text-foreground" title={bucket.label}>
+                        {bucket.label}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="px-3 py-1.5 text-right font-semibold text-foreground">
+                    {bucket.human}
+                  </td>
+                  <td className="hidden px-3 py-1.5 text-right text-muted-foreground sm:table-cell">
+                    {pct.toFixed(1)}%
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    <span
+                      className={cn(
+                        'inline-block rounded-[3px] border px-1.5 py-0.5 font-sans text-xs font-medium',
+                        hasData
+                          ? 'border-transparent bg-success text-success-foreground'
+                          : 'border-separator bg-secondary text-muted-foreground',
+                      )}
+                    >
+                      {hasData ? 'OK' : 'Empty'}
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </Card>
   )
 }
@@ -156,7 +190,7 @@ function CardShell({
   children: ReactNode
 }) {
   return (
-    <Card size="sm">
+    <Card size="sm" className="gap-2.5 p-3.5">
       <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Icon aria-hidden="true" className="size-3.5" />
         {label}
@@ -175,12 +209,12 @@ export function OpsStatusCards({ status }: { status: OpsStatus }) {
     <div className="space-y-4">
       <section aria-label="Operations status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <CardShell label="Backups" icon={ArchiveIcon}>
-          <p className="text-xl font-semibold tabular-nums">{items.length}</p>
-          <p className="text-xs text-muted-foreground">
-            archives · {status.storage?.backups?.human ?? '0 B'} total
+          <p className="font-mono text-2xl font-bold tracking-tight tabular-nums">{items.length}</p>
+          <p className="text-xs font-medium text-muted-foreground">
+            archives · <span className="font-mono text-foreground">{status.storage?.backups?.human ?? '0 B'}</span> total
           </p>
           <p
-            className="truncate font-mono text-[11px] text-muted-foreground"
+            className="truncate rounded-[3px] border border-separator bg-secondary/40 px-2 py-1 font-mono text-xs text-foreground"
             title={backups?.dir ?? ''}
           >
             {backups?.dir || '—'}
@@ -188,29 +222,43 @@ export function OpsStatusCards({ status }: { status: OpsStatus }) {
         </CardShell>
 
         <CardShell label="Worker outputs" icon={FolderOpenIcon}>
-          <p className="text-xl font-semibold tabular-nums">
+          <p className="font-mono text-2xl font-bold tracking-tight tabular-nums">
             {status.storage?.workerOutputs?.human ?? '0 B'}
           </p>
           <p className="text-xs text-muted-foreground">
             temporary files produced by worker jobs.
           </p>
-          <div className="flex justify-end border-t pt-2">
+          <div className="flex justify-end border-t border-separator pt-2.5">
             <CleanupButton />
           </div>
         </CardShell>
 
         <CardShell label="Worker settings" icon={SlidersHorizontalIcon}>
-          <dl className="space-y-1">
-            {RELEVANT_SETTINGS.map((key) => (
-              <div key={key} className="flex items-baseline justify-between gap-2">
-                <dt className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
-                  {key}
-                </dt>
-                <dd className="truncate font-mono text-[11px] font-medium" title={settingValue(settings, key)}>
-                  {settingValue(settings, key)}
-                </dd>
-              </div>
-            ))}
+          <dl className="divide-y divide-separator rounded-[3px] border border-separator bg-secondary/40">
+            {RELEVANT_SETTINGS.map((key) => {
+              const val = settingValue(settings, key)
+              const isSet = val !== '—'
+              return (
+                <div key={key} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <dt className="truncate font-mono text-xs text-muted-foreground" title={key}>
+                    {key}
+                  </dt>
+                  <dd className="flex shrink-0 items-center gap-1.5 font-mono text-xs font-semibold" title={val}>
+                    <span className="max-w-[100px] truncate text-foreground">{val}</span>
+                    <span
+                      className={cn(
+                        'rounded-[3px] border px-1.5 py-px font-sans text-xs font-medium',
+                        isSet
+                          ? 'border-border/25 bg-primary text-primary-foreground'
+                          : 'border-separator bg-card text-muted-foreground',
+                      )}
+                    >
+                      {isSet ? 'Set' : 'Default'}
+                    </span>
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
         </CardShell>
       </section>

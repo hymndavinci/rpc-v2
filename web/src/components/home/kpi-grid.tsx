@@ -6,10 +6,10 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 
 import { useLatency } from '@/api/home'
 import { useSession } from '@/api/session'
-import { friendlyErrorMessage } from '@/lib/errors'
 import {
   Alert,
   AlertAction,
@@ -17,56 +17,39 @@ import {
   AlertTitle,
 } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
-import type { LucideIcon } from 'lucide-react'
-
+import { friendlyErrorMessage } from '@/lib/errors'
 import { formatNumber, formatUptime } from '@/lib/format'
+
 import { StatusBadge } from './status-badge'
 
-interface KpiCardProps {
+interface TelemetryCellProps {
   icon: LucideIcon
   label: string
   value: ReactNode
-  hint?: string
-  /** Primary card: larger, accent icon, spans wider. Everything else stays secondary. */
-  primary?: boolean
-  className?: string
+  subtext: string
 }
 
-function KpiCard({ icon: Icon, label, value, hint, primary, className }: KpiCardProps) {
+function TelemetryCell({ icon: Icon, label, value, subtext }: TelemetryCellProps) {
   return (
-    <Card size="sm" className={className}>
-      <CardContent>
-        <div className="flex items-center gap-2">
-          {primary ? (
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-              <Icon aria-hidden="true" className="size-4" />
-            </span>
-          ) : (
-            <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          )}
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {label}
-          </span>
-        </div>
-        <div
-          className={cn(
-            'mt-2 flex min-h-6 flex-wrap items-center gap-2 font-mono leading-none tabular-nums',
-            primary ? 'text-xl font-medium' : 'text-lg text-foreground/80',
-          )}
-        >
-          {value}
-        </div>
-        <p className="mt-1 min-h-4 truncate text-xs text-muted-foreground">{hint ?? ''}</p>
-      </CardContent>
-    </Card>
+    <div className="flex flex-col justify-between gap-1.5 px-4 py-3.5">
+      <div className="flex items-center gap-1.5">
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
+      </div>
+      <div className="flex min-h-7 flex-wrap items-center gap-2 font-mono text-xl font-bold leading-none tracking-tight tabular-nums text-foreground">
+        {value}
+      </div>
+      <p className="min-h-4 truncate text-xs text-muted-foreground" title={subtext}>
+        {subtext}
+      </p>
+    </div>
   )
 }
 
 function ValueSkeleton({ className }: { className?: string }) {
-  return <Skeleton className={className ?? 'h-6 w-20'} />
+  return <Skeleton className={className ?? 'h-6 w-20 rounded-[3px]'} />
 }
 
 export function KpiGrid() {
@@ -91,65 +74,67 @@ export function KpiGrid() {
             {friendlyErrorMessage(error, 'Could not load gateway telemetry.')}
           </AlertDescription>
           <AlertAction>
-            <Button variant="outline" size="xs" onClick={() => void refetch()}>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
               Retry
             </Button>
           </AlertAction>
         </Alert>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <KpiCard
-          primary
-          className="sm:col-span-3 lg:col-span-2"
-          icon={GaugeIcon}
-          label="Bot status"
-          value={
-            isPending ? (
-              <ValueSkeleton />
-            ) : (
-              <>
-                <span>
-                  {latency && latency.latency >= 0 ? formatNumber(latency.latency) : '—'}
-                  <span className="ml-1 text-xs text-muted-foreground">ms</span>
-                </span>
-                <StatusBadge status={latency?.status} />
-              </>
-            )
-          }
-          hint={latency?.customStatus || 'Presence of the active account'}
-        />
-        <KpiCard
-          icon={ClockIcon}
-          label="Uptime"
-          value={isPending ? <ValueSkeleton /> : formatUptime(latency?.uptime)}
-          hint="Current gateway session"
-        />
-        <KpiCard
-          icon={ServerIcon}
-          label="Servers"
-          value={
-            isPending ? (
-              <ValueSkeleton />
-            ) : (
-              formatNumber(latency?.guilds ?? sessionData?.guildCount)
-            )
-          }
-          hint="Guilds cached"
-        />
-        <KpiCard
-          icon={TerminalIcon}
-          label="Commands"
-          value={
-            isPending ? (
-              <ValueSkeleton />
-            ) : (
-              formatNumber(latency?.commands ?? sessionData?.commandCount)
-            )
-          }
-          hint="Registered commands"
-        />
-      </div>
+      <Card className="gap-0 overflow-hidden p-0">
+        <div className="grid grid-cols-2 lg:grid-cols-4 [&>*]:border-separator [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0 lg:[&>*:not(:first-child)]:border-l">
+          <TelemetryCell
+            icon={GaugeIcon}
+            label="Gateway latency"
+            value={
+              isPending ? (
+                <ValueSkeleton />
+              ) : (
+                <>
+                  <span>
+                    {latency && latency.latency >= 0 ? formatNumber(latency.latency) : '—'}
+                    <span className="ml-1 font-sans text-xs font-medium text-muted-foreground">
+                      ms
+                    </span>
+                  </span>
+                  <StatusBadge status={latency?.status} />
+                </>
+              )
+            }
+            subtext={latency?.customStatus || 'Active account gateway'}
+          />
+          <TelemetryCell
+            icon={ClockIcon}
+            label="Uptime"
+            value={isPending ? <ValueSkeleton /> : formatUptime(latency?.uptime)}
+            subtext="Current gateway session"
+          />
+          <TelemetryCell
+            icon={ServerIcon}
+            label="Servers"
+            value={
+              isPending ? (
+                <ValueSkeleton />
+              ) : (
+                formatNumber(latency?.guilds ?? sessionData?.guildCount)
+              )
+            }
+            subtext="Servers connected"
+          />
+          <TelemetryCell
+            icon={TerminalIcon}
+            label="Commands"
+            value={
+              isPending ? (
+                <ValueSkeleton />
+              ) : (
+                formatNumber(latency?.commands ?? sessionData?.commandCount)
+              )
+            }
+            subtext="Registered commands"
+          />
+        </div>
+      </Card>
     </section>
   )
 }

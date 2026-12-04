@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Chip } from '@heroui/react'
 import {
   HeadphoneOffIcon,
   HeadphonesIcon,
@@ -25,6 +24,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { StatusPill } from '@/components/ui/status-badge'
 import {
   Select,
   SelectContent,
@@ -119,22 +119,21 @@ export function VoiceConnection({
     )
 
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-border bg-card px-4 py-3 shadow-xs">
         <span
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success-soft"
+          className="flex size-10 shrink-0 items-center justify-center rounded-[3px] bg-success/15 text-success"
         >
-          <HeadphonesIcon className="size-4 text-success" />
+          <HeadphonesIcon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{guildName}</p>
-          <p className="truncate text-sm text-muted-foreground">{channelName || 'Voice channel'}</p>
+          <p className="truncate text-sm font-semibold text-foreground">{guildName}</p>
+          <p className="truncate font-mono text-xs text-muted-foreground">
+            {channelName || 'Voice channel'}
+          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Chip color="success" variant="soft" size="sm">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-            Connected
-          </Chip>
+          <StatusPill tone="online" label="Connected" />
           {onToggleMute && (
             <Button
               size="sm"
@@ -217,7 +216,9 @@ export function VoiceConnection({
       <CardContent className="flex flex-col gap-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Server</span>
+            <span className="text-xs font-medium text-muted-foreground">
+              Server
+            </span>
             <Select
               value={selectedGuildId}
               onValueChange={onGuildChange}
@@ -245,7 +246,9 @@ export function VoiceConnection({
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Voice channel</span>
+            <span className="text-xs font-medium text-muted-foreground">
+              Voice channel
+            </span>
             <Select
               value={selectedChannelId}
               onValueChange={onChannelChange}

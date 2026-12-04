@@ -75,14 +75,14 @@ export function RecordingPanel({
     <div className="flex items-center gap-2.5">
       <div
         aria-hidden="true"
-        className="flex h-5 items-end gap-0.5"
+        className="flex h-6 items-end gap-1 rounded-[3px] border border-separator bg-card px-2 py-1"
         title="Live audio capture active"
       >
         {EQUALIZER_BARS.map((bar, index) => (
           <span
             key={index}
             className={cn(
-              'w-1 origin-bottom animate-pulse rounded-full bg-destructive',
+              'w-1.5 origin-bottom animate-pulse rounded-[1px] bg-destructive',
               bar.height,
             )}
             style={{
@@ -92,16 +92,21 @@ export function RecordingPanel({
           />
         ))}
       </div>
-      <Badge variant="destructive">
-        <span aria-hidden="true" className="relative flex size-1.5">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-75" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-current" />
+      <Badge
+        variant="destructive"
+        className="px-2 py-0.5 font-mono text-xs font-semibold tracking-wider"
+      >
+        <span aria-hidden="true" className="relative flex size-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-[1px] bg-current opacity-75" />
+          <span className="relative inline-flex size-2 rounded-[1px] bg-current" />
         </span>
-        Recording
+        REC
       </Badge>
     </div>
   ) : status.isPlayingRecording ? (
-    <Badge variant="secondary">Playing back</Badge>
+    <Badge variant="default">
+      Playing back
+    </Badge>
   ) : (
     <Badge variant="outline">Idle</Badge>
   )
@@ -110,8 +115,7 @@ export function RecordingPanel({
     <Card
       className={cn(
         'transition-colors',
-        status.isRecording &&
-          'border-destructive/60 ring-2 ring-destructive/20',
+        status.isRecording && 'border-destructive',
       )}
     >
       <CardHeader>
@@ -119,13 +123,13 @@ export function RecordingPanel({
         <CardDescription>Capture the voice channel you are connected to.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-4 py-3">
           <div>
-            <p className="text-xs tracking-wide text-muted-foreground uppercase">Session length</p>
-            <p aria-live="off" className="font-mono text-3xl font-semibold tabular-nums">
+            <p className="text-xs font-medium text-muted-foreground">Session length</p>
+            <p aria-live="off" className="mt-1 font-mono text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
               {formatClock(elapsedMs)}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 font-mono text-xs text-muted-foreground">
               {status.isConnectedToVoice
                 ? `#${status.channelName} · ${status.guildName}`
                 : 'Not connected — join a voice channel above to start recording.'}
@@ -176,9 +180,9 @@ export function RecordingPanel({
         <Separator />
 
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3.5 py-2.5">
             <div className="space-y-0.5">
-              <Label htmlFor="recorder-ignore-bots" className="flex items-center gap-1.5 text-sm">
+              <Label htmlFor="recorder-ignore-bots" className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                 <BotIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
                 Ignore bots
               </Label>
@@ -197,17 +201,16 @@ export function RecordingPanel({
 
           {!status.isConnectedToVoice && status.mutedUserIds.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
+              <p className="font-mono text-xs font-medium text-muted-foreground">
                 {status.mutedUserIds.length} manually muted{' '}
                 {status.mutedUserIds.length === 1 ? 'user' : 'users'}
               </p>
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
+                variant="outline"
+                size="xs"
                 disabled={filterPending}
                 onClick={onClearMutedUsers}
-                className="h-6 px-2 text-xs text-muted-foreground"
               >
                 Clear manual mutes ({status.mutedUserIds.length})
               </Button>
@@ -217,17 +220,16 @@ export function RecordingPanel({
           {status.isConnectedToVoice && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                <p className="text-xs font-medium text-muted-foreground">
                   Members in voice ({status.voiceMembers.length})
                 </p>
                 {status.mutedUserIds.length > 0 && (
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="sm"
+                    variant="outline"
+                    size="xs"
                     disabled={filterPending}
                     onClick={onClearMutedUsers}
-                    className="h-6 px-2 text-xs text-muted-foreground"
                   >
                     Clear manual mutes ({status.mutedUserIds.length})
                   </Button>
@@ -235,23 +237,23 @@ export function RecordingPanel({
               </div>
 
               {status.voiceMembers.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                <p className="rounded-[3px] border border-dashed border-separator bg-secondary/40 px-3 py-2.5 text-xs text-muted-foreground">
                   No other members detected in this voice channel yet.
                 </p>
               ) : (
-                <ul className="divide-y rounded-md border">
+                <ul className="divide-y divide-separator rounded-[3px] border border-separator bg-card">
                   {status.voiceMembers.map((member) => {
                     const lockedByBotToggle = member.isMutedByBotFilter
                     return (
                       <li
                         key={member.id}
                         className={cn(
-                          'flex items-center justify-between gap-3 px-3 py-2 text-sm',
-                          member.isMuted && 'bg-muted/30',
+                          'flex items-center justify-between gap-3 px-3 py-2.5 text-sm',
+                          member.isMuted && 'bg-secondary/40',
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-medium">
+                          <div className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-separator bg-secondary text-xs font-semibold">
                             {member.avatarUrl ? (
                               <img
                                 src={member.avatarUrl}
@@ -267,7 +269,7 @@ export function RecordingPanel({
                             {member.isSpeaking && !member.isMuted && (
                               <span
                                 aria-label="Speaking"
-                                className="absolute right-0 bottom-0 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+                                className="absolute right-0 bottom-0 size-2.5 rounded-[1px] border border-card bg-success"
                               />
                             )}
                           </div>
@@ -275,19 +277,19 @@ export function RecordingPanel({
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={cn(
-                                  'truncate font-medium',
+                                  'truncate font-semibold text-foreground',
                                   member.isMuted && 'text-muted-foreground line-through',
                                 )}
                               >
                                 {member.displayName}
                               </span>
                               {member.isBot && (
-                                <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                <Badge variant="secondary" className="px-1.5 py-0 text-xs">
                                   BOT
                                 </Badge>
                               )}
                             </div>
-                            <p className="truncate text-xs text-muted-foreground">
+                            <p className="truncate font-mono text-xs text-muted-foreground">
                               @{member.username}
                             </p>
                           </div>

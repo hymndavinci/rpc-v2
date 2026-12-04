@@ -89,7 +89,7 @@ export function PlayerControls({
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear track query"
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[3px] p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <XIcon aria-hidden="true" className="size-3.5" />
               </button>
@@ -118,19 +118,21 @@ export function PlayerControls({
           </Alert>
         )}
 
-        <div className="grid gap-2 border-t border-separator pt-3 sm:grid-cols-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5">
+        <div className="grid gap-2.5 border-t border-separator pt-3 sm:grid-cols-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2.5">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex items-center gap-1.5 text-sm font-medium">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                 <RepeatIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
                 Loop
               </span>
-              <span className="text-xs text-muted-foreground">Repeat track or entire queue.</span>
+              <span className="text-xs text-muted-foreground">
+                Repeat track or entire queue.
+              </span>
             </div>
             <div
               role="radiogroup"
               aria-label="Loop mode"
-              className="inline-flex rounded-md border bg-default/40 p-0.5"
+              className="inline-flex rounded-[3px] border border-separator bg-card p-0.5"
             >
               {LOOP_OPTIONS.map((option) => {
                 const active = loop === option.mode
@@ -143,10 +145,10 @@ export function PlayerControls({
                     disabled={!connected || !hasTrack || loopPending}
                     onClick={() => onSelectLoop(option.mode)}
                     className={cn(
-                      'rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
+                      'rounded-[3px] px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
                       active
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground',
+                        ? 'bg-primary font-semibold text-primary-foreground'
+                        : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
                     )}
                   >
                     {option.label}
@@ -156,9 +158,9 @@ export function PlayerControls({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-[3px] border border-separator bg-secondary/40 px-3 py-2.5">
             <Label htmlFor="music-autoplay-switch" className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                 <SparklesIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
                 Autoplay
               </span>

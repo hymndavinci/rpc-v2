@@ -4,9 +4,8 @@ import { ProgressBar as HeroProgressBar } from '@heroui/react'
 import { cn } from '@/lib/utils'
 
 /*
- * shadcn-compatible Progress backed by HeroUI v3 ProgressBar (size sm =
- * h-1 track, matching the old bar). `value: null` (indeterminate) maps to
- * undefined.
+ * shadcn-compatible Progress backed by HeroUI v3 ProgressBar.
+ * `value: null` (indeterminate) maps to undefined.
  */
 
 function Progress({
@@ -23,12 +22,12 @@ function Progress({
       value={value ?? undefined}
       isIndeterminate={value === null}
       maxValue={max}
-      size="sm"
+      size="md"
       className={cn('w-full', className)}
       {...props}
     >
-      <HeroProgressBar.Track>
-        <HeroProgressBar.Fill />
+      <HeroProgressBar.Track className="h-2 overflow-hidden rounded-[2px] border border-border bg-secondary">
+        <HeroProgressBar.Fill className="rounded-none bg-info" />
       </HeroProgressBar.Track>
     </HeroProgressBar>
   )

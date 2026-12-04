@@ -123,7 +123,7 @@ export function MusicPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-heading text-xl font-semibold tracking-tight">Music</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Music</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Queue tracks and control playback for your active account.
           </p>

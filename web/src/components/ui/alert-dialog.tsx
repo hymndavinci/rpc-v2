@@ -76,7 +76,7 @@ function AlertDialogTrigger({
   }
   return (
     <HeroAlertDialog.Trigger className={className}>
-      <Button>{children}</Button>
+      <Button type="button">{children}</Button>
     </HeroAlertDialog.Trigger>
   )
 }
@@ -104,7 +104,10 @@ function AlertDialogContent({
       <HeroAlertDialog.Container size={size === 'sm' ? 'xs' : 'sm'}>
         <HeroAlertDialog.Dialog
           data-size={size}
-          className={cn('group/alert-dialog-content gap-4 p-4', className)}
+          className={cn(
+            'group/alert-dialog-content gap-4 rounded-[4px] border border-border bg-card p-5 shadow-[0_16px_40px_-12px_rgba(17,19,21,0.22)]',
+            className,
+          )}
         >
           {children}
         </HeroAlertDialog.Dialog>
@@ -137,7 +140,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        '-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-default/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end',
+        '-mx-5 -mb-5 flex flex-col-reverse gap-2 border-t border-separator bg-secondary/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end',
         className,
       )}
       {...props}
@@ -153,7 +156,7 @@ function AlertDialogMedia({
     <div
       data-slot="alert-dialog-media"
       className={cn(
-        'mb-2 inline-flex size-10 items-center justify-center rounded-md bg-default sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*="size-"])]:size-6',
+        'mb-2 inline-flex size-10 items-center justify-center rounded-[4px] border border-border bg-secondary text-foreground sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*="size-"])]:size-5',
         className,
       )}
       {...props}
@@ -168,7 +171,7 @@ function AlertDialogTitle({
   return (
     <HeroAlertDialog.Heading
       className={cn(
-        'font-heading text-base font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
+        'font-sans text-base leading-snug font-semibold tracking-tight text-foreground sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
         className,
       )}
       {...props}
@@ -202,6 +205,7 @@ function AlertDialogAction({
   const close = React.useContext(AlertDialogCloseContext)
   return (
     <Button
+      type={props.type ?? 'button'}
       variant={variant}
       size={size}
       className={className}
@@ -224,6 +228,7 @@ function AlertDialogCancel({
   const close = React.useContext(AlertDialogCloseContext)
   return (
     <Button
+      type={props.type ?? 'button'}
       variant={variant}
       size={size}
       className={className}

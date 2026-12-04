@@ -70,15 +70,15 @@ export function FarmingPage() {
         onValueChange={(next) => setActiveTab(next === 'owo' ? 'owo' : 'fisher')}
         className="space-y-4"
       >
-        <TabsList>
-          <TabsTrigger value="fisher">
+        <TabsList className="w-full sm:w-auto">
+          <TabsTrigger value="fisher" className="px-4 py-2">
             <FishIcon aria-hidden="true" className="size-4" />
-            Virtual Fisher
+            <span>Virtual Fisher</span>
             <TabStatusDot status={fisherStatusPeek.data?.runtime.status} />
           </TabsTrigger>
-          <TabsTrigger value="owo">
+          <TabsTrigger value="owo" className="px-4 py-2">
             <SparklesIcon aria-hidden="true" className="size-4" />
-            OwO Bot
+            <span>OwO Bot</span>
             <TabStatusDot status={owoStatusPeek.data?.runtime.status} />
           </TabsTrigger>
         </TabsList>

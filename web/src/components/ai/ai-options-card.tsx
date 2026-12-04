@@ -52,7 +52,7 @@ export function AiOptionsCard({ config, saving, onChange }: AiOptionsCardProps) 
         <CardDescription>Toggles applied everywhere the assistant is active.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-danger/40 bg-danger-soft/60 p-3">
+        <div className="flex items-center justify-between gap-4 rounded-[3px] border border-destructive/40 bg-destructive/10 p-3">
           <div className="min-w-0">
             <Label htmlFor="ai-global" className="flex flex-col gap-1 text-[13px] text-destructive">
               <span>Global mode</span>
@@ -144,13 +144,13 @@ export function AiOptionsCard({ config, saving, onChange }: AiOptionsCardProps) 
               {config.bannedWords.map((banned) => (
                 <li
                   key={banned}
-                  className="flex items-center gap-1 rounded-md bg-default px-2 py-1 text-xs ring-1 ring-separator"
+                  className="flex items-center gap-1 rounded-[3px] border border-separator bg-secondary px-2 py-0.5 font-mono text-xs font-medium"
                 >
                   {banned}
                   <button
                     type="button"
                     aria-label={`Remove banned word ${banned}`}
-                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-background hover:text-destructive"
+                    className="rounded-[3px] p-0.5 text-muted-foreground transition-colors hover:bg-destructive hover:text-danger-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     disabled={saving}
                     onClick={() =>
                       onChange({

@@ -69,7 +69,7 @@ export function RecorderPage() {
     return (
       <div className="space-y-4" aria-busy="true" aria-label="Loading recorder">
         <PageHeader title="Recorder" />
-        <Skeleton className="h-48 w-full rounded-lg" />
+        <Skeleton className="h-48 w-full rounded-[4px]" />
         <TableSkeleton rows={4} label="Loading recordings" />
       </div>
     )
@@ -134,7 +134,10 @@ export function RecorderPage() {
       />
 
       {!connected && guilds.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-[3px] border border-destructive/40 bg-destructive/8 px-3.5 py-2.5 text-sm font-medium text-destructive"
+        >
           Could not load servers: {apiMessage(guilds.error, 'Please try again.')}
         </p>
       )}

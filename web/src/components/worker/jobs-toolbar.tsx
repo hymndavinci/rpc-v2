@@ -173,14 +173,16 @@ export function JobsToolbar({
 
       {availableTypes.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick type filters">
-          <span className="text-xs text-muted-foreground">Types:</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            Types:
+          </span>
           {availableTypes.map((type) => {
             const active = filters.type === type
             return (
               <Button
                 key={type}
                 type="button"
-                variant={active ? 'default' : 'secondary'}
+                variant={active ? 'default' : 'outline'}
                 size="xs"
                 aria-pressed={active}
                 className="capitalize"

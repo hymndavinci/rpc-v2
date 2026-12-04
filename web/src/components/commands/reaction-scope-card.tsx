@@ -115,19 +115,19 @@ export function ReactionScopeCard({ config, saving, onChange }: ReactionScopeCar
       </CardHeader>
       <CardContent className="space-y-4">
         <section aria-labelledby="reaction-servers-heading" className="space-y-3">
-          <h2 id="reaction-servers-heading" className="flex items-center gap-1.5 text-sm font-medium">
+          <h2 id="reaction-servers-heading" className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
             <GlobeIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             Servers ({config.enabledServers.length})
           </h2>
           {config.enabledServers.length > 0 ? (
-            <ul className="divide-y rounded-lg border">
+            <ul className="divide-y divide-separator rounded-[3px] border border-separator bg-card">
               {config.enabledServers.map((id) => (
                 <li key={id} className="flex items-center gap-2.5 px-3 py-2">
                   <Avatar className="size-6">
                     <AvatarImage src={config.enrichedServers.find((g) => g.id === id)?.icon} alt="" />
-                    <AvatarFallback className="text-[10px]">{guildName(config, id).charAt(0)}</AvatarFallback>
+                    <AvatarFallback className="text-xs">{guildName(config, id).charAt(0)}</AvatarFallback>
                   </Avatar>
-                  <span className="min-w-0 flex-1 truncate text-sm">{guildName(config, id)}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{guildName(config, id)}</span>
                   <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{id}</span>
                   <ConfirmDeleteButton
                     itemLabel={guildName(config, id)}
@@ -147,9 +147,11 @@ export function ReactionScopeCard({ config, saving, onChange }: ReactionScopeCar
           )}
 
           {cachedGuildCount > 0 && (
-            <div className="space-y-2 rounded-lg border bg-default/30 p-3">
+            <div className="space-y-2 rounded-[3px] border border-separator bg-secondary/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium">Quick pick from cached servers</span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  Quick pick from cached servers
+                </span>
                 <div className="relative w-full sm:w-56">
                   <SearchIcon
                     aria-hidden="true"
@@ -184,11 +186,11 @@ export function ReactionScopeCard({ config, saving, onChange }: ReactionScopeCar
                         type="button"
                         disabled={saving}
                         onClick={() => addGuildOption(guild)}
-                        className="flex w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-default disabled:opacity-50"
+                        className="flex w-full items-center gap-2 rounded-[3px] border border-separator bg-card px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                       >
                         <Avatar className="size-5 shrink-0">
                           {guild.icon && <AvatarImage src={guild.icon} alt="" />}
-                          <AvatarFallback className="text-[10px]">
+                          <AvatarFallback className="text-xs">
                             {guild.name.charAt(0).toUpperCase()}
                           </AvatarFallback>
                         </Avatar>
@@ -222,12 +224,12 @@ export function ReactionScopeCard({ config, saving, onChange }: ReactionScopeCar
         <Separator />
 
         <section aria-labelledby="reaction-channels-heading" className="space-y-2">
-          <h2 id="reaction-channels-heading" className="flex items-center gap-1.5 text-sm font-medium">
+          <h2 id="reaction-channels-heading" className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
             <HashIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             Channels ({config.enabledChannels.length})
           </h2>
           {config.enabledChannels.length > 0 ? (
-            <ul className="divide-y rounded-lg border">
+            <ul className="divide-y divide-separator rounded-[3px] border border-separator bg-card">
               {config.enabledChannels.map((id) => {
                 const info = channelInfo(config, id)
                 return (

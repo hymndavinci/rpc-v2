@@ -16,9 +16,13 @@ import { cn } from '@/lib/utils'
  * Select placeholder).
  */
 
-const TabsVariantContext = React.createContext<
-  (variant: 'default' | 'line') => void
->(() => {})
+const TabsVariantContext = React.createContext<{
+  variant: 'default' | 'line'
+  setVariant: (variant: 'default' | 'line') => void
+}>({
+  variant: 'default',
+  setVariant: () => {},
+})
 
 function Tabs({
   className,
@@ -36,9 +40,10 @@ function Tabs({
   children?: React.ReactNode
 }) {
   const [variant, setVariant] = React.useState<'default' | 'line'>('default')
+  const contextValue = React.useMemo(() => ({ variant, setVariant }), [variant])
 
   return (
-    <TabsVariantContext.Provider value={setVariant}>
+    <TabsVariantContext.Provider value={contextValue}>
       <HeroTabs
         orientation={orientation}
         variant={variant === 'line' ? 'secondary' : 'primary'}
@@ -60,15 +65,24 @@ function TabsList({
   variant = 'default',
   children,
 }: React.ComponentProps<'div'> & { variant?: 'default' | 'line' }) {
-  const setVariant = React.useContext(TabsVariantContext)
+  const { setVariant } = React.useContext(TabsVariantContext)
   React.useLayoutEffect(() => {
     setVariant(variant ?? 'default')
     return () => setVariant('default')
   }, [variant, setVariant])
 
   return (
-    <HeroTabs.ListContainer className={className}>
-      <HeroTabs.List>{children}</HeroTabs.List>
+    <HeroTabs.ListContainer
+      className={cn(
+        variant === 'line'
+          ? 'rounded-none border-b border-border bg-transparent'
+          : 'rounded-[4px] border border-border bg-secondary p-0.5 shadow-none',
+        className,
+      )}
+    >
+      <HeroTabs.List className="gap-1 p-0">
+        {children}
+      </HeroTabs.List>
     </HeroTabs.ListContainer>
   )
 }
@@ -84,6 +98,8 @@ function TabsTrigger({
   disabled?: boolean
   children?: React.ReactNode
 }) {
+  const { variant } = React.useContext(TabsVariantContext)
+
   return (
     <HeroTabs.Tab
       id={value}
@@ -91,13 +107,25 @@ function TabsTrigger({
       // shadcn TabsTrigger is inline-flex with a gap between icon/text/badge;
       // HeroUI's Tab has no gap, so children butt together (Queue icon touched
       // the "Q" in Music). Restore the gap here for all adapter consumers.
-      className={cn('inline-flex items-center gap-1.5', className)}
+      className={cn(
+        'inline-flex items-center gap-1.5 font-sans text-xs font-medium tracking-normal transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[focus-visible=true]:outline-2 data-[focus-visible=true]:outline-offset-1 data-[focus-visible=true]:outline-ring',
+        variant === 'line'
+          ? 'rounded-none text-muted-foreground hover:text-foreground data-[selected=true]:font-semibold data-[selected=true]:text-foreground'
+          : 'rounded-[3px] text-muted-foreground hover:text-foreground data-[selected=true]:bg-card data-[selected=true]:font-semibold data-[selected=true]:text-foreground data-[selected=true]:shadow-xs',
+        className,
+      )}
     >
       {/* Per HeroUI v3 docs, the Indicator lives INSIDE each Tab (it reads
           isSelected from the Tab's SelectionIndicatorContext). As a direct
           child of List it throws: <SharedElement> needs the TabList's
           SharedElementTransition scope AND the Tab's selection context. */}
-      <HeroTabs.Indicator />
+      <HeroTabs.Indicator
+        className={
+          variant === 'line'
+            ? 'h-[2px] rounded-none bg-foreground shadow-none'
+            : 'rounded-[3px] bg-transparent shadow-none'
+        }
+      />
       {children}
     </HeroTabs.Tab>
   )
@@ -112,7 +140,10 @@ function TabsContent({
   return (
     <HeroTabs.Panel
       id={value}
-      className={cn('flex-1 text-sm outline-none', className)}
+      className={cn(
+        'flex-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        className,
+      )}
       {...props}
     >
       {children}
