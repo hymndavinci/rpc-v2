@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 /*
  * shadcn-compatible ScrollArea backed by HeroUI v3 ScrollShadow + native
  * overflow (ScrollShadow only adds the fade affordance; the consumer sets
- * overflow). ScrollBar is a no-op — the native scrollbar is used.
+ * overflow). Uses the native scrollbar.
  */
 
 function ScrollArea({
@@ -25,11 +25,4 @@ function ScrollArea({
   )
 }
 
-function ScrollBar(_props: {
-  className?: string
-  orientation?: 'horizontal' | 'vertical'
-}) {
-  return null
-}
-
-export { ScrollArea, ScrollBar }
+export { ScrollArea }

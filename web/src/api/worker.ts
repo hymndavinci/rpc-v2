@@ -7,13 +7,13 @@ const JOBS_POLL_MS = 4_000
 const JOB_DETAIL_POLL_MS = 2_000
 const ACTIVE_JOB_STATUSES = new Set(['queued', 'processing'])
 
-export interface WorkerQueueStats {
+interface WorkerQueueStats {
   active?: number
   maxConcurrent?: number
   waiting?: number
 }
 
-export interface WorkerHealthData {
+interface WorkerHealthData {
   status?: string
   uptime?: number
   queue?: WorkerQueueStats
@@ -21,7 +21,7 @@ export interface WorkerHealthData {
   memory?: { rssMb?: number }
 }
 
-export type WorkerHealthState =
+type WorkerHealthState =
   | { state: 'healthy'; data: WorkerHealthData }
   | { state: 'unconfigured'; message: string }
   | { state: 'down'; message: string }
@@ -74,7 +74,7 @@ export function useWorkerHealth() {
   })
 }
 
-export function jobsQueryString(filters: WorkerJobFilters): string {
+function jobsQueryString(filters: WorkerJobFilters): string {
   const params = new URLSearchParams()
   if (filters.status) params.set('status', filters.status)
   if (filters.type) params.set('type', filters.type)

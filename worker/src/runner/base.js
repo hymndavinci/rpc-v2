@@ -11,8 +11,6 @@ const QRCode       = require('qrcode');
 const whoisJson    = require('whois-json');
 const ffmpegStatic = require('ffmpeg-static');
 
-const PROJECT_ROOT = path.resolve(__dirname, '..', '..', '..');
-
 let _chromium = null;
 function getChromium() {
     if (!_chromium) _chromium = require('playwright').chromium;
@@ -80,7 +78,7 @@ const Tesseract = makeLazyModuleProxy(getTesseract);
 
 const cfg   = require('../config');
 const store = require('../jobStore');
-const { isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup } = require('../urlGuard');
+const { isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup } = require('../urlGuard');
 const { signFileUrl } = require('../fileAuth');
 
 // URL file hasil job, bertanda tangan (#11): /worker-api/files kini butuh
@@ -404,4 +402,4 @@ function runCommand(jobId, command, args, cwd) {
     });
 }
 
-module.exports = { PROJECT_ROOT, spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, createPinnedLookup, fileUrl, fileSizeMb, validHttpUrl, tempFile, resolveFfmpegCommand, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, killProcessTree, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };
+module.exports = { spawn, pipeline, fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, getChromium, getCheerio, getSharp, getTesseract, getYtdl, whoisJson, ffmpegStatic, cfg, store, isSafeHttpUrlSync, assertPublicHttpUrl, assertPublicHostname, safeDnsLookup, fileUrl, fileSizeMb, validHttpUrl, tempFile, resolveFfmpegCommand, isYouTubeUrl, requireYtdlFallback, streamToFile, bestThumbnail, getYoutubeInfo, youtubeMetadata, youtubeVideoDownload, youtubeAudioDownload, killProcessTree, runCommand, getSharedBrowser, acquireBrowser, closeSharedBrowser, isSharedBrowserEnabled };

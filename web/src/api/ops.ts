@@ -2,33 +2,33 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api, queryRetry } from './client'
 
-export interface SysinfoCpu {
+interface SysinfoCpu {
   brand?: string
   cores?: number
   usage?: number
 }
 
-export interface SysinfoRam {
+interface SysinfoRam {
   total?: number
   used?: number
   free?: number
   percent?: number
 }
 
-export interface SysinfoDisk {
+interface SysinfoDisk {
   total?: number
   used?: number
   free?: number
   percent?: number
 }
 
-export interface SysinfoOs {
+interface SysinfoOs {
   platform?: string
   distro?: string
   uptime?: number
 }
 
-export interface Sysinfo {
+interface Sysinfo {
   cpu?: SysinfoCpu
   ram?: SysinfoRam
   disk?: SysinfoDisk
@@ -50,12 +50,12 @@ export interface BackupItem {
 export type BackupMode = 'full' | 'core'
 export type BackupFormat = 'tar.gz' | 'zip'
 
-export interface CreateBackupOptions {
+interface CreateBackupOptions {
   mode?: BackupMode
   format?: BackupFormat
 }
 
-export interface CreatedBackup {
+interface CreatedBackup {
   name: string
   size?: number
   sizeHuman?: string
@@ -86,7 +86,7 @@ export interface OpsStatus {
   env?: { settings?: EnvSetting[] }
 }
 
-export interface DebugRuntime {
+interface DebugRuntime {
   node?: string
   pid?: number
   uptime?: number
@@ -94,7 +94,7 @@ export interface DebugRuntime {
   memory?: Record<string, number>
 }
 
-export interface DebugRoutes {
+interface DebugRoutes {
   count?: number
   routes?: Array<{ methods?: string[]; path?: string }>
 }

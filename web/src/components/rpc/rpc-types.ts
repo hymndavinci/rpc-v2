@@ -93,7 +93,7 @@ export function timeUnitToMs(value: string, unit: RpcTimeUnit): number {
 }
 
 /** Inverse of `timeUnitToMs`, matching the legacy load decomposition. */
-export function msToTimeUnit(ms: number): { value: string; unit: RpcTimeUnit } {
+function msToTimeUnit(ms: number): { value: string; unit: RpcTimeUnit } {
   if (!Number.isFinite(ms) || ms <= 0) return { value: '', unit: 'none' }
   if (ms >= MS_PER_MINUTE * 60 * 24 && ms % (MS_PER_MINUTE * 60 * 24) === 0) {
     return { value: String(ms / (MS_PER_MINUTE * 60 * 24)), unit: 'day' }

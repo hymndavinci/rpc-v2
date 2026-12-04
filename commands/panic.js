@@ -58,7 +58,7 @@ async function workerCleanup() {
 module.exports = {
   name: 'panic',
   description: 'Emergency cleanup + system diagnostic',
-  async execute(message, args, client) {
+  async execute(message, args, _client) {
     const dry = args.includes('--dry') || args.includes('dry');
     const status = await message.channel.send(`\`\`\`⚠️ PANIC MODE ${dry ? '(dry run)' : ''}: checking system...\`\`\``);
 

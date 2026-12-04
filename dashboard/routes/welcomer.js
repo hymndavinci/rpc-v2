@@ -7,7 +7,7 @@ function isValidGuildId(guildId) {
     return typeof guildId === 'string' && !FORBIDDEN_KEYS.has(guildId) && DISCORD_SNOWFLAKE_RE.test(guildId);
 }
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     app.get('/api/welcomer', async (req, res) => {
         try {
             const welcomerManager = require('../../commands/welcomerManager');

@@ -7,7 +7,7 @@ export function aiConfigQueryKey(accountIndex: number | null) {
 
 export type AiModelType = 'slow' | 'fast'
 
-export interface FreeWillChannel {
+interface FreeWillChannel {
   id: string
   delay: number
 }
@@ -140,7 +140,7 @@ export async function fetchAi(options?: ApiRequestOptions): Promise<AiData> {
 }
 
 /** POST /api/ai persists the request body verbatim via `saveData(req.body)`. */
-export function buildAiSaveBody(data: Pick<AiData, 'config' | 'extra'>): Record<string, unknown> {
+function buildAiSaveBody(data: Pick<AiData, 'config' | 'extra'>): Record<string, unknown> {
   return { ...data.extra, ...data.config }
 }
 

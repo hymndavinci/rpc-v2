@@ -1,8 +1,8 @@
 function extractVideoId(link) {
     try {
         const patterns = [
-            /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i,
-            /youtube\.com\/shorts\/([^"&?\/\s]{11})/i
+            /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/i,
+            /youtube\.com\/shorts\/([^"&?/\s]{11})/i
         ];
 
         for (const pattern of patterns) {

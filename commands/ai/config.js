@@ -30,7 +30,7 @@ const DEFAULT_CONFIG = {
 const configStore = getStore(CONFIG_PATH, {
     defaultValue: () => ({ ...DEFAULT_CONFIG }),
     indent: 4,
-    normalize: (data) => ({ ...DEFAULT_CONFIG, ...(data || {}) }),
+    normalize: (data) => ({ ...DEFAULT_CONFIG, ...data }),
     onError: (e) => console.error('[AI Manager] Failed to load config, using defaults:', e.message),
 });
 

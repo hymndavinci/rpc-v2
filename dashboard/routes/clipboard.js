@@ -2,7 +2,7 @@
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     app.get('/api/clipboard', (req, res) => {
         const clipboardManager = require('../../commands/clipboardManager');
         res.json(clipboardManager.loadData());

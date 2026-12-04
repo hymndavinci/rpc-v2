@@ -3,15 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 import { api, createQueryRetry, type ApiRequestOptions } from './client'
 import { asNumber, asRecord, asString, optionalString } from './normalize'
 
-export const LIVE_SUMMARY_POLL_ACTIVE_MS = 5_000
-export const LIVE_SUMMARY_POLL_IDLE_MS = 15_000
-export const LIVE_SUMMARY_POLL_HIDDEN_MS = 30_000
+const LIVE_SUMMARY_POLL_ACTIVE_MS = 5_000
+const LIVE_SUMMARY_POLL_IDLE_MS = 15_000
+const LIVE_SUMMARY_POLL_HIDDEN_MS = 30_000
 
 export function liveSummaryQueryKey(accountIndex: number | null) {
   return ['live-summary', accountIndex] as const
 }
 
-export interface LiveSummaryStream {
+interface LiveSummaryStream {
   isRunning: boolean
   status: string
   guildName: string
@@ -20,13 +20,13 @@ export interface LiveSummaryStream {
   configured: boolean
 }
 
-export interface LiveSummaryAfk {
+interface LiveSummaryAfk {
   isOn: boolean
   reason: string
   logsEnabled: boolean
 }
 
-export interface LiveSummaryMusic {
+interface LiveSummaryMusic {
   isPlaying: boolean
   paused: boolean
   isConnectedToVoice: boolean
@@ -35,11 +35,11 @@ export interface LiveSummaryMusic {
   activeGuildId: string | null
 }
 
-export interface LiveSummaryQuest {
+interface LiveSummaryQuest {
   isRunning: boolean
 }
 
-export interface LiveSummaryWorker {
+interface LiveSummaryWorker {
   slim: boolean
 }
 
@@ -103,7 +103,7 @@ function isLiveSummaryActive(data: LiveSummary | undefined): boolean {
   )
 }
 
-export async function fetchLiveSummary(options?: ApiRequestOptions): Promise<LiveSummary> {
+async function fetchLiveSummary(options?: ApiRequestOptions): Promise<LiveSummary> {
   return normalizeLiveSummary(
     await api.get<unknown>('/api/live-summary', { signal: options?.signal }),
   )

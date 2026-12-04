@@ -2,7 +2,7 @@ const { getBuffer } = require('../utils/ourinHttp');
 const { uploadMany, formatMirrorResult, safeName } = require('../utils/mirrorUtils');
 const { wait, fail, usage } = require('../utils/commandPretty');
 module.exports = { name:'tourl', aliases:['upload','imgurl'], description:'Upload attachment ke mirror URL', autoDeleteInput:true,
-  async execute(message,args=[]){
+  async execute(message, _args = []){
     let att=message.attachments?.first?.();
     if(!att && message.reference?.messageId){ const ref=await message.channel.messages.fetch(message.reference.messageId).catch(()=>null); att=ref?.attachments?.first?.(); }
     if(!att?.url) return message.channel.send(usage('.tourl', 'reply/kirim file lalu .tourl'));

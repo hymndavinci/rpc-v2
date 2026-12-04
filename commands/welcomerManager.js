@@ -73,8 +73,8 @@ async function renderWelcomeCard(member, setup) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const cleanGuild = member.guild.name.replace(/[^\x00-\x7F]/g, '').trim() || 'Server';
-    let cleanUser = member.user.username.replace(/[^\x00-\x7F]/g, '').trim() || 'User';
+    const cleanGuild = member.guild.name.replace(/[^\p{ASCII}]/gu, '').trim() || 'Server';
+    let cleanUser = member.user.username.replace(/[^\p{ASCII}]/gu, '').trim() || 'User';
 
     if (member.user.discriminator && member.user.discriminator !== '0') {
         cleanUser += `#${member.user.discriminator}`;

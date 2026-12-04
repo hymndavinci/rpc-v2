@@ -53,8 +53,3 @@ export function useTheme(): Theme {
     () => 'light',
   )
 }
-
-/** Stored theme preference ('light' | 'dark' | 'system'). */
-export function useThemePreference(): ThemePreference {
-  return useSyncExternalStore(subscribe, getStoredThemePreference, () => 'system')
-}

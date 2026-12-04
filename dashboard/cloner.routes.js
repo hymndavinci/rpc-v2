@@ -1,4 +1,4 @@
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- SERVER CLONER ROUTES ---
 
     // In-memory state for Cloner, PER-AKUN (key: accountIndex dari auth guard).
@@ -91,14 +91,14 @@ module.exports = (app, ctx = {}) => {
                     emojisCount: targetEmojis
                 },
                 willDelete: {
-                    roles: !!options.deleteRoles ? targetRoles : 0,
-                    channels: !!options.deleteChannels ? targetChannels : 0,
-                    emojis: !!options.deleteEmojis ? targetEmojis : 0
+                    roles: options.deleteRoles ? targetRoles : 0,
+                    channels: options.deleteChannels ? targetChannels : 0,
+                    emojis: options.deleteEmojis ? targetEmojis : 0
                 },
                 willClone: {
-                    roles: !!options.cloneRoles ? sourceRoles : 0,
-                    channels: !!options.cloneChannels ? sourceChannels : 0,
-                    emojis: !!options.cloneEmojis ? sourceEmojis : 0
+                    roles: options.cloneRoles ? sourceRoles : 0,
+                    channels: options.cloneChannels ? sourceChannels : 0,
+                    emojis: options.cloneEmojis ? sourceEmojis : 0
                 }
             });
         } catch (e) {

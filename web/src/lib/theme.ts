@@ -4,7 +4,7 @@ const LEGACY_STORAGE_KEY = 'hymn_theme'
 export type Theme = 'light' | 'dark'
 export type ThemePreference = 'light' | 'dark' | 'system'
 
-export function getSystemTheme(): Theme {
+function getSystemTheme(): Theme {
   if (typeof window === 'undefined' || !window.matchMedia) return 'light'
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
@@ -21,10 +21,6 @@ export function getStoredThemePreference(): ThemePreference {
 
 export function resolveTheme(preference: ThemePreference = getStoredThemePreference()): Theme {
   return preference === 'system' ? getSystemTheme() : preference
-}
-
-export function getStoredTheme(): Theme {
-  return resolveTheme(getStoredThemePreference())
 }
 
 export function applyThemeClass(preference: ThemePreference = getStoredThemePreference()): Theme {

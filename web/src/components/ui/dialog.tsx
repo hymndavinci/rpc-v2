@@ -79,10 +79,6 @@ function DialogTrigger({
   )
 }
 
-function DialogPortal({ children }: { children?: React.ReactNode }) {
-  return <>{children}</>
-}
-
 function DialogClose({
   asChild = false,
   onClick,
@@ -114,10 +110,6 @@ function DialogClose({
       {children}
     </Button>
   )
-}
-
-function DialogOverlay() {
-  return null
 }
 
 function DialogContent({
@@ -216,8 +208,6 @@ export {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogOverlay,
-  DialogPortal,
   DialogTitle,
   DialogTrigger,
 }

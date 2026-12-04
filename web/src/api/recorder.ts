@@ -129,7 +129,7 @@ export function downloadRecordingUrl(filename: string): string {
   return `/api/recorder/download?filename=${encodeURIComponent(filename)}`
 }
 
-export type RecorderActionPath =
+type RecorderActionPath =
   | 'join'
   | 'leave'
   | 'mute'

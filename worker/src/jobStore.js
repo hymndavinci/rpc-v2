@@ -212,7 +212,6 @@ function registerAbortController(jobId, controller) {
     return controller;
 }
 function unregisterAbortController(jobId) { abortControllers.delete(jobId); }
-function getAbortController(jobId)        { return abortControllers.get(jobId) || null; }
 function getAbortSignal(jobId)            { return abortControllers.get(jobId)?.signal; }
 
 function registerJobTimeout(jobId, timer) {
@@ -247,7 +246,6 @@ const browsers = new Map(); // Map<jobId, { close: () => Promise }>
 
 function registerBrowser(jobId, closable) { if (closable) browsers.set(jobId, closable); }
 function unregisterBrowser(jobId)         { browsers.delete(jobId); }
-function getBrowser(jobId)                { return browsers.get(jobId) || null; }
 async function closeBrowser(jobId) {
     const target = browsers.get(jobId);
     browsers.delete(jobId);
@@ -339,9 +337,9 @@ async function stopAll() {
 module.exports = {
     create, get, getAll, patch, addLog, remove,
     registerProcess, unregisterProcess, getProcess, killProcess, killProcessTree,
-    registerAbortController, unregisterAbortController, getAbortController, getAbortSignal, abortJob,
+    registerAbortController, unregisterAbortController, getAbortSignal, abortJob,
     registerJobTimeout, clearJobTimeout,
-    registerBrowser, unregisterBrowser, getBrowser, closeBrowser,
+    registerBrowser, unregisterBrowser, closeBrowser,
     stopAll,
     flushSnapshot, scheduleSnapshot,
     dequeue, removeFromQueue, queueLength, incActive, decActive, getActive,

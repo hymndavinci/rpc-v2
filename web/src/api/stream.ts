@@ -10,8 +10,8 @@ import {
   optionalString,
 } from './normalize'
 
-export const STREAM_POLL_ACTIVE_MS = 3_000
-export const STREAM_POLL_HIDDEN_MS = 8_000
+const STREAM_POLL_ACTIVE_MS = 3_000
+const STREAM_POLL_HIDDEN_MS = 8_000
 
 export const streamKeys = {
   status: (accountIndex: number | null) => ['stream', 'status', accountIndex] as const,
@@ -21,7 +21,7 @@ export const streamKeys = {
   videos: ['stream', 'videos'] as const,
 }
 
-export interface StreamVideoItem {
+interface StreamVideoItem {
   filename: string
   name: string
   path: string
@@ -30,7 +30,7 @@ export interface StreamVideoItem {
   isDefault: boolean
 }
 
-export interface StreamVideosResponse {
+interface StreamVideosResponse {
   maxUploadMb: number
   videos: StreamVideoItem[]
 }
@@ -94,19 +94,19 @@ export interface StreamStatusData {
   logs: string[]
 }
 
-export interface StreamGuildOption {
+interface StreamGuildOption {
   id: string
   name: string
   iconUrl: string | null
 }
 
-export interface StreamChannelOption {
+interface StreamChannelOption {
   id: string
   name: string
   type: string | number
 }
 
-export const DEFAULT_STREAM_PRESETS: StreamPreset[] = [
+const DEFAULT_STREAM_PRESETS: StreamPreset[] = [
   {
     id: 'ultra-light',
     label: 'Ultra-Light (320×180 · 2 FPS · ~40 kbps)',
@@ -184,7 +184,7 @@ function normalizeConfig(raw: unknown): StreamConfig {
   }
 }
 
-export function normalizeStreamStatus(raw: unknown): StreamStatusData {
+function normalizeStreamStatus(raw: unknown): StreamStatusData {
   const rec = asRecord(raw)
   const parsedPresets = Array.isArray(rec.presets)
     ? rec.presets.map(normalizePreset).filter((item): item is StreamPreset => item !== null)
@@ -238,7 +238,7 @@ function normalizeChannel(raw: unknown): StreamChannelOption | null {
   }
 }
 
-export async function fetchStreamStatus(
+async function fetchStreamStatus(
   options?: ApiRequestOptions,
 ): Promise<StreamStatusData> {
   return normalizeStreamStatus(
@@ -261,7 +261,7 @@ export function useStreamStatus(pollHidden: boolean, accountIndex: number | null
   })
 }
 
-export async function fetchStreamGuilds(
+async function fetchStreamGuilds(
   options?: ApiRequestOptions,
 ): Promise<StreamGuildOption[]> {
   const rec = asRecord(await api.get<unknown>('/api/stream/guilds', { signal: options?.signal }))
@@ -278,7 +278,7 @@ export function useStreamGuilds(accountIndex: number | null) {
   })
 }
 
-export async function fetchStreamChannels(
+async function fetchStreamChannels(
   guildId: string,
   options?: ApiRequestOptions,
 ): Promise<StreamChannelOption[]> {
@@ -337,7 +337,7 @@ function normalizeVideo(raw: unknown): StreamVideoItem | null {
   }
 }
 
-export async function fetchStreamVideos(
+async function fetchStreamVideos(
   options?: ApiRequestOptions,
 ): Promise<StreamVideosResponse> {
   const rec = asRecord(await api.get<unknown>('/api/stream/videos', { signal: options?.signal }))

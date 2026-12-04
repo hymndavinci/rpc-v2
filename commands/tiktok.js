@@ -1,4 +1,4 @@
-const { sendRemoteFile, sendRemoteFilesBatch, sendRemoteVideoRaw, pickExt, argsFrom } = require('../utils/ourinHttp');
+const { sendRemoteFilesBatch, sendRemoteVideoRaw, pickExt, argsFrom } = require('../utils/ourinHttp');
 const { tiktokDownloadAll, isTikTokUrl } = require('../utils/tiktokDownloader');
 const { ok, wait, fail, usage } = require('../utils/commandPretty');
 

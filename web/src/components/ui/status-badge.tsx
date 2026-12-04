@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 
 export type StatusTone = 'online' | 'idle' | 'dnd' | 'offline' | 'info'
 
-export interface StatusPillProps extends Omit<React.ComponentProps<'span'>, 'children'> {
+interface StatusPillProps extends Omit<React.ComponentProps<'span'>, 'children'> {
   tone: StatusTone
   label: string
   pulse?: boolean
@@ -70,4 +70,4 @@ function StatusPill({
   )
 }
 
-export { StatusPill, StatusPill as SemanticStatusBadge }
+export { StatusPill }

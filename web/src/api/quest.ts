@@ -4,11 +4,9 @@ import { api, createQueryRetry, type ApiRequestOptions } from './client'
 import { asRecord, asStringList, asTrimmedString, optionalNumber } from './normalize'
 
 /**
- * Legacy paths on purpose: the quest router registers these without the
- * `/api` prefix and the dashboard must keep calling them verbatim.
+ * Legacy path on purpose: the quest router registers this without the
+ * `/api` prefix and the dashboard must keep calling it verbatim.
  */
-const START_ALL_PATH = '/quest/start-all'
-const STOP_ALL_PATH = '/quest/stop-all'
 const CLEAR_LOGS_PATH = '/quest/clear-logs'
 
 /** Per-active-account endpoints (no body required). */
@@ -23,9 +21,9 @@ const POLL_ACTIVE_MS = 3_000
 const POLL_IDLE_MS = 12_000
 const POLL_HIDDEN_MS = 10_000
 
-export type QuestCardStatus = 'active' | 'completed' | 'failed' | 'unknown'
+type QuestCardStatus = 'active' | 'completed' | 'failed' | 'unknown'
 
-export interface QuestProgress {
+interface QuestProgress {
   current: number
   target: number
   percent: number
@@ -142,7 +140,7 @@ function normalizeQuestStatus(raw: unknown): QuestStatusData {
   }
 }
 
-export async function fetchQuestStatus(options?: ApiRequestOptions): Promise<QuestStatusData> {
+async function fetchQuestStatus(options?: ApiRequestOptions): Promise<QuestStatusData> {
   return normalizeQuestStatus(await api.get('/api/quests', { signal: options?.signal }))
 }
 
@@ -161,14 +159,6 @@ export function useQuestStatus(pollHidden: boolean, accountIndex: number | null)
     refetchIntervalInBackground: true,
     retry: createQueryRetry(1),
   })
-}
-
-export function startAllQuests() {
-  return api.post(START_ALL_PATH)
-}
-
-export function stopAllQuests() {
-  return api.post(STOP_ALL_PATH)
 }
 
 export function clearQuestLogs() {

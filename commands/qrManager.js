@@ -1,6 +1,4 @@
-const fs = require('fs');
 const path = require('path');
-const { fetch } = require('undici');
 const { getStore } = require('../utils/jsonStore');
 
 const qrPath = path.join(__dirname, '..', 'data', 'qr.json');

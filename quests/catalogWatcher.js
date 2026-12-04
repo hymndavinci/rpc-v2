@@ -34,10 +34,6 @@ function numberEnv(name, fallback, min, max) {
     return Math.min(max, Math.max(min, raw));
 }
 
-function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
-
 function normalizeQuestName(name = '') {
     return String(name)
         .replace(/[™®©]/g, '')
@@ -163,7 +159,7 @@ function extractCatalogQuests(html) {
     return quests;
 }
 
-async function fetchCatalogQuests(logger = console.log) {
+async function fetchCatalogQuests(_logger = console.log) {
     const timeoutMs = numberEnv('QUEST_WATCHER_TIMEOUT_MS', 15000, 5000, 60000);
     const maxBytes = numberEnv('QUEST_WATCHER_MAX_HTML_BYTES', 5_000_000, 250_000, 8_000_000);
     const controller = new AbortController();

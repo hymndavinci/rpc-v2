@@ -469,7 +469,7 @@ router.get('/jobs', requireAuth, (req, res) => {
     // job beserta log-nya — payload MB-an tiap poll 4 dtk). Log tidak
     // disertakan di list; klien yang butuh log memakai GET /jobs/:id.
     const clampedLimit = Math.max(1, Math.min(100, Number(limit) || 100));
-    list = list.slice(0, clampedLimit).map(({ logs, ...job }) => job);
+    list = list.slice(0, clampedLimit).map(({ logs: _logs, ...job }) => job);
     res.json({ success: true, count: list.length, jobs: list });
 });
 

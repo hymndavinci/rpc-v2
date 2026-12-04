@@ -45,11 +45,6 @@ function loadData() {
     return store.get();
 }
 
-function saveData(data) {
-    ensureDataDir();
-    store.set(data);
-}
-
 // ─── Check Logic ──────────────────────────────────────────────────────────────
 
 async function checkMonitor(monitor) {

@@ -1,7 +1,7 @@
 import type { PresenceStatus } from '@/api/home'
 import type { StatusTone } from '@/components/ui/status-badge'
 
-export interface StatusMeta {
+interface StatusMeta {
   label: string
   tone: StatusTone
   dotClassName: string

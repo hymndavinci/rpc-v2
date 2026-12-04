@@ -1290,7 +1290,7 @@ function setSelfMuteDirect(client, guildId, muted = undefined) {
         err.statusCode = 400;
         throw err;
     }
-    const nextMuted = typeof muted === 'boolean' ? muted : !Boolean(conn.joinConfig?.selfMute);
+    const nextMuted = typeof muted === 'boolean' ? muted : !conn.joinConfig?.selfMute;
     const ok = typeof conn.rejoin === 'function'
         ? conn.rejoin({ selfMute: nextMuted, selfDeaf: false })
         : false;

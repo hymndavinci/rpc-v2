@@ -1,7 +1,7 @@
 import { ApiError } from '@/api/client'
 
-export const NETWORK_ERROR_MESSAGE = 'Could not reach the server. Please try again.'
-export const TIMEOUT_ERROR_MESSAGE = 'The request timed out. Please try again.'
+const NETWORK_ERROR_MESSAGE = 'Could not reach the server. Please try again.'
+const TIMEOUT_ERROR_MESSAGE = 'The request timed out. Please try again.'
 
 function isNetworkError(error: unknown): boolean {
   if (!(error instanceof Error)) return false

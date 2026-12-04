@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Select as HeroSelect, ListBox, Header } from '@heroui/react'
+import { Select as HeroSelect, ListBox } from '@heroui/react'
 
 import { cn } from '@/lib/utils'
 
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
  * while shadcn puts it on SelectValue — SelectValue registers it through
  * context (useLayoutEffect, so no placeholder flash).
  * SelectItem -> ListBox.Item (id = value, textValue derived from children
- * for typeahead), SelectGroup -> ListBox.Section, SelectLabel -> Header.
+ * for typeahead).
  */
 
 const SelectPlaceholderContext = React.createContext<
@@ -77,15 +77,6 @@ function Select({
         {children}
       </HeroSelect>
     </SelectPlaceholderContext.Provider>
-  )
-}
-
-function SelectGroup({
-  className,
-  ...props
-}: React.ComponentProps<'div'>) {
-  return (
-    <ListBox.Section className={cn('scroll-my-1 p-1', className)} {...props} />
   )
 }
 
@@ -159,18 +150,6 @@ function SelectContent({
   )
 }
 
-function SelectLabel({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <Header
-      className={cn(
-        'px-2 py-1 font-sans text-xs font-semibold text-muted-foreground',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
 function SelectItem({
   className,
   children,
@@ -200,28 +179,10 @@ function SelectItem({
   )
 }
 
-// Unused outside ui/select.tsx itself (verified) — kept as API-compatible no-ops.
-function SelectSeparator(_props: React.ComponentProps<'div'>) {
-  return null
-}
-
-function SelectScrollUpButton(_props: React.ComponentProps<'div'>) {
-  return null
-}
-
-function SelectScrollDownButton(_props: React.ComponentProps<'div'>) {
-  return null
-}
-
 export {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
-  SelectScrollDownButton,
-  SelectScrollUpButton,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 }

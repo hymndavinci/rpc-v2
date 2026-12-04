@@ -98,7 +98,7 @@ const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
 //   - LOW_MEMORY_MODE dipaksa aktif (cache limits + sweeper agresif)
 //   - boot.js tidak mengunduh browser Chromium (~280MB storage)
 //   - dashboard tidak memasang embedded worker lokal (job SS via worker eksternal)
-const { SLIM_MODE, LOW_MEMORY_MODE } = config;
+const { LOW_MEMORY_MODE } = config;
 
 function envList(name) {
     return String(process.env[name] || '')
@@ -282,8 +282,8 @@ function startClient(token, index) {
     }
 
     client.once('ready', () => {
-        if (client._hymnReadyInitialized) return;
-        client._hymnReadyInitialized = true;
+        if (client._bjcReadyInitialized) return;
+        client._bjcReadyInitialized = true;
         console.log(`[Akun ${index}] Logged in as ${client.user.tag}`);
         console.log(`[Akun ${index}] User ID: ${client.user.id}`);
         console.log(`[Akun ${index}] bunnyjellycat is ready!`);
@@ -566,7 +566,7 @@ const EXIT_ON_FATAL = ['1', 'true', 'yes', 'on'].includes(
 );
 let _fatalExiting = false;
 
-function handleFatal(kind, error) {
+function handleFatal(kind, _error) {
     if (_fatalExiting) return;
     if (!EXIT_ON_FATAL) {
         console.error(`[Anti-Crash] ${kind} — proses dibiarkan hidup (EXIT_ON_FATAL tidak aktif). Aktifkan restart Pterodactyl lalu set EXIT_ON_FATAL=1 agar bot exit & restart saat fatal.`);
@@ -758,7 +758,7 @@ function handleSignalShutdown(signal) {
 process.on('SIGINT', () => handleSignalShutdown('SIGINT'));
 process.on('SIGTERM', () => handleSignalShutdown('SIGTERM'));
 
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason, _promise) => {
     console.error('[Anti-Crash] Unhandled Promise Rejection:\n', reason);
     handleFatal('Unhandled Promise Rejection', reason);
 });

@@ -22,7 +22,7 @@ import {
   Wrench,
 } from 'lucide-react'
 
-export type NavGroupId = 'presence' | 'automation' | 'system'
+type NavGroupId = 'presence' | 'automation' | 'system'
 
 export interface NavItem {
   title: string
@@ -34,7 +34,7 @@ export interface NavItem {
   children?: NavItem[]
 }
 
-export interface NavGroup {
+interface NavGroup {
   id: NavGroupId
   label: string
   items: NavItem[]
@@ -213,11 +213,6 @@ const FLAT_ITEMS: Map<string, NavItem> = (() => {
   }
   return map
 })()
-
-/** Exact-path lookup over every nav entry (top level and children). */
-export function findNavItem(path: string): NavItem | undefined {
-  return FLAT_ITEMS.get(path)
-}
 
 /**
  * Longest-prefix match used to label the topbar for nested routes

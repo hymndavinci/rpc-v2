@@ -3,7 +3,7 @@
 // (channelName/guildName per jadwal, #31b) dan pola storage per-akun.
 const { getRequestAccountIndex } = require('./commands-shared');
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- Auto Msg Routes ---
     // Storage PER-AKUN (auto_msg_<n>.json): UI menampilkan job milik akun aktif,
     // dan core menjalankan timer per-client — jangan pakai list global bersama.

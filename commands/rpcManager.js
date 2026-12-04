@@ -125,7 +125,7 @@ function getRpcStore(accountIndex) {
     return getStore(getRpcFile(accountIndex), {
         defaultValue: () => ({ ...defaultData }),
         indent: 2,
-        normalize: (data) => ({ ...defaultData, ...(data || {}) }),
+        normalize: (data) => ({ ...defaultData, ...data }),
     });
 }
 

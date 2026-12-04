@@ -3,7 +3,7 @@
 // section lain). Semua path literal sehingga urutan registrasi tidak
 // memengaruhi pencocokan route Express.
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     function ensureClientReady(req, res) {
         if (!req.client?.user) {
             res.status(503).json({ success: false, error: 'Client not ready' });

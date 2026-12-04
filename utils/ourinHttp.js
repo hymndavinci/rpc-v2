@@ -130,7 +130,7 @@ function runFfmpeg(args, timeoutMs = 45000) {
 
 async function normalizeMp4(buffer) {
   if (!looksLikeMp4(buffer)) return buffer;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hplus-mp4-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bjc-mp4-'));
   const input = path.join(dir, 'input.mp4');
   const output = path.join(dir, 'output.mp4');
   try {
@@ -152,55 +152,6 @@ async function normalizeMp4(buffer) {
   }
 }
 
-function ffmpegInspect(file, timeoutMs = 30000) {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    const timer = setTimeout(() => {
-      proc.kill('SIGKILL');
-      reject(new Error('ffmpeg inspect timeout'));
-    }, timeoutMs);
-    proc.stderr.on('data', d => { err += d.toString(); if (err.length > 12000) err = err.slice(-12000); });
-    proc.on('error', e => { clearTimeout(timer); reject(e); });
-    proc.on('close', () => {
-      clearTimeout(timer);
-      resolve(err);
-    });
-  });
-}
-
-async function prepareDiscordVideoMp4(buffer) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hplus-video-'));
-  const input = path.join(dir, 'input.bin');
-  const output = path.join(dir, 'discord-video.mp4');
-  try {
-    fs.writeFileSync(input, buffer);
-    const info = await ffmpegInspect(input).catch(() => '');
-    if (!/Video:\s/i.test(info)) throw new Error('media tidak punya video stream');
-
-    // Force real Discord-previewable MP4. Audio-only MP4 will fail because 0:v:0 is mandatory.
-    await runFfmpeg([
-      '-y',
-      '-i', input,
-      '-map', '0:v:0',
-      '-map', '0:a?',
-      '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac',
-      '-b:a', '128k',
-      '-movflags', '+faststart',
-      output
-    ], 120000);
-
-    const out = fs.readFileSync(output);
-    if (!out.length) throw new Error('ffmpeg output kosong');
-    return out;
-  } finally {
-    fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }, () => {});
-  }
-}
-
 async function sendRemoteVideoRaw(message, urls, name = 'video.mp4', content = '') {
   const candidates = [...new Set((Array.isArray(urls) ? urls : [urls]).filter(Boolean))];
   const errors = [];
@@ -209,30 +160,6 @@ async function sendRemoteVideoRaw(message, urls, name = 'video.mp4', content = '
     try {
       const buffer = await getBuffer(url, { Accept: 'video/mp4,video/*,*/*' });
       if (!looksLikeMp4(buffer)) throw new Error('response bukan MP4');
-      if (buffer.length > MAX_UPLOAD_MB * 1024 * 1024) {
-        return message.channel.send(`${content ? content + '\n' : ''}${url}`);
-      }
-      const attachment = makeAttachment(buffer, safeFileName(name).replace(/\.[a-z0-9]+$/i, '') + '.mp4', 'video/mp4');
-      return message.channel.send({ content, files: [attachment] });
-    } catch (err) {
-      errors.push(err?.message || String(err));
-    }
-  }
-
-  throw new Error(errors.slice(-3).join(' | ') || 'tidak ada kandidat video valid');
-}
-
-async function sendRemoteVideo(message, urls, name = 'video.mp4', content = '') {
-  const candidates = [...new Set((Array.isArray(urls) ? urls : [urls]).filter(Boolean))];
-  const errors = [];
-
-  for (const url of candidates) {
-    try {
-      let buffer = await getBuffer(url, { Accept: 'video/mp4,video/*,*/*' });
-      if (buffer.length > MAX_UPLOAD_MB * 1024 * 1024) {
-        return message.channel.send(`${content ? content + '\n' : ''}${url}`);
-      }
-      buffer = await prepareDiscordVideoMp4(buffer);
       if (buffer.length > MAX_UPLOAD_MB * 1024 * 1024) {
         return message.channel.send(`${content ? content + '\n' : ''}${url}`);
       }
@@ -333,25 +260,9 @@ async function uploadToTmpFiles(buffer, filename = 'image.jpg', contentType = 'a
   return String(raw).replace(/^https?:\/\/tmpfiles\.org\/(?!dl\/)/i, 'https://tmpfiles.org/dl/');
 }
 
-async function uploadToTelegraph(buffer, filename = 'image.jpg') {
-  const form = new FormData();
-  form.append('file', buffer, { filename });
-  const res = await axios.post('https://telegra.ph/upload', form, {
-    headers: { ...form.getHeaders(), 'User-Agent': UA }, timeout: TIMEOUT, validateStatus: () => true,
-  });
-  if (res.status < 200 || res.status >= 300) throw new Error(`telegraph HTTP ${res.status}`);
-  if (res.data?.[0]?.src) return 'https://telegra.ph' + res.data[0].src;
-  throw new Error('telegraph gagal upload');
-}
-
-async function uploadImage(buffer, filename = 'image.jpg') {
-  try { return await uploadToTmpFiles(buffer, filename); } catch {}
-  return uploadToTelegraph(buffer, filename);
-}
-
 async function getImageFromMessage(message) {
   const first = message.attachments?.first?.();
-  if ((first && /^image\//.test(first.contentType || '')) || first?.url?.match(/\.(png|jpe?g|webp)(?:[?#]|$)/i)) {
+  if ((first && (first.contentType || '').startsWith('image/')) || first?.url?.match(/\.(png|jpe?g|webp)(?:[?#]|$)/i)) {
     return await getBuffer(first.url);
   }
   if (message.reference?.messageId) {
@@ -366,4 +277,4 @@ function argsFrom(argv) {
   return Array.isArray(argv) ? argv.join(' ').trim() : String(argv || '').trim();
 }
 
-module.exports = { getJson, getBuffer, sendRemoteFile, sendRemoteFilesBatch, sendRemoteVideo, sendRemoteVideoRaw, uploadImage, uploadToTmpFiles, getImageFromMessage, pickExt, argsFrom };
+module.exports = { getJson, getBuffer, sendRemoteFile, sendRemoteFilesBatch, sendRemoteVideoRaw, uploadToTmpFiles, getImageFromMessage, pickExt, argsFrom };

@@ -22,7 +22,7 @@ export interface ApiRequestOptions {
  * Every request aborts after 30s: without a timeout, polling + React Query
  * retries pile up requests while the backend stalls.
  */
-export const REQUEST_TIMEOUT_MS = 30_000
+const REQUEST_TIMEOUT_MS = 30_000
 
 const CSRF_COOKIE = 'csrf-token'
 const CSRF_HEADER = 'x-csrf-token'

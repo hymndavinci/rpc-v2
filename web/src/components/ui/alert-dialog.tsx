@@ -81,14 +81,6 @@ function AlertDialogTrigger({
   )
 }
 
-function AlertDialogPortal({ children }: { children?: React.ReactNode }) {
-  return <>{children}</>
-}
-
-function AlertDialogOverlay() {
-  return null
-}
-
 function AlertDialogContent({
   className,
   size = 'default',
@@ -250,8 +242,6 @@ export {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogMedia,
-  AlertDialogOverlay,
-  AlertDialogPortal,
   AlertDialogTitle,
   AlertDialogTrigger,
 }

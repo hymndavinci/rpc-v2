@@ -67,7 +67,7 @@ const sizeMap: Record<
   'icon-lg': { size: 'lg', isIconOnly: true },
 }
 
-export type ButtonProps = Omit<React.ComponentProps<'button'>, 'value'> & {
+type ButtonProps = Omit<React.ComponentProps<'button'>, 'value'> & {
   value?: string
   variant?: ShadcnButtonVariant
   size?: ShadcnButtonSize

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { DIRECT_IMAGE_HINT, EXTERNAL_URL_HINT, isHttpUrl, isPinterestPageUrl } from './rpc-image-url'
 import type { RpcFormValues } from './rpc-types'
 
-export type RpcAssetSlotField = 'largeImage' | 'smallImage'
+type RpcAssetSlotField = 'largeImage' | 'smallImage'
 
 interface RpcAssetSlotProps {
   title: string

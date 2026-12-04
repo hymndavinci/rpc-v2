@@ -13,15 +13,6 @@ const NEKOS_BEST_SFW = {
     kill:   'punch',
 };
 
-const NEKOS_BEST_NSFW = {
-    waifu:   null,          // nekos.best tidak punya NSFW waifu → pakai nekobot
-    neko:    null,          // nekos.best tidak punya NSFW neko  → pakai nekobot
-    blowjob: null,          // NSFW → nekobot
-    hentai:  null,          // NSFW → nekobot
-    anal:    null,          // NSFW → nekobot
-    boobs:   null,          // NSFW → nekobot
-};
-
 // Mapping kategori NSFW ke endpoint nekobot.xyz
 const NEKOBOT_NSFW_MAP = {
     waifu:   'hentai',
@@ -58,7 +49,7 @@ const waifuManager = {
                 name: cmd.name,
                 category: 'Fun',
                 description: `Fun command: ${cmd.name}`,
-                execute: async (message, args, client) => {
+                execute: async (message, _args, _client) => {
                     await waifuManager.handleCommand(message, cmd.name, cmd);
                 }
             });

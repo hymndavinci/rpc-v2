@@ -47,7 +47,7 @@ export interface LiveLogQuickFilter {
   match: (line: string) => boolean
 }
 
-export interface LiveLogPanelProps {
+interface LiveLogPanelProps {
   title: string
   description: string
   logs: string[]

@@ -112,7 +112,7 @@ class Lavalink extends EventEmitter {
             console.log('[Lavalink] Connected');
             this._reconnectAttempts = 0;
         });
-        ws.on('close', (code, reason) => {
+        ws.on('close', (code, _reason) => {
             if (ws !== this.ws) return;
             this.sessionId = null;
             this.ws = null;

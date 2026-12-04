@@ -11,8 +11,8 @@ import {
   optionalString,
 } from './normalize'
 
-export const FARMING_POLL_MS = 4_000
-export const FARMING_POLL_IDLE_MS = 15_000
+const FARMING_POLL_MS = 4_000
+const FARMING_POLL_IDLE_MS = 15_000
 
 const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/
 
@@ -91,7 +91,7 @@ export interface FisherConfig {
   breakConfig: BreakConfig
 }
 
-export type FisherConfigPatch = Partial<Omit<FisherConfig, 'breakConfig'>> & {
+type FisherConfigPatch = Partial<Omit<FisherConfig, 'breakConfig'>> & {
   breakConfig?: Partial<BreakConfig>
 }
 
@@ -101,7 +101,7 @@ export interface FisherCatchEntry {
   items: string[]
 }
 
-export interface FisherRuntime {
+interface FisherRuntime {
   status: FarmingRunStatus
   running: boolean
   paused: boolean
@@ -124,7 +124,7 @@ export interface FisherRuntime {
   logs: string[]
 }
 
-export interface FisherStatusData {
+interface FisherStatusData {
   config: FisherConfig
   runtime: FisherRuntime
 }
@@ -148,27 +148,27 @@ export const OWO_RARITIES = [
 export type OwoRarity = (typeof OWO_RARITIES)[number]
 export type OwoCoinSide = 'heads' | 'tails'
 
-export interface OwoTimedCommandConfig {
+interface OwoTimedCommandConfig {
   enabled: boolean
   minSec: number
   maxSec: number
 }
 
-export interface OwoTargetedTimedCommandConfig extends OwoTimedCommandConfig {
+interface OwoTargetedTimedCommandConfig extends OwoTimedCommandConfig {
   targetUserId: string
 }
 
-export interface OwoRarityCommandConfig extends OwoTimedCommandConfig {
+interface OwoRarityCommandConfig extends OwoTimedCommandConfig {
   rarities: OwoRarity[]
 }
 
-export interface OwoCoinflipCommandConfig extends OwoTimedCommandConfig {
+interface OwoCoinflipCommandConfig extends OwoTimedCommandConfig {
   bet: number
   side: OwoCoinSide
   maxLoss: number
 }
 
-export interface OwoSlotsCommandConfig extends OwoTimedCommandConfig {
+interface OwoSlotsCommandConfig extends OwoTimedCommandConfig {
   bet: number
   maxLoss: number
 }
@@ -198,7 +198,7 @@ export interface OwoConfig {
   breakConfig: BreakConfig
 }
 
-export type OwoConfigPatch = Partial<Omit<OwoConfig, 'commands' | 'breakConfig'>> & {
+type OwoConfigPatch = Partial<Omit<OwoConfig, 'commands' | 'breakConfig'>> & {
   commands?: { [K in keyof OwoCommandsConfig]?: Partial<OwoCommandsConfig[K]> }
   breakConfig?: Partial<BreakConfig>
 }
@@ -209,7 +209,7 @@ export interface OwoEventEntry {
   at: number
 }
 
-export interface OwoRuntime {
+interface OwoRuntime {
   status: FarmingRunStatus
   running: boolean
   paused: boolean
@@ -228,19 +228,19 @@ export interface OwoRuntime {
   logs: string[]
 }
 
-export interface OwoStatusData {
+interface OwoStatusData {
   config: OwoConfig
   runtime: OwoRuntime
 }
 
 export type OwoAction = 'hunt' | 'battle' | 'daily' | 'cash' | 'zoo' | 'inv' | 'sell'
 
-export interface StartTargetPayload {
+interface StartTargetPayload {
   guildId?: string
   channelId?: string
 }
 
-export const DEFAULT_BREAK_CONFIG: BreakConfig = {
+const DEFAULT_BREAK_CONFIG: BreakConfig = {
   enabled: true,
   workMin: 45,
   workMax: 90,
@@ -409,7 +409,7 @@ function normalizeFisherRuntime(raw: unknown): FisherRuntime {
   }
 }
 
-export function normalizeFisherStatus(raw: unknown): FisherStatusData {
+function normalizeFisherStatus(raw: unknown): FisherStatusData {
   const rec = asRecord(raw)
   const nested = rec.config === undefined && rec.status && typeof rec.status === 'object'
     ? asRecord(rec.status)
@@ -554,7 +554,7 @@ function normalizeOwoRuntime(raw: unknown): OwoRuntime {
   }
 }
 
-export function normalizeOwoStatus(raw: unknown): OwoStatusData {
+function normalizeOwoStatus(raw: unknown): OwoStatusData {
   const rec = asRecord(raw)
   const nested = rec.config === undefined && rec.status && typeof rec.status === 'object'
     ? asRecord(rec.status)
@@ -588,7 +588,7 @@ function normalizeChannel(raw: unknown): FarmingChannelOption | null {
   }
 }
 
-export async function fetchFarmingGuilds(
+async function fetchFarmingGuilds(
   options?: ApiRequestOptions,
 ): Promise<FarmingGuildOption[]> {
   const rec = asRecord(await api.get<unknown>('/api/farming/guilds', { signal: options?.signal }))
@@ -605,7 +605,7 @@ export function useFarmingGuilds(accountIndex: number | null) {
   })
 }
 
-export async function fetchFarmingChannels(
+async function fetchFarmingChannels(
   guildId: string,
   options?: ApiRequestOptions,
 ): Promise<FarmingChannelOption[]> {
@@ -631,7 +631,7 @@ export function useFarmingChannels(accountIndex: number | null, guildId: string)
 
 // --- Virtual Fisher ---
 
-export async function fetchFisherStatus(
+async function fetchFisherStatus(
   options?: ApiRequestOptions,
 ): Promise<FisherStatusData> {
   return normalizeFisherStatus(
@@ -682,7 +682,7 @@ export async function triggerFisherAction(action: FisherAction): Promise<unknown
 
 // --- OwO Bot ---
 
-export async function fetchOwoStatus(options?: ApiRequestOptions): Promise<OwoStatusData> {
+async function fetchOwoStatus(options?: ApiRequestOptions): Promise<OwoStatusData> {
   return normalizeOwoStatus(
     await api.get<unknown>('/api/farming/owo/status', { signal: options?.signal }),
   )

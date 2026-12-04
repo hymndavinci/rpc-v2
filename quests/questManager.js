@@ -189,7 +189,7 @@ class QuestManager {
                 // If Discord returns 400, local progress is ahead of server validation.
                 // Resync from server and continue from the accepted progress instead of ending the quest.
                 if (this.isBadRequest(e)) {
-                    const remoteQuest = await this.refreshQuest(quest);
+                    await this.refreshQuest(quest);
                     current = this.getProgressValue(quest, taskName);
                     startedAt = Date.now() - (current * 1000);
                     this.log(quest.id, `Resynced after 400. Continuing from ${Math.floor(current)}/${target}s`);

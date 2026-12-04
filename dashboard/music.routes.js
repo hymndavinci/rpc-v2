@@ -56,7 +56,7 @@ async function stopConflictingModulesSameGuild(client, guildId) {
     }
 }
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- MUSIC Routes ---
 
     // Guard: semua /api/music/* butuh Lavalink aktif

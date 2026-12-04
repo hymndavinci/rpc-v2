@@ -8,7 +8,7 @@ export function clonerStatusQueryKey(accountIndex: number | null) {
   return ['cloner', 'status', accountIndex] as const
 }
 
-export function clonerGuildsQueryKey(accountIndex: number | null) {
+function clonerGuildsQueryKey(accountIndex: number | null) {
   return ['discord-guilds', accountIndex] as const
 }
 
@@ -35,7 +35,7 @@ export interface ClonerCounts {
   emojis: number
 }
 
-export interface DryRunSide {
+interface DryRunSide {
   id: string
   name: string
   rolesCount: number
@@ -100,7 +100,7 @@ function normalizeGuildInfo(raw: unknown, fallbackId: string): ClonerGuildInfo {
 }
 
 /** GET /api/discord/guilds — cached servers for the active account. */
-export async function fetchDiscordGuilds(
+async function fetchDiscordGuilds(
   options?: ApiRequestOptions,
 ): Promise<ClonerGuildOption[]> {
   const raw = await api.get<unknown>('/api/discord/guilds', { signal: options?.signal })

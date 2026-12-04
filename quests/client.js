@@ -56,7 +56,7 @@ function createMakeRequest(clientProperties) {
 // Scoped Gateway Spoofing: only patches shards owned by ClientQuest gateways
 const ownedGateways = new WeakMap();
 const originalSend = WebSocketShard?.prototype?.send;
-if (typeof originalSend === 'function' && !originalSend.__hymnQuestPatched) {
+if (typeof originalSend === 'function' && !originalSend.__bjcQuestPatched) {
     const patchedSend = async function (payload) {
         const manager = this?.strategy?.manager;
         const clientProperties = manager ? ownedGateways.get(manager) : null;
@@ -76,7 +76,7 @@ if (typeof originalSend === 'function' && !originalSend.__hymnQuestPatched) {
         }
         return originalSend.call(this, payload);
     };
-    patchedSend.__hymnQuestPatched = true;
+    patchedSend.__bjcQuestPatched = true;
     WebSocketShard.prototype.send = patchedSend;
 }
 

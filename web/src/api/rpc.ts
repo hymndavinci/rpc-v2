@@ -11,7 +11,7 @@ export type RpcActivityType = 'PLAYING' | 'STREAMING' | 'LISTENING' | 'WATCHING'
 export type RpcSpoofType = 'none' | 'crunchyroll' | 'playstation'
 export type RpcTimeUnit = 'none' | 'minute' | 'hour' | 'day'
 
-export interface RpcPreset {
+interface RpcPreset {
   key: string
   name: string
   applicationId: string

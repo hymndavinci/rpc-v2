@@ -45,7 +45,7 @@ module.exports = {
     aliases: ['ask', 'chat'],
     description: 'Force AI chat reply without enabling auto AI channel',
 
-    async execute(message, args, client) {
+    async execute(message, args, _client) {
         const prompt = args.join(' ').trim();
         const imageUrl = await getFirstImageUrl(message);
 

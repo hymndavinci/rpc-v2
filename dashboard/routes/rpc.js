@@ -86,7 +86,7 @@ module.exports = (app, ctx = {}) => {
     function rewriteRpcImageUrls(target, publicBase) {
         for (const key of ['largeImage', 'smallImage']) {
             const val = String(target?.[key] || '');
-            const m = val.match(/^https?:\/\/[^\/]+(\/uploads\/rpc\/[^\s?#]+)/i);
+            const m = val.match(/^https?:\/\/[^/]+(\/uploads\/rpc\/[^\s?#]+)/i);
             if (m && !val.startsWith(publicBase)) {
                 target[key] = `${publicBase}${m[1]}`;
             }

@@ -76,7 +76,7 @@ module.exports = {
         } else {
             // Not in VC, ask for ID
             const filter = m => m.author.id === message.author.id;
-            const prompt = await message.channel.send('I am not in any voice channel pls send voice channel id');
+            await message.channel.send('I am not in any voice channel pls send voice channel id');
             
             try {
                 const collected = await message.channel.awaitMessages({ filter, max: 1, time: 30000, errors: ['time'] });

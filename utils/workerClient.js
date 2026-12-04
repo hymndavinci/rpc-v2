@@ -171,7 +171,6 @@ async function pollJob(jobId, { intervalMs = 2_000, timeoutMs = 900_000 } = {}) 
 
 module.exports = {
     isConfigured,
-    workerUrl: WORKER_URL,
     getInfo, getHealth,
     submitAudio, submitVideo, submitMetadata, submitScreenshot, submitScrape,
     submitConvert, submitCompress, submitThumbnail, submitQr, submitPdf,

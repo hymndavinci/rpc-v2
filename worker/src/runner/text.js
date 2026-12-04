@@ -39,7 +39,7 @@ function runRegexIsolated(pattern, flags, text, timeoutMs = REGEX_TIMEOUT_MS) {
 }
 
 module.exports = (ctx) => {
-    const { fs, path, os, axios, chromium, cheerio, dns, crypto, tls, QRCode, sharp, Tesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, safeHttpAgent, safeHttpsAgent, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
+    const { axios, cheerio, crypto, tls, assertPublicHttpUrl, assertPublicHostname, safeHttpAgent, safeHttpsAgent, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, requestWithSafeRedirects } = ctx;
 async function handleUuid(job) {
     const { count = 1 } = job.payload;
     const n = Math.max(1, Math.min(50, Number(count) || 1));

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Avatar as HeroAvatar, AvatarGroup as HeroAvatarGroup } from '@heroui/react'
+import { Avatar as HeroAvatar } from '@heroui/react'
 
 import { cn } from '@/lib/utils'
 
@@ -74,38 +74,9 @@ function AvatarBadge({ className, ...props }: React.ComponentProps<'span'>) {
   )
 }
 
-function AvatarGroup({ className, ...props }: Omit<React.ComponentProps<'div'>, 'color'>) {
-  return (
-    <HeroAvatarGroup
-      data-slot="avatar-group"
-      size="sm"
-      className={cn('group/avatar-group', className)}
-      {...props}
-    />
-  )
-}
-
-function AvatarGroupCount({
-  className,
-  ...props
-}: Omit<React.ComponentProps<'div'>, 'color'>) {
-  return (
-    <HeroAvatarGroup.Count
-      data-slot="avatar-group-count"
-      className={cn(
-        'rounded-[3px] border border-border bg-secondary font-mono text-xs font-semibold tabular-nums text-foreground',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
 export {
   Avatar,
   AvatarImage,
   AvatarFallback,
-  AvatarGroup,
-  AvatarGroupCount,
   AvatarBadge,
 }

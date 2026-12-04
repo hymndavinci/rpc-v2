@@ -7,7 +7,7 @@ const path = require('path');
 const recManager = require('../../commands/rec');
 const voiceOwnership = require('../../utils/voiceOwnership');
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     function ensureClientReady(req, res) {
         if (!req.client?.user) {
             res.status(503).json({ success: false, error: 'Client not ready' });

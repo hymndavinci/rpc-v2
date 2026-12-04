@@ -1,6 +1,6 @@
 // Dipindah verbatim dari dashboard/commands.routes.js (#26b).
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- Mirror Routes ---
     app.get('/api/mirror', (req, res) => {
         if (!req.client?.user) return res.status(503).json({ success: false, error: 'Client not ready' });

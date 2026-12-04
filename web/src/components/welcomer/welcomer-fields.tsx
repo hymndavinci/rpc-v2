@@ -10,7 +10,7 @@ import { normalizeHexColor } from './welcomer-color'
 
 const PLACEHOLDER_TOKENS = ['{user}', '{server}', '{count}']
 
-export function PlaceholderHints({ mode }: { mode: WelcomeType }) {
+function PlaceholderHints({ mode }: { mode: WelcomeType }) {
   return (
     <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>Placeholders:</span>

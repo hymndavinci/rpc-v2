@@ -1,6 +1,6 @@
 // Dipindah verbatim dari dashboard/commands.routes.js (#26b).
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- AI Chat Routes ---
     app.get('/api/ai', (req, res) => {
         const aiManager = require('../../commands/aiManager');

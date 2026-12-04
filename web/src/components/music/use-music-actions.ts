@@ -6,7 +6,7 @@ import { api } from '@/api/client'
 import { musicAction, musicKeys, type LoopMode, type MusicStatus } from '@/api/music'
 import { friendlyErrorMessage } from '@/lib/errors'
 
-export interface MusicOverrides {
+interface MusicOverrides {
   volume?: number
   loop?: LoopMode
   autoplay?: boolean

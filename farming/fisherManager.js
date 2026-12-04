@@ -356,16 +356,6 @@ function extractMessageInfo(message) {
     };
 }
 
-/**
- * URL gambar / media pertama pada sebuah pesan (embed, attachment, Components V2).
- * Dipakai untuk OCR CAPTCHA Virtual Fisher.
- */
-function extractPrimaryImageUrl(message) {
-    if (!message) return null;
-    const info = extractMessageInfo(message);
-    return info.imageUrls.length > 0 ? info.imageUrls[0] : null;
-}
-
 function isCaptchaMessage(info) {
     const rawLower = stripZeroWidth(info.fullText).toLowerCase();
     const plainLower = stripMarkdown(info.fullText).toLowerCase();
@@ -2289,6 +2279,5 @@ module.exports = {
     MAX_CAPTCHA_REGENS,
     normalizeRawGatewayMessage,
     extractMessageInfo,
-    extractPrimaryImageUrl,
     isCaptchaMessage,
 };

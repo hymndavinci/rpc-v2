@@ -337,11 +337,11 @@ async function waitForMeaningfulPaint(page, jobId, timeoutMs = 10000) {
             // Only check images that are in-viewport and have a concrete src (not placeholder).
             const imgs = Array.from(document.images || []).filter(img => {
                 if (!img.currentSrc && !img.src) return false;
-                if (/^data:/.test(img.src)) return false; // skip blur placeholders
+                if ((img.src || '').startsWith('data:')) return false; // skip blur placeholders
                 const r = img.getBoundingClientRect();
                 return r.width > 0 && r.height > 0; // only visible images
             });
-            const imagesReady = imgs.length === 0 || imgs.every(img => img.complete);
+            const imagesReady = imgs.every(img => img.complete);
             return visible >= 3 && imagesReady;
         }, { timeout: timeoutMs });
         store.addLog(jobId, 'Meaningful paint ready.');

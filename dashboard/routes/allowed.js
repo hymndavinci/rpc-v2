@@ -1,6 +1,6 @@
 // Dipindah verbatim dari dashboard/commands.routes.js (#26b).
 
-module.exports = (app, ctx = {}) => {
+module.exports = (app, _ctx = {}) => {
     // --- Allowed ID Routes ---
     app.get('/api/allowed', async (req, res) => {
         try {

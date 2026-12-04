@@ -28,7 +28,7 @@ function getUrlGuard() {
 }
 
 function safeName(name = 'file.bin') {
-  const clean = String(name).split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').trim();
+  const clean = String(name).split(/[\\/]/).pop().replace(/[<>:"|?*\p{Cc}]/gu, '_').trim();
   return clean || `file-${Date.now()}.bin`;
 }
 
@@ -263,7 +263,7 @@ const PROVIDERS = Object.fromEntries(
 );
 
 async function uploadMany(file, names = ['gofile', 'pixeldrain', 'catbox', 'tmpfiles']) {
-  const results = new Array(names.length);
+  const results = Array.from({ length: names.length });
   let nextIdx = 0;
 
   async function worker() {

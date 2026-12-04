@@ -33,7 +33,7 @@ export interface GuildOption {
   icon?: string
 }
 
-export interface WelcomerData {
+interface WelcomerData {
   setups: WelcomerSetup[]
   config: WelcomerConfig
 }
@@ -106,7 +106,7 @@ export async function fetchGuilds(options?: ApiRequestOptions): Promise<GuildOpt
   return normalizeGuilds(await api.get('/api/discord/guilds', { signal: options?.signal }))
 }
 
-export interface SaveWelcomerSetupInput {
+interface SaveWelcomerSetupInput {
   guildId: string
   channelId: string
   template: string

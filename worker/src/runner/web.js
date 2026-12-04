@@ -10,7 +10,7 @@ const PDF_FORMATS = new Map([
 const OCR_LANG_RE = /^[a-z]{3}(?:_[a-z]+)?(?:\+[a-z]{3}(?:_[a-z]+)?)*$/i;
 
 module.exports = (ctx) => {
-    const { fs, path, os, axios, chromium, getChromium, cheerio, getCheerio, dns, crypto, tls, QRCode, sharp, getSharp, Tesseract, getTesseract, whoisJson, cfg, store, assertPublicHttpUrl, assertPublicHostname, guardPlaywrightRoute, requestWithSafeRedirects, fileUrl, fileSizeMb, validHttpUrl, tempFile, isYouTubeUrl, youtubeMetadata, youtubeAudioDownload, youtubeVideoDownload, runCommand, downloadToFile, shouldUseExternalBrowserFallback, safeText, baseOrigin, fetchTextLimited, parseColor, simpleMinify, acquireBrowser } = ctx;
+    const { fs, path, os, axios, chromium, getChromium, cheerio, getCheerio, dns, QRCode, sharp, getSharp, Tesseract, getTesseract, whoisJson, cfg, store, assertPublicHttpUrl, guardPlaywrightRoute, requestWithSafeRedirects, fileUrl, fileSizeMb, tempFile, downloadToFile, shouldUseExternalBrowserFallback, fetchTextLimited, acquireBrowser } = ctx;
 
     const resolveChromium  = () => (typeof getChromium  === 'function' ? getChromium()  : chromium);
     const resolveCheerio   = () => (typeof getCheerio   === 'function' ? getCheerio()   : cheerio);

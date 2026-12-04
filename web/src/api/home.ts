@@ -6,13 +6,13 @@ import { SESSION_QUERY_KEY } from './session'
 export function latencyQueryKey(accountIndex: number | null) {
   return ['latency', accountIndex] as const
 }
-export const LOGS_QUERY_KEY = ['logs'] as const
+const LOGS_QUERY_KEY = ['logs'] as const
 export const UPTIME_QUERY_KEY = ['uptime'] as const
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 export type PresenceDevice = 'desktop' | 'mobile' | 'vr'
 
-export interface LatencyResponse {
+interface LatencyResponse {
   latency: number
   uptime: number
   guilds: number
@@ -42,7 +42,7 @@ export interface UptimeCheck {
   error?: string
 }
 
-export interface UptimeMonitorStats {
+interface UptimeMonitorStats {
   uptime: number | null
   avgMs: number | null
   lastStatus: 'up' | 'down' | 'unknown'
@@ -84,7 +84,7 @@ export function useUptimeMonitors() {
   })
 }
 
-export interface UpdateStatusInput {
+interface UpdateStatusInput {
   status: PresenceStatus
   custom_status: string
   emoji: string
@@ -102,7 +102,7 @@ export function useUpdateStatus(accountIndex: number | null) {
   })
 }
 
-export interface AddMonitorInput {
+interface AddMonitorInput {
   name: string
   url: string
   interval: number

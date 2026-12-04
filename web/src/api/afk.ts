@@ -25,7 +25,7 @@ export interface AfkLog {
   link: string
 }
 
-export interface AfkResponse {
+interface AfkResponse {
   settings: AfkSettings
   logs: AfkLog[]
 }

@@ -597,8 +597,8 @@ async function cleanupConflictingVoiceModules(client, guildId, logFn = () => {})
 }
 
 function patchStreamerInstance(streamer, client) {
-    if (!streamer || streamer.__hymnMultiDevicePatched) return streamer;
-    streamer.__hymnMultiDevicePatched = true;
+    if (!streamer || streamer.__bjcMultiDevicePatched) return streamer;
+    streamer.__bjcMultiDevicePatched = true;
 
     if (typeof streamer.joinVoice === 'function') {
         const origJoinVoice = streamer.joinVoice.bind(streamer);

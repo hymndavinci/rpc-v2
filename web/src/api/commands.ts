@@ -12,13 +12,13 @@ export function allowedUsersQueryKey(accountIndex: number | null) {
 }
 export const CLIPBOARD_QUERY_KEY = ['clipboard'] as const
 
-export interface EnrichedGuild {
+interface EnrichedGuild {
   id: string
   name: string
   icon?: string
 }
 
-export interface EnrichedChannel {
+interface EnrichedChannel {
   id: string
   name: string
   guildName: string
@@ -35,7 +35,7 @@ export interface ReactionConfig {
   enrichedChannels: EnrichedChannel[]
 }
 
-export type EntityKind = 'guild' | 'channel' | 'user' | 'mixed'
+type EntityKind = 'guild' | 'channel' | 'user' | 'mixed'
 
 export interface EntityMatch {
   id: string
