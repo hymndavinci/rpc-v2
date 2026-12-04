@@ -29,7 +29,7 @@
 - [Stream Badge & Voice Coordination](#stream-badge--voice-coordination)
 - [Embedded & Remote Worker](#embedded--remote-worker)
 - [Backup & Restore](#backup--restore)
-- [Testing & Linting](#testing--linting)
+- [Linting & Build](#linting--build)
 - [Project Structure](#project-structure)
 - [Operational & Security Notes](#operational--security-notes)
 - [License](#license)
@@ -216,7 +216,7 @@ Disable specific modules on selected account indices using comma-separated lists
 
 ## Commands & Automation
 
-Run `!help` in Discord to browse categorized command pages (`music`, `media`, `web`, `dev`, `text`, `net`, `system`, `ai`, `auto`, `worker`, `wow`, `backup`, `rpc`), or search with `!help search <keyword>`. See [`commands/CONTRACT.md`](./commands/CONTRACT.md) for command authoring conventions.
+Run `!help` in Discord to browse categorized command pages (`music`, `media`, `web`, `dev`, `text`, `net`, `system`, `ai`, `auto`, `worker`, `wow`, `backup`, `rpc`), or search with `!help search <keyword>`.
 
 ### Prefix-Free Auto-Handlers
 
@@ -298,17 +298,14 @@ node scripts/restore-backup.js <backup-file> [dest-dir] [--list] [--force]
 
 ---
 
-## Testing & Linting
+## Linting & Build
 
 ### Backend
 
 ```bash
-npm test          # Runs the built-in Node test suite (node --test tests)
 npm run lint      # Runs Oxlint across the backend workspace
-npm run check     # Runs backend lint + tests + frontend lint + frontend build
+npm run check     # Runs backend lint + frontend lint + frontend build
 ```
-
-Tests run against isolated mock environment variables ([`tests/helpers/env.js`](./tests/helpers/env.js)) and never touch your live `.env` file or connect to Discord.
 
 ### Frontend (`web/`)
 
@@ -332,10 +329,9 @@ npm run lint      # Lint frontend sources with Oxlint
 ├── logger.js              # Console + Discord webhook logger
 ├── uptimeMonitor.js       # Endpoint uptime monitoring service
 ├── cloner/                # Discord server cloning engine
-├── commands/              # Modular commands, managers, auto-handlers, and CONTRACT.md
+├── commands/              # Modular commands, managers, and auto-handlers
 ├── dashboard/             # Express 5 API, auth/CSRF middleware, and route handlers
 ├── data/                  # Runtime JSON data stores (auto-managed via utils/jsonStore.js)
-├── docs/                  # Security notes and operational documentation
 ├── events/                # Discord gateway event handlers
 ├── farming/               # Virtual Fisher & OwO managers + anti-24/7 break scheduler
 ├── music/                 # Lavalink v4 client, event bindings, and per-guild queue
@@ -343,7 +339,6 @@ npm run lint      # Lint frontend sources with Oxlint
 ├── scripts/               # Operational utilities (e.g., restore-backup.js)
 ├── src/                   # Auxiliary scraper helpers (e.g., removebackground.js)
 ├── streaming/             # Go Live voice/video stream badge manager
-├── tests/                 # Node native test suite (commands, security, voice, recorder, stream, worker, farming)
 ├── utils/                 # Centralized config, atomic JSON store, voice ownership, worker client, cache cleaner
 ├── web/                   # React 19 + TypeScript + Vite 8 dashboard SPA
 └── worker/                # Embedded media & web processing worker (/worker-api)
@@ -356,10 +351,6 @@ npm run lint      # Lint frontend sources with Oxlint
 - **Garbage Collection Hook**: Explicit `global.gc()` calls in the memory monitor, `!panic`, and cache cleaner only execute when Node.js is launched with `--expose-gc` (e.g., `NODE_OPTIONS=--expose-gc node start.js`). Otherwise, they safely no-op.
 - **Reverse Proxy / Tunnel Binding**: If the dashboard is accessed exclusively through Cloudflare Tunnel (`cloudflared`) or a local reverse proxy, set `HOST=127.0.0.1` and configure `DASHBOARD_ALLOWED_HOSTS` in `.env` so the port is not directly exposed on the host network.
 - **Single Instance**: Avoid launching multiple instances against the same workspace (`boot.js` enforces a `.runtime/boot.pid` lock automatically).
-- **Further Documentation**:
-  - [`docs/security-notes.md`](./docs/security-notes.md) — Runtime security posture, CSRF, sessions, and CVE mitigations.
-  - [`commands/CONTRACT.md`](./commands/CONTRACT.md) — Command architecture and development rules.
-  - [`MIGRATION-GUIDE.md`](./MIGRATION-GUIDE.md) — Upgrade and migration notes.
 
 ---
 

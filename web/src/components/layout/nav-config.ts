@@ -40,9 +40,6 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-export const PLACEHOLDER_DESCRIPTION =
-  'This section is being rebuilt with the new design system.'
-
 const RICH_PRESENCE_ITEM: NavItem = {
   title: 'Rich Presence',
   path: '/commands/rpc',
