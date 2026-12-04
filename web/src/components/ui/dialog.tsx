@@ -62,6 +62,14 @@ function DialogTrigger({
   className?: string
 }) {
   if (asChild && React.isValidElement(children)) {
+    const childProps = children.props as { disabled?: boolean; isDisabled?: boolean }
+    if (childProps.disabled || childProps.isDisabled) {
+      return (
+        <span className={cn('inline-flex pointer-events-none', className)} aria-disabled="true">
+          {children}
+        </span>
+      )
+    }
     return <HeroModal.Trigger className={className}>{children}</HeroModal.Trigger>
   }
   return (

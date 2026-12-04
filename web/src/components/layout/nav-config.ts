@@ -231,7 +231,9 @@ export function findActiveNav(pathname: string): NavItem | undefined {
   let bestLength = -1
   for (const item of FLAT_ITEMS.values()) {
     const isMatch =
-      item.path === '/' ? pathname === '/' : pathname.startsWith(item.path)
+      item.path === '/'
+        ? pathname === '/'
+        : pathname === item.path || pathname.startsWith(`${item.path}/`)
     if (isMatch && item.path.length > bestLength) {
       best = item
       bestLength = item.path.length

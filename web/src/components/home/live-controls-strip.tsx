@@ -257,7 +257,9 @@ export function LiveControlsStrip({ activeAccount, hidden = false }: LiveControl
       void queryClient.invalidateQueries({ queryKey: ['music'] })
       void queryClient.invalidateQueries({ queryKey: ['quests'] })
 
-      if (failed.length === 0) {
+      if (total === 0) {
+        toast.info('No active controls to stop')
+      } else if (failed.length === 0) {
         toast.success(`Stopped ${total} active ${total === 1 ? 'control' : 'controls'}`)
       } else {
         toast.danger(`Could not stop: ${failed.join(', ')}`)
@@ -316,7 +318,7 @@ export function LiveControlsStrip({ activeAccount, hidden = false }: LiveControl
   const activeCount = [
     summary.stream.isRunning,
     summary.afk.isOn,
-    musicActivelyPlaying,
+    musicActivelyPlaying && Boolean(summary.music.activeGuildId),
     summary.quest.isRunning,
   ].filter(Boolean).length
 

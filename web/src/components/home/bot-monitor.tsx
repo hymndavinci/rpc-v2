@@ -184,11 +184,19 @@ function LatencyAreaChart({
     switch (event.key) {
       case 'ArrowLeft':
         event.preventDefault()
-        setHoverIndex((prev) => (prev === null ? points.length - 1 : Math.max(0, prev - 1)))
+        setHoverIndex((prev) => {
+          if (prev === null) return points.length - 1
+          const base = Math.min(points.length - 1, prev)
+          return Math.max(0, base - 1)
+        })
         break
       case 'ArrowRight':
         event.preventDefault()
-        setHoverIndex((prev) => (prev === null ? 0 : Math.min(points.length - 1, prev + 1)))
+        setHoverIndex((prev) => {
+          if (prev === null) return 0
+          const base = Math.min(points.length - 1, prev)
+          return Math.min(points.length - 1, base + 1)
+        })
         break
       case 'Home':
         event.preventDefault()

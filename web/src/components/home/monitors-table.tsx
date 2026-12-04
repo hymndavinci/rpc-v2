@@ -107,7 +107,7 @@ export function MonitorsTable({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Ping ${monitor.name}`}
-                        disabled={isRowPinging}
+                        disabled={pingingAll || pingingId !== null}
                         onClick={() => onPing(monitor)}
                       >
                         {isRowPinging ? (

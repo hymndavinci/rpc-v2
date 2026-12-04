@@ -48,8 +48,9 @@ interface StatusDraft {
 export function StatusSettingsCard() {
   const { data: session } = useSession()
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
-  const { data } = useLatency(activeAccount)
+  const { data, isPending: isLoadingLatency } = useLatency(activeAccount)
   const updateStatus = useUpdateStatus(activeAccount)
+  const formLocked = updateStatus.isPending || (isLoadingLatency && !data)
 
   // Null means "mirror live telemetry"; non-null holds local edits until saved
   // or until the active account changes.
@@ -68,7 +69,12 @@ export function StatusSettingsCard() {
   }
 
   const current = draft ?? liveValues
-  const dirty = draft !== null
+  const dirty =
+    draft !== null &&
+    (current.status !== liveValues.status ||
+      current.device !== liveValues.device ||
+      current.customStatus !== liveValues.customStatus ||
+      current.emoji !== liveValues.emoji)
 
   const updateDraft = (patch: Partial<StatusDraft>) => {
     setDraft((prev) => ({ ...(prev ?? liveValues), ...patch }))
@@ -111,7 +117,7 @@ export function StatusSettingsCard() {
       </CardHeader>
       <CardContent className="flex flex-1 flex-col justify-between p-4">
         <form id="status-settings-form" onSubmit={handleSubmit} noValidate className="space-y-4">
-          <fieldset className="space-y-2" disabled={updateStatus.isPending}>
+          <fieldset className="space-y-2" disabled={formLocked}>
             <legend className="text-xs font-semibold text-foreground">Presence</legend>
             <div className="flex flex-wrap gap-2">
               {PRESENCE_STATUSES.map((option) => (
@@ -134,7 +140,7 @@ export function StatusSettingsCard() {
             </div>
           </fieldset>
 
-          <fieldset className="space-y-2" disabled={updateStatus.isPending}>
+          <fieldset className="space-y-2" disabled={formLocked}>
             <legend className="text-xs font-semibold text-foreground">Device icon</legend>
             <div className="flex flex-wrap gap-2">
               {DEVICE_OPTIONS.map(({ value, label, Icon }) => (
@@ -168,7 +174,7 @@ export function StatusSettingsCard() {
                 maxLength={128}
                 placeholder="What are you up to?"
                 autoComplete="off"
-                disabled={updateStatus.isPending}
+                disabled={formLocked}
               />
             </div>
             <div className="space-y-1.5">
@@ -181,7 +187,7 @@ export function StatusSettingsCard() {
                 className="text-center"
                 placeholder="🙂"
                 autoComplete="off"
-                disabled={updateStatus.isPending}
+                disabled={formLocked}
               />
             </div>
           </div>

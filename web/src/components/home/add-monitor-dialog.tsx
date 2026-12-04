@@ -60,6 +60,7 @@ export function AddMonitorDialog({ open, onOpenChange }: AddMonitorDialogProps) 
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (addMonitor.isPending) return
 
     const trimmedName = name.trim()
     const trimmedUrl = url.trim()
@@ -116,6 +117,7 @@ export function AddMonitorDialog({ open, onOpenChange }: AddMonitorDialogProps) 
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} noValidate className="space-y-3">
+          <fieldset disabled={addMonitor.isPending} className="space-y-3">
           <div className="space-y-1">
             <Label htmlFor="monitor-name">Name</Label>
             <Input
@@ -187,10 +189,12 @@ export function AddMonitorDialog({ open, onOpenChange }: AddMonitorDialogProps) 
               </p>
             )}
           </div>
+          </fieldset>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
+              disabled={addMonitor.isPending}
               onClick={() => handleOpenChange(false)}
             >
               Cancel

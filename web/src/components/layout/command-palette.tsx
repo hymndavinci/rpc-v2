@@ -478,11 +478,16 @@ function CommandPaletteDialog({
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      if (ordered.length > 0) setActiveIndex((index) => (index + 1) % ordered.length)
+      if (ordered.length > 0) {
+        setActiveIndex((index) => (Math.min(index, ordered.length - 1) + 1) % ordered.length)
+      }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       if (ordered.length > 0) {
-        setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
+        setActiveIndex(
+          (index) =>
+            (Math.min(index, ordered.length - 1) - 1 + ordered.length) % ordered.length,
+        )
       }
     } else if (event.key === 'Home') {
       event.preventDefault()

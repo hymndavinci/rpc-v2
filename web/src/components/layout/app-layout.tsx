@@ -32,8 +32,11 @@ function writeSidebarCollapsed(collapsed: boolean) {
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="searchbox"], [role="combobox"], [role="listbox"], [aria-haspopup="listbox"]',
+    ),
+  )
 }
 
 /**
@@ -65,6 +68,7 @@ export function AppLayout() {
   // and never stacks on top of another active dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
       if (
         event.key === '?' &&
         !event.ctrlKey &&
@@ -73,7 +77,10 @@ export function AppLayout() {
         !paletteOpen &&
         !isEditableTarget(event.target)
       ) {
-        if (!helpOpen && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        if (
+          !helpOpen &&
+          document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')
+        ) {
           return
         }
         event.preventDefault()

@@ -15,6 +15,7 @@ export function useSaveShortcut(enabled: boolean, onSave: () => void) {
     if (!enabled) return
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
         event.preventDefault()
