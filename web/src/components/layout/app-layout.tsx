@@ -186,8 +186,8 @@ export function AppLayout() {
         <Drawer.Backdrop variant="opaque">
           <Drawer.Content placement="left">
             <Drawer.Dialog className="flex w-72 max-w-[85vw] flex-col rounded-none border-r border-border bg-sidebar p-0 shadow-xl">
-              <Drawer.CloseTrigger className="top-3 right-3 rounded-[3px] border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
-              <Drawer.Header className="flex h-14 shrink-0 items-center border-b border-border bg-sidebar px-4">
+              <Drawer.CloseTrigger className="top-3 right-3 z-10 rounded-[3px] border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+              <Drawer.Header className="m-0 flex h-14 shrink-0 flex-row items-center justify-start border-b border-border bg-sidebar py-0 pr-12 pl-4">
                 <Drawer.Heading className="sr-only">
                   Site navigation
                 </Drawer.Heading>
