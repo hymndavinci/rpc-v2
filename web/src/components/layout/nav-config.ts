@@ -4,6 +4,7 @@ import {
   Bot,
   ClipboardList,
   Coffee,
+  Crosshair,
   DatabaseBackup,
   DoorOpen,
   Fish,
@@ -131,6 +132,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Coffee,
     group: 'presence',
     description: 'Toggle away status, auto-reply message and mention logs.',
+  },
+  {
+    title: 'Sniper',
+    path: '/sniper',
+    icon: Crosshair,
+    group: 'presence',
+    description: 'Capture deleted messages, edits and ghost pings in real time.',
   },
   {
     title: 'Music',

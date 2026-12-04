@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { useLiveStreamState } from '@/hooks/live-stream-store'
 import { api, createQueryRetry, type ApiRequestOptions } from './client'
 import { asNumber, asRecord, asString, optionalString } from './normalize'
 
@@ -43,21 +44,29 @@ interface LiveSummaryWorker {
   slim: boolean
 }
 
+interface LiveSummarySniper {
+  enabled: boolean
+  total: number
+}
+
 export interface LiveSummary {
   stream: LiveSummaryStream
   afk: LiveSummaryAfk
   music: LiveSummaryMusic
   quest: LiveSummaryQuest
   worker: LiveSummaryWorker
+  sniper?: LiveSummarySniper
 }
 
-function normalizeLiveSummary(raw: unknown): LiveSummary {
+export function normalizeLiveSummary(raw: unknown): LiveSummary {
   const root = asRecord(raw)
   const stream = asRecord(root.stream)
   const afk = asRecord(root.afk)
   const music = asRecord(root.music)
   const quest = asRecord(root.quest)
   const worker = asRecord(root.worker)
+  const sniperRaw =
+    root.sniper && typeof root.sniper === 'object' ? asRecord(root.sniper) : null
 
   const activeGuildId = optionalString(music.activeGuildId)
 
@@ -89,6 +98,14 @@ function normalizeLiveSummary(raw: unknown): LiveSummary {
     worker: {
       slim: worker.slim === true,
     },
+    ...(sniperRaw
+      ? {
+          sniper: {
+            enabled: sniperRaw.enabled === true,
+            total: Math.max(0, asNumber(sniperRaw.total, 0)),
+          },
+        }
+      : {}),
   }
 }
 
@@ -110,10 +127,12 @@ async function fetchLiveSummary(options?: ApiRequestOptions): Promise<LiveSummar
 }
 
 export function useLiveSummary(hidden: boolean, accountIndex: number | null) {
+  const live = useLiveStreamState() === 'live'
   return useQuery({
     queryKey: liveSummaryQueryKey(accountIndex),
     queryFn: ({ signal }) => fetchLiveSummary({ signal }),
     refetchInterval: (query) => {
+      if (live) return false
       const active = isLiveSummaryActive(query.state.data)
       if (hidden) return active ? LIVE_SUMMARY_POLL_HIDDEN_MS : false
       return active ? LIVE_SUMMARY_POLL_ACTIVE_MS : LIVE_SUMMARY_POLL_IDLE_MS

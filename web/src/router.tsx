@@ -115,6 +115,11 @@ const FarmingPage = lazy(() =>
     default: m.FarmingPage,
   })),
 )
+const SniperPage = lazy(() =>
+  import('@/routes/sniper-page').then((m) => ({
+    default: m.SniperPage,
+  })),
+)
 
 
 const router = createBrowserRouter([
@@ -149,6 +154,7 @@ const router = createBrowserRouter([
       { path: 'commands/recorder', element: <Page><RecorderPage /></Page> },
       { path: 'ai', element: <Page><AiPage /></Page> },
       { path: 'afk', element: <Page><AfkPage /></Page> },
+      { path: 'sniper', element: <Page><SniperPage /></Page> },
       { path: 'music', element: <Page><MusicPage /></Page> },
       { path: 'quest', element: <Page><QuestPage /></Page> },
       { path: 'stream', element: <Page><StreamPage /></Page> },

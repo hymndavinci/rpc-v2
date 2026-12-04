@@ -1,5 +1,6 @@
 const path = require('path');
 const { getStore } = require('../utils/jsonStore');
+const realtimeHub = require('../utils/realtimeHub');
 
 const afkLogPath = path.join(__dirname, '..', 'data', 'afklog.json');
 const afkLogStore = getStore(afkLogPath, {
@@ -62,7 +63,8 @@ function registerAfkRoutes(app, ctx = {}) {
     app.post('/afk/save', (req, res) => {
         let { isOn, reason, logsEnabled } = req.body;
         // Simpan ke file milik akun aktif saja (per-akun, 1-based).
-        const afkStore = getAfkStore(resolveAccountNumber(req, clients));
+        const accNum = resolveAccountNumber(req, clients);
+        const afkStore = getAfkStore(accNum);
 
         const checkBoolean = (val) => {
             if (typeof val === 'boolean') return val;
@@ -88,6 +90,7 @@ function registerAfkRoutes(app, ctx = {}) {
         // Flush immediately so index.js's file-backed getAfkData sees the update without debounce lag.
         afkStore.set(newData);
         afkStore.flush();
+        realtimeHub.publish('accounts', { accountIndex: accNum });
 
         res.json({ success: true, message: 'Settings saved!' });
     });
@@ -98,11 +101,13 @@ function registerAfkRoutes(app, ctx = {}) {
         if (clearAll) {
             afkLogStore.set([]);
             afkLogStore.flush();
+            realtimeHub.publish('afk-logs', {});
         } else if (logId) {
             const logs = afkLogStore.get();
             if (Array.isArray(logs)) {
                 afkLogStore.set(logs.filter(l => l.id !== logId));
                 afkLogStore.flush();
+                realtimeHub.publish('afk-logs', {});
             }
         }
 

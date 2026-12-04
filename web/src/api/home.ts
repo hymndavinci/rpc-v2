@@ -1,18 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { useLiveStreamState } from '@/hooks/live-stream-store'
 import { api, queryRetry } from './client'
 import { SESSION_QUERY_KEY } from './session'
 
 export function latencyQueryKey(accountIndex: number | null) {
   return ['latency', accountIndex] as const
 }
-const LOGS_QUERY_KEY = ['logs'] as const
+export const LOGS_QUERY_KEY = ['logs'] as const
 export const UPTIME_QUERY_KEY = ['uptime'] as const
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 export type PresenceDevice = 'desktop' | 'mobile' | 'vr'
 
-interface LatencyResponse {
+export interface LatencyResponse {
   latency: number
   uptime: number
   guilds: number
@@ -57,20 +58,22 @@ export interface UptimeMonitor {
 }
 
 export function useLatency(accountIndex: number | null) {
+  const live = useLiveStreamState() === 'live'
   return useQuery({
     queryKey: latencyQueryKey(accountIndex),
     queryFn: ({ signal }) => api.get<LatencyResponse>('/api/latency', { signal }),
-    refetchInterval: 5_000,
+    refetchInterval: live ? false : 5_000,
     retry: queryRetry,
   })
 }
 
 export function useLogs() {
+  const live = useLiveStreamState() === 'live'
   return useQuery({
     queryKey: LOGS_QUERY_KEY,
     queryFn: ({ signal }) => api.get<LogEntry[]>('/api/logs', { signal }),
-    // Live log panel: legacy dashboard re-pulled /api/logs every 5 s.
-    refetchInterval: 5_000,
+    // Live log panel: falls back to 5s polling when SSE is disconnected.
+    refetchInterval: live ? false : 5_000,
     retry: queryRetry,
   })
 }

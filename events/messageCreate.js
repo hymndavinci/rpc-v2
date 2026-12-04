@@ -10,6 +10,7 @@
 //   - disabledFor: helper env DISABLE_*_ACCOUNTS (juga dipakai handler ready)
 const path = require('path');
 const { getStore } = require('../utils/jsonStore');
+const realtimeHub = require('../utils/realtimeHub');
 const allowedManager = require('../commands/allowedManager');
 const mimicManager = require('../commands/mimicManager');
 const igManager = require('../commands/igManager');
@@ -107,6 +108,7 @@ function writeAfkLog(logEntry) {
             logs.unshift(logEntry);
             if (logs.length > 50) logs.splice(50);
         });
+        realtimeHub.publish('afk-logs', {});
     } catch (e) {
         console.error('[AFK Log] Write error:', e.message);
     }

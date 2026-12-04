@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { getStore } = require('../utils/jsonStore');
 const voiceOwnership = require('../utils/voiceOwnership');
+const alertManager = require('../utils/alertManager');
 
 let ffmpegStaticPath = null;
 try {
@@ -1348,6 +1349,7 @@ class StreamBadgeManager {
                 session.shouldRun = false;
                 session.status = 'error';
                 this.addLog(accountIndex, 'Error fatal — auto-reconnect dihentikan.');
+                alertManager.notifyStreamDrop(accountIndex, session.client, message);
                 return;
             }
             this.triggerReconnectIfNeeded(accountIndex, message, runToken);
@@ -1376,6 +1378,7 @@ class StreamBadgeManager {
         session.streamingSince = null;
         session.flushedAt = null;
         this.cleanupRuntime(session, { leaveVoice: true });
+        alertManager.notifyStreamDrop(key, session.client, reason);
 
         if (!config.autoReconnect) {
             session.shouldRun = false;

@@ -10,6 +10,7 @@ import { TriangleAlertIcon } from 'lucide-react'
 
 import { useLatency } from '@/api/home'
 import { useSession } from '@/api/session'
+import { useLiveStreamState } from '@/hooks/use-live-events'
 import {
   Alert,
   AlertAction,
@@ -388,6 +389,8 @@ function MonitorSkeleton() {
 
 export function BotMonitor({ accountKey }: { accountKey?: string | number | null }) {
   const { data: session } = useSession()
+  const streamState = useLiveStreamState()
+  const isSseLive = streamState === 'live'
   const activeAccount = session?.status === 'authenticated' ? session.data.activeAccount : null
   const { data, dataUpdatedAt, isPending, isError, error, refetch } = useLatency(activeAccount)
   const historyKey = String(accountKey ?? activeAccount ?? 'default')
@@ -420,8 +423,19 @@ export function BotMonitor({ accountKey }: { accountKey?: string | number | null
     <Card className="flex flex-col gap-0 overflow-hidden p-0">
       <CardHeader className="border-b border-separator px-4 py-3">
         <CardTitle as="h2">Bot monitor</CardTitle>
-        <CardDescription>Gateway latency sampled every 5 seconds.</CardDescription>
+        <CardDescription>
+          {isSseLive ? 'Live stream via SSE.' : 'Gateway latency sampled every 5 seconds.'}
+        </CardDescription>
         <CardAction className="flex items-center gap-2">
+          {isSseLive && (
+            <span
+              title="Connected to real-time SSE telemetry stream"
+              className="inline-flex items-center gap-1.5 rounded-[3px] border border-border bg-secondary px-2 py-0.5 font-mono text-xs font-medium text-foreground select-none"
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-[1px] bg-status-online" />
+              SSE
+            </span>
+          )}
           {data ? (
             <StatusPill
               tone={data.connected ? 'online' : 'dnd'}

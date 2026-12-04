@@ -3,6 +3,8 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react'
 import { Drawer, useOverlayState } from '@heroui/react'
 
+import { useSession } from '@/api/session'
+import { useLiveEvents } from '@/hooks/use-live-events'
 import { cn } from '@/lib/utils'
 import { BrandMark, SidebarFooter, SidebarNav } from './sidebar-nav'
 import { Topbar } from './topbar'
@@ -47,6 +49,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * drawer with the same navigation below md. Content scrolls in document flow.
  */
 export function AppLayout() {
+  const { data: session } = useSession()
+  const isAuthenticated = session?.status === 'authenticated'
+  const activeAccount = isAuthenticated ? session.data.activeAccount : null
+  useLiveEvents(isAuthenticated, activeAccount)
+
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)

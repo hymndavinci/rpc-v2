@@ -88,6 +88,8 @@ const { manager: fisherManager, VIRTUAL_FISHER_ID, normalizeRawGatewayMessage } 
 const { manager: owoManager, OWO_BOT_ID } = require('./farming/owoManager');
 
 const { snapshotAndSweep, sweepClient } = require('./utils/cacheCleaner');
+const alertManager = require('./utils/alertManager');
+const sniperManager = require('./utils/sniperManager');
 
 // Mode resource ditentukan lewat utils/config.js (override eksplisit di env / .env selalu dihormati):
 //   node boot.js                  -> default SLIM_MODE=0 (FULL RESOURCE: Chromium + embedded worker)
@@ -199,6 +201,9 @@ function startClient(token, index) {
     } catch (_) {}
     client.accountIndex = index;
     client._accountIndex = index;
+
+    alertManager.attachClient(client, index);
+    sniperManager.attachClient(client, index);
 
     client.on('error', (err) => {
         console.error(`[Akun ${index}] Client error:`, err?.message || err);

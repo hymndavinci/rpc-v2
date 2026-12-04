@@ -1,3 +1,4 @@
+import { AccountsMatrixCard } from '@/components/home/accounts-matrix-card'
 import { BotMonitor } from '@/components/home/bot-monitor'
 import { KpiGrid } from '@/components/home/kpi-grid'
 import { LiveControlsStrip } from '@/components/home/live-controls-strip'
@@ -62,6 +63,10 @@ export function HomePage() {
           <StatusSettingsCard />
           <LiveLogsPanel />
         </div>
+      </div>
+
+      <div className="w-full">
+        <AccountsMatrixCard />
       </div>
 
       <div className="w-full">

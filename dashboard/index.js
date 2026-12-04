@@ -519,7 +519,10 @@ function startDashboard(clients) {
     mountSecurityHeaders(app);
     const embeddedWorker = mountEmbeddedWorker(app);
     // Kompresi gzip (#27c): CSS/JS SPA diserve mentah sebelumnya.
-    app.use(compression());
+    // Skip SSE endpoint (/api/events) so streamed chunks are never buffered.
+    app.use(compression({
+        filter: (req, res) => (req.path === '/api/events' ? false : compression.filter(req, res)),
+    }));
 
     // Static asset SPA dipasang SEBELUM CSRF & auth guard agar bundle hashed
     // (/assets/*.js) tidak pernah menerima Set-Cookie: csrf-token=... dan
@@ -556,6 +559,8 @@ function startDashboard(clients) {
     const ctx = { clients, ...uploadCtx };
     require('./home.routes')(app, ctx);
     require('./quest.routes')(app, ctx);
+    require('./sniper.routes')(app, ctx);
+    require('./events.routes')(app, ctx);
     require('./stream.routes')(app, ctx);
     require('./farming.routes')(app, ctx);
     require('./afk.routes')(app, ctx);

@@ -4,6 +4,7 @@ import { ExternalLinkIcon, InboxIcon, RefreshCwIcon, TriangleAlertIcon } from 'l
 
 import { useLogs } from '@/api/home'
 import type { LogEntry } from '@/api/home'
+import { useLiveStreamState } from '@/hooks/use-live-events'
 import {
   Alert,
   AlertAction,
@@ -99,6 +100,8 @@ function LogItem({ entry }: { entry: LogEntry }) {
 }
 
 export function LiveLogsPanel() {
+  const streamState = useLiveStreamState()
+  const isSseLive = streamState === 'live'
   const { data, isPending, isError, error, refetch, isFetching } = useLogs()
   // afklog.json is served verbatim; drop malformed entries instead of crashing on them.
   const logs = useMemo(
@@ -115,8 +118,21 @@ export function LiveLogsPanel() {
     <Card className="flex flex-col gap-0 overflow-hidden p-0">
       <CardHeader className="border-b border-separator px-4 py-3">
         <CardTitle as="h2">AFK mentions &amp; DMs</CardTitle>
-        <CardDescription>Newest mentions and DMs captured while AFK.</CardDescription>
+        <CardDescription>
+          {isSseLive
+            ? 'Live stream via SSE.'
+            : 'Newest mentions and DMs sampled every 5 seconds.'}
+        </CardDescription>
         <CardAction className="flex items-center gap-1.5">
+          {isSseLive && (
+            <span
+              title="Connected to real-time SSE log stream"
+              className="inline-flex items-center gap-1.5 rounded-[3px] border border-border bg-secondary px-2 py-0.5 font-mono text-xs font-medium text-foreground select-none"
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-[1px] bg-status-online" />
+              SSE
+            </span>
+          )}
           <Button asChild variant="outline" size="sm">
             <Link to="/afk">Manage AFK</Link>
           </Button>
