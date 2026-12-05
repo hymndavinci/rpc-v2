@@ -86,7 +86,7 @@ function recoverScreenshotJobFromOutput(id) {
 router.get('/', requireAuth, (req, res) => {
     res.json({
         success: true,
-        service: 'bunnyjellycat Worker API',
+        service: 'bunny Worker API',
         version: '2.2.0',
         status: 'online',
         publicUrl: cfg.PUBLIC_URL,

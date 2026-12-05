@@ -512,7 +512,7 @@ async function postSniperWebhook(webhookUrl, embeds, attempt = 0) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                username: 'bunnyjellycat Sniper',
+                username: 'bunny Sniper',
                 allowed_mentions: { parse: [] },
                 embeds,
             }),
@@ -618,7 +618,7 @@ async function sendTestWebhook(accountIndex) {
     }
     const result = await postSniperWebhook(url, [{
         title: 'Sniper webhook test',
-        description: 'This is a test message from the bunnyjellycat dashboard. Captured deletes, edits, and ghost pings will be delivered here.',
+        description: 'This is a test message from the bunny dashboard. Captured deletes, edits, and ghost pings will be delivered here.',
         color: 0x16a34a,
         footer: { text: `Account #${accNum}` },
         timestamp: new Date().toISOString(),

@@ -80,7 +80,7 @@ async function downloadToFile(url, outputPath, timeoutMs = 120_000, signal = und
         responseType: 'stream',
         timeout: timeoutMs,
         maxRedirects: 5,
-        headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.2 download' },
+        headers: { 'User-Agent': 'Mozilla/5.0 bunnyWorker/2.2 download' },
         label: 'url',
         signal,
     });
@@ -160,7 +160,7 @@ async function fetchTextLimited(url, maxBytes = 1024 * 1024 * 3, timeout = 20000
         timeout,
         maxRedirects: 5,
         maxContentLength: maxBytes,
-        headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.2 utility' },
+        headers: { 'User-Agent': 'Mozilla/5.0 bunnyWorker/2.2 utility' },
         label: 'url',
         signal,
     });

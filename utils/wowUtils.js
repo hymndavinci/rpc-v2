@@ -147,7 +147,7 @@ async function fetchSiteMeta(targetUrl, timeoutMs = 15000) {
       signal: controller.signal,
       label: 'url',
       headers: {
-        'user-agent': 'Mozilla/5.0 bunnyjellycat/1.0 WebCard',
+        'user-agent': 'Mozilla/5.0 bunny/1.0 WebCard',
         'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       }
     });
@@ -197,7 +197,7 @@ async function checkUrl(url, timeoutMs = 8000) {
       method: 'GET',
       signal: controller.signal,
       label: 'url',
-      headers: { 'user-agent': 'bunnyjellycat/1.0' }
+      headers: { 'user-agent': 'bunny/1.0' }
     });
     await res.body?.cancel?.().catch?.(() => {});
     return { ok: res.ok, status: res.status, time: Date.now() - started, url: finalUrl || url };
@@ -290,7 +290,7 @@ async function downloadBuffer(fileUrl, redirects = 0, timeoutMs = 120000, opts =
     let parsed;
     try { parsed = new URL(realUrl); } catch (_) { return finishReject(new Error('Invalid URL')); }
     const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.get(realUrl, { headers: { 'user-agent': 'bunnyjellycat/1.0' }, timeout: timeoutMs }, (res) => {
+    const req = lib.get(realUrl, { headers: { 'user-agent': 'bunny/1.0' }, timeout: timeoutMs }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         let next;
         try {

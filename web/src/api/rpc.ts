@@ -59,7 +59,7 @@ export const RPC_IMAGE_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/gif',
 const DEFAULT_CONFIG: RpcConfig = {
   enabled: false,
   type: 'PLAYING',
-  name: 'bunnyjellycat',
+  name: 'bunny',
   applicationId: '',
   details: '',
   state: '',

@@ -164,7 +164,7 @@ export function toRpcConfig(values: RpcFormValues): RpcConfig {
 export const EMPTY_RPC_FORM: RpcFormValues = toFormValues({
   enabled: false,
   type: 'PLAYING',
-  name: 'bunnyjellycat',
+  name: 'bunny',
   applicationId: '',
   details: '',
   state: '',

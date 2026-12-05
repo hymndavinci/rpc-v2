@@ -21,7 +21,7 @@ function dirSizeBytes(targetDir, maxDepth = 5) {
     return total;
 }
 
-function diskUsageForContainer(target = process.env.BUNNYJELLYCAT_HOME || process.env.HYMNPLUS_HOME || '/home/container') {
+function diskUsageForContainer(target = process.env.BUNNY_HOME || process.env.BUNNYJELLYCAT_HOME || process.env.HYMNPLUS_HOME || '/home/container') {
     try {
         const out = execFileSync('df', ['-kP', target], { encoding: 'utf8', timeout: 3000 });
         const line = out.trim().split('\n')[1];

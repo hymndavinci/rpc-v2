@@ -1,7 +1,7 @@
-# Build script for bunnyjellycat Android WebView APK
+# Build script for bunny Android WebView APK
 # Requires: JDK 17+ (javac, keytool) and Android SDK (platforms;android-35 & build-tools;35.0.0)
 param(
-    [string]$OutputPath = "$env:USERPROFILE\Downloads\bunnyjellycat.apk",
+    [string]$OutputPath = "$env:USERPROFILE\Downloads\bunny.apk",
     [string]$SdkRoot = $(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }),
     [string]$BuildToolsVersion = "35.0.0",
     [string]$PlatformVersion = "android-35"
@@ -66,15 +66,15 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed with $LASTEXITCODE" }
 # 3. Link resources + manifest -> unsigned APK + R.java
 Write-Output '[3/6] Linking APK & generating R.java (aapt2 link)...'
 $manifest = Join-Path $androidDir 'AndroidManifest.xml'
-$unalignedApk = Join-Path $buildDir 'bunnyjellycat-unaligned.apk'
+$unalignedApk = Join-Path $buildDir 'bunny-unaligned.apk'
 & $aapt2 link `
     -I $platformJar `
     --manifest $manifest `
     --java $genDir `
     --min-sdk-version 26 `
     --target-sdk-version 35 `
-    --version-code 1 `
-    --version-name '1.0.0' `
+    --version-code 2 `
+    --version-name '1.0.1' `
     -o $unalignedApk `
     $compiledResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed with $LASTEXITCODE" }
@@ -107,13 +107,13 @@ try {
 
 # 5. Zipalign
 Write-Output '[5/6] Aligning APK (zipalign)...'
-$alignedApk = Join-Path $buildDir 'bunnyjellycat-aligned.apk'
+$alignedApk = Join-Path $buildDir 'bunny-aligned.apk'
 & $zipalign -f -p 4 $unalignedApk $alignedApk
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed with $LASTEXITCODE" }
 
 # 6. Sign & verify
 Write-Output '[6/6] Signing & verifying APK (apksigner)...'
-$signedApk = Join-Path $buildDir 'bunnyjellycat.apk'
+$signedApk = Join-Path $buildDir 'bunny.apk'
 & $apksigner sign `
     --ks $keystorePath `
     --ks-key-alias 'bunnyjellycat' `

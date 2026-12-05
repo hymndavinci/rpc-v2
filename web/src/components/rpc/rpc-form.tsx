@@ -166,7 +166,7 @@ export function RpcFormFields() {
                 <FormLabel className="text-[13px] font-semibold">Name (top line)</FormLabel>
                 <FormControl>
                   <Input
-                    placeholder="bunnyjellycat / {username}"
+                    placeholder="bunny / {username}"
                     {...field}
                     value={field.value ?? ''}
                     onFocus={(event) => {

@@ -231,7 +231,7 @@ async function postDiscordWebhook(webhookUrl, entry) {
     ];
 
     const body = {
-        username: 'bunnyjellycat Alerts',
+        username: 'bunny Alerts',
         embeds: [
             {
                 title: `[${levelLabel}] ${entry.title}`,
@@ -338,7 +338,7 @@ async function sendTestAlert() {
         accountIndex: null,
         username: 'Dashboard',
         title: 'Test Alert',
-        detail: 'Verification alert triggered from the bunnyjellycat dashboard.',
+        detail: 'Verification alert triggered from the bunny dashboard.',
         bypassCooldown: true,
     });
     store.flush();

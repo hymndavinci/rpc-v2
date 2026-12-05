@@ -284,7 +284,7 @@ async function buildCompact(message, client) {
   const queueSize = client?.queueManager?.get?.(message.guild?.id)?.songs?.length ?? 0;
 
   const lines = [
-    '╭─ BUNNYJELLYCAT STATS',
+    '╭─ BUNNY STATS',
     `│ Account     : ${index} / ${client?.user?.tag || 'unknown'}`,
     `│ Prefix      : ${client?.prefix || process.env[`PREFIX_${index}`] || process.env.PREFIX || '!'}`,
     `│ Status      : ${getStatusSummary(index)}`,

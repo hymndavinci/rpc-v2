@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * scripts/restore-backup.js — ekstrak backup bunnyjellycat (.tar.gz / .zip).
+ * scripts/restore-backup.js — ekstrak backup bunny (.tar.gz / .zip).
  *
  * Cara pakai:
  *   node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]
  *
  *   <file>       backup .tar.gz atau .zip
- *   [dest-dir]   direktori tujuan ekstrak. Default: ./bunnyjellycat-restore-<stamp>
+ *   [dest-dir]   direktori tujuan ekstrak. Default: ./bunny-restore-<stamp>
  *                (direktori BARU — tidak pernah menimpa project yang sedang
  *                berjalan; pindahkan file secara manual setelah ditinjau).
  *   --list       hanya tampilkan isi arsip, tanpa mengekstrak.
@@ -29,13 +29,13 @@ const FORBIDDEN_UNIX_MODES = new Set([
 
 function usage(exitCode = 0) {
     console.log([
-        'restore-backup.js — ekstrak backup bunnyjellycat (.tar.gz / .zip)',
+        'restore-backup.js — ekstrak backup bunny (.tar.gz / .zip)',
         '',
         'Cara pakai:',
         '  node scripts/restore-backup.js <file> [dest-dir] [--list] [--force]',
         '',
         '  <file>      backup .tar.gz atau .zip',
-        '  [dest-dir]  default: ./bunnyjellycat-restore-<stamp> (direktori baru)',
+        '  [dest-dir]  default: ./bunny-restore-<stamp> (direktori baru)',
         '  --list      hanya tampilkan isi arsip, tanpa mengekstrak',
         '  --force     izinkan ekstrak ke repo root atau direktori yang sudah punya .env',
     ].join('\n'));
@@ -382,7 +382,7 @@ async function main() {
 
     const destDir = positional[1]
         ? path.resolve(positional[1])
-        : path.join(process.cwd(), `bunnyjellycat-restore-${makeStamp()}`);
+        : path.join(process.cwd(), `bunny-restore-${makeStamp()}`);
 
     if (!listOnly && !force) {
         if (samePath(destDir, REPO_ROOT)) {

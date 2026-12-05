@@ -274,7 +274,7 @@ export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
     return (
       <span
         className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary text-primary-foreground select-none"
-        title="bunnyjellycat Dashboard"
+        title="bunny Dashboard"
       >
         <BunnyMarkIcon />
       </span>
@@ -287,7 +287,7 @@ export function BrandMark({ collapsed = false }: { collapsed?: boolean }) {
         <BunnyMarkIcon />
       </span>
       <span className="truncate text-sm leading-none font-bold tracking-tight text-foreground">
-        bunnyjellycat
+        bunny
       </span>
     </div>
   )

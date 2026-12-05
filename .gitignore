@@ -13,6 +13,7 @@ data/*
 
 # Backup (bisa berisi .env + data)
 backups/
+bunny-restore-*/
 bunnyjellycat-restore-*/
 hymnplus-restore-*/
 

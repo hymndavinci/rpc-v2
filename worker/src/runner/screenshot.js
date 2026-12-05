@@ -127,7 +127,7 @@ async function autoScrollForLazyLoad(page, jobId) {
 }
 
 function screenshotImageCacheDir() {
-    return process.env.SS_IMAGE_CACHE_DIR || path.join(os.tmpdir(), 'bunnyjellycat-ss-image-cache');
+    return process.env.SS_IMAGE_CACHE_DIR || path.join(os.tmpdir(), 'bunny-ss-image-cache');
 }
 
 function screenshotImageCacheTtlMs(value) {
@@ -190,7 +190,7 @@ function safeImageResponseHeaders(contentType, ttlMs) {
     return {
         'content-type': contentType || 'application/octet-stream',
         'cache-control': `public, max-age=${Math.max(1, Math.floor(ttlMs / 1000))}`,
-        'x-bunnyjellycat-ss-image-cache': 'minute-ttl',
+        'x-bunny-ss-image-cache': 'minute-ttl',
     };
 }
 
@@ -475,7 +475,7 @@ async function handleScreenshot(job) {
             deviceScaleFactor: 1,
             ignoreHTTPSErrors: true,
             bypassCSP: true,
-            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 bunnyjellycatSS/2.1',
+            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 bunnySS/2.1',
             extraHTTPHeaders: noCache ? {
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
                 'Pragma': 'no-cache',

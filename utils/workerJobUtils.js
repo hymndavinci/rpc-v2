@@ -179,7 +179,7 @@ async function downloadBuffer(fileUrl, redirectsOrOpts = 0, maybeOpts = {}) {
 
     const lib = parsed.protocol === 'https:' ? https : http;
     const req = lib.get(target, {
-      headers: { 'User-Agent': opts.userAgent || 'bunnyjellycatWorkerClient/1.0', ...opts.headers },
+      headers: { 'User-Agent': opts.userAgent || 'bunnyWorkerClient/1.0', ...opts.headers },
       timeout: opts.timeoutMs || 120000,
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {

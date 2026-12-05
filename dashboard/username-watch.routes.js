@@ -156,7 +156,7 @@ function registerUsernameWatchRoutes(app, ctx = {}) {
             }
             const content = usernameWatchManager.exportText(type);
             res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-            res.setHeader('Content-Disposition', `attachment; filename="bunnyjellycat-usernames-${type}.txt"`);
+            res.setHeader('Content-Disposition', `attachment; filename="bunny-usernames-${type}.txt"`);
             return res.send(content);
         } catch (err) {
             return res.status(err.status || 400).json({

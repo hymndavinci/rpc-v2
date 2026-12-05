@@ -1,5 +1,5 @@
 /**
- * backup.js — bunnyjellycat clean backup command.
+ * backup.js — bunny clean backup command.
  * Runtime-only archive, small output, quiet console logs by default.
  */
 
@@ -317,7 +317,7 @@ async function createBackup(mode = 'full', format = 'tar.gz', onLog = () => {}) 
         if (!includePaths.length) throw new Error('Tidak ada path backup yang ditemukan.');
 
         const ext = format === 'zip' ? 'zip' : 'tar.gz';
-        const name = `bunnyjellycat-backup.${ext}`;
+        const name = `bunny-backup.${ext}`;
         const filePath = path.join(BACKUP_DIR, name);
         const tmpPath = path.join(BACKUP_DIR, `.tmp-${crypto.randomBytes(4).toString('hex')}-${name}`);
         const startedAt = Date.now();
@@ -424,7 +424,7 @@ function backupInfoText(b) {
     const hasEnv = b.includePaths.some((p) => p.startsWith('.env'));
 
     return [
-        'BUNNYJELLYCAT BACKUP OK',
+        'BUNNY BACKUP OK',
         '',
         `File     : ${b.name}`,
         `Mode     : ${b.mode}`,

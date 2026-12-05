@@ -1,5 +1,5 @@
 /**
- * utils/config.js — konfigurasi terpusat bunnyjellycat.
+ * utils/config.js — konfigurasi terpusat bunny.
  *
  * Satu-satunya tempat yang membaca + memvalidasi + memberi default untuk
  * environment variable yang dipakai lintas modul. Modul lain seharusnya
@@ -113,7 +113,7 @@ const config = {
     LAVALINK_REST: parseStringEnv('LAVALINK_REST', '').replace(/\/$/, ''),
     LAVALINK_WS: parseStringEnv('LAVALINK_WS', '').replace(/\/$/, ''),
     LAVALINK_PASSWORD: parseStringEnv('LAVALINK_PASSWORD', ''),
-    CLIENT_NAME: parseStringEnv('CLIENT_NAME', 'bunnyjellycat'),
+    CLIENT_NAME: parseStringEnv('CLIENT_NAME', 'bunny'),
     MUSIC_MAX_QUEUE_SIZE: parseIntEnv('MUSIC_MAX_QUEUE_SIZE', 50),
     MUSIC_HISTORY_LIMIT: parseIntEnv('MUSIC_HISTORY_LIMIT', 5),
 

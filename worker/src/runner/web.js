@@ -144,7 +144,7 @@ async function handleOcr(job) {
     const { url, lang = 'eng' } = job.payload;
     const rawLang = String(lang || 'eng').trim();
     const safeLang = OCR_LANG_RE.test(rawLang) ? rawLang : 'eng';
-    const tessCachePath = path.join(os.tmpdir(), 'bunnyjellycat-tessdata');
+    const tessCachePath = path.join(os.tmpdir(), 'bunny-tessdata');
     try { fs.mkdirSync(tessCachePath, { recursive: true }); } catch {}
     const tmpImg = tempFile('png');
     store.addLog(job.id, 'Downloading image for OCR...');
@@ -239,7 +239,7 @@ async function handleHttpcheck(job) {
             maxRedirects: 5,
             validateStatus: () => true,
             maxContentLength: 1024 * 1024 * 2,
-            headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.2 httpcheck' },
+            headers: { 'User-Agent': 'Mozilla/5.0 bunnyWorker/2.2 httpcheck' },
             label: 'url',
             signal: job.signal,
         });
@@ -318,7 +318,7 @@ async function handleHash(job) {
             timeout: 30_000,
             maxRedirects: 5,
             maxContentLength: Math.max(1, Math.min(Number(maxMb) || 20, 100)) * 1024 * 1024,
-            headers: { 'User-Agent': 'Mozilla/5.0 bunnyjellycatWorker/2.2 hash' },
+            headers: { 'User-Agent': 'Mozilla/5.0 bunnyWorker/2.2 hash' },
             label: 'url',
             signal: job.signal,
         });

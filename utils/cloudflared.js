@@ -62,7 +62,7 @@ function downloadFile(url, destPath, redirectsLeft = 6) {
     return new Promise((resolve, reject) => {
         const req = https.get(
             url,
-            { headers: { 'User-Agent': 'bunnyjellycat-cloudflared-bootstrap/1.0' } },
+            { headers: { 'User-Agent': 'bunny-cloudflared-bootstrap/1.0' } },
             (res) => {
                 if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
                     res.resume();

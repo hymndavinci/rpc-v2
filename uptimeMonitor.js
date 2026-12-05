@@ -1,5 +1,5 @@
 /**
- * bunnyjellycat Uptime Monitor
+ * bunny Uptime Monitor
  * Tracks uptime of URLs / internal services
  */
 
@@ -60,7 +60,7 @@ async function checkMonitor(monitor) {
                 redirect: 'manual',
                 dispatcher: getSafeDispatcher(),
                 signal: controller.signal,
-                headers: { 'User-Agent': 'bunnyjellycat/1.0 UptimeMonitor' },
+                headers: { 'User-Agent': 'bunny/1.0 UptimeMonitor' },
             });
 
             const location = res.headers.get('location');

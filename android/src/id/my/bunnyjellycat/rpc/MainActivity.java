@@ -424,7 +424,7 @@ public class MainActivity extends Activity {
                 request.addRequestHeader("User-Agent", userAgent);
             }
             request.setTitle(filename);
-            request.setDescription("bunnyjellycat");
+            request.setDescription("bunny");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, sanitizeFilename(filename));
 
@@ -463,7 +463,7 @@ public class MainActivity extends Activity {
     }
 
     private String sanitizeFilename(String raw) {
-        String name = TextUtils.isEmpty(raw) ? "bunnyjellycat-download.bin" : raw.trim();
+        String name = TextUtils.isEmpty(raw) ? "bunny-download.bin" : raw.trim();
         name = name.replaceAll("[^a-zA-Z0-9._-]", "_");
         if (name.startsWith(".")) {
             name = "file" + name;
