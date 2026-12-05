@@ -190,6 +190,9 @@
     body {
         overflow-x: clip;
     }
+    fieldset {
+        min-width: 0;
+    }
     html {
         @apply font-sans;
         scrollbar-width: thin;

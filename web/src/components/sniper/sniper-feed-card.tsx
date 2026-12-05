@@ -118,7 +118,7 @@ export function SniperFeedCard({
       </CardHeader>
 
       <CardContent className="space-y-3 p-4">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-col gap-2.5 2xl:flex-row 2xl:items-center 2xl:justify-between">
           <Tabs
             className="min-w-0 max-w-full"
             value={filter}
@@ -133,7 +133,7 @@ export function SniperFeedCard({
               }
             }}
           >
-            <TabsList className="w-full xl:w-auto">
+            <TabsList className="w-full 2xl:w-auto">
               <TabsTrigger
                 value="all"
                 className="w-auto flex-auto shrink-0 gap-0.5 whitespace-nowrap px-2 text-xs sm:gap-1.5 sm:px-2.5"
@@ -173,7 +173,7 @@ export function SniperFeedCard({
             </TabsList>
           </Tabs>
 
-          <div className="relative w-full xl:max-w-60 xl:shrink-0">
+          <div className="relative w-full 2xl:max-w-60 2xl:shrink-0">
             <SearchIcon
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -300,7 +300,7 @@ export function SniperFeedCard({
                         <span className="mt-0.5 inline-flex shrink-0 items-center rounded-[3px] border border-destructive/30 bg-card px-1.5 py-px font-mono text-xs font-semibold text-destructive">
                           Before
                         </span>
-                        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-foreground">
                           {entry.beforeContent || (
                             <span className="italic text-muted-foreground">(empty)</span>
                           )}
@@ -310,7 +310,7 @@ export function SniperFeedCard({
                         <span className="mt-0.5 inline-flex shrink-0 items-center rounded-[3px] border border-success/30 bg-card px-1.5 py-px font-mono text-xs font-semibold text-success">
                           After
                         </span>
-                        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-foreground">
                           {entry.afterContent || (
                             <span className="italic text-muted-foreground">(empty)</span>
                           )}
@@ -318,7 +318,7 @@ export function SniperFeedCard({
                       </div>
                     </div>
                   ) : (
-                    <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                    <p className="whitespace-pre-wrap wrap-anywhere text-sm text-foreground">
                       {entry.content !== '' ? (
                         entry.content
                       ) : (

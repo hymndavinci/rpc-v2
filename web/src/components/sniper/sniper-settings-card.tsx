@@ -214,13 +214,16 @@ export function SniperSettingsCard({
       </CardHeader>
 
       <CardContent className="p-4">
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <fieldset disabled={saving} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
               <h3 className="text-xs font-semibold text-muted-foreground">Event types</h3>
               <div className="divide-y divide-separator rounded-[3px] border border-separator">
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-del`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-del`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Track deleted messages
                   </Label>
                   <Switch
@@ -229,10 +232,14 @@ export function SniperSettingsCard({
                     checked={trackDeletes}
                     onCheckedChange={setTrackDeletes}
                     aria-label="Track deleted messages"
+                    className="shrink-0"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-edit`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-edit`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Track edited messages
                   </Label>
                   <Switch
@@ -241,10 +248,14 @@ export function SniperSettingsCard({
                     checked={trackEdits}
                     onCheckedChange={setTrackEdits}
                     aria-label="Track edited messages"
+                    className="shrink-0"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-gp`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-gp`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Flag ghost pings
                   </Label>
                   <Switch
@@ -253,6 +264,7 @@ export function SniperSettingsCard({
                     checked={trackGhostPings}
                     onCheckedChange={setTrackGhostPings}
                     aria-label="Flag ghost pings"
+                    className="shrink-0"
                   />
                 </div>
               </div>
@@ -262,7 +274,10 @@ export function SniperSettingsCard({
               <h3 className="text-xs font-semibold text-muted-foreground">Scope &amp; filters</h3>
               <div className="divide-y divide-separator rounded-[3px] border border-separator">
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-dm`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-dm`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Direct messages
                   </Label>
                   <Switch
@@ -271,10 +286,14 @@ export function SniperSettingsCard({
                     checked={trackDms}
                     onCheckedChange={setTrackDms}
                     aria-label="Track direct messages"
+                    className="shrink-0"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-guilds`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-guilds`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Servers
                   </Label>
                   <Switch
@@ -283,10 +302,14 @@ export function SniperSettingsCard({
                     checked={trackGuilds}
                     onCheckedChange={setTrackGuilds}
                     aria-label="Track servers"
+                    className="shrink-0"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-bots`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-bots`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Ignore bots
                   </Label>
                   <Switch
@@ -295,10 +318,14 @@ export function SniperSettingsCard({
                     checked={ignoreBots}
                     onCheckedChange={setIgnoreBots}
                     aria-label="Ignore bots"
+                    className="shrink-0"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <Label htmlFor={`${idPrefix}-self`} className="text-xs font-medium text-foreground">
+                  <Label
+                    htmlFor={`${idPrefix}-self`}
+                    className="min-w-0 flex-1 text-xs font-medium text-foreground"
+                  >
                     Ignore own messages
                   </Label>
                   <Switch
@@ -307,6 +334,7 @@ export function SniperSettingsCard({
                     checked={ignoreSelf}
                     onCheckedChange={setIgnoreSelf}
                     aria-label="Ignore own messages"
+                    className="shrink-0"
                   />
                 </div>
               </div>
@@ -344,8 +372,8 @@ export function SniperSettingsCard({
             </div>
 
             {guilds.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-foreground">
                     Server allowlist
                   </span>
@@ -382,23 +410,23 @@ export function SniperSettingsCard({
                 )}
 
                 <ScrollArea className="max-h-40 rounded-[3px] border border-separator bg-background p-1.5">
-                  <ul role="list" className="space-y-1">
+                  <ul role="list" className="min-w-0 space-y-1">
                     {filteredGuilds.map((guild) => {
                       const selected = guildIds.includes(guild.id)
                       return (
-                        <li key={guild.id}>
+                        <li key={guild.id} className="min-w-0">
                           <button
                             type="button"
                             onClick={() => toggleGuild(guild.id)}
                             aria-pressed={selected}
                             className={cn(
-                              'flex w-full items-center justify-between gap-2 rounded-[3px] border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                              'flex w-full min-w-0 items-center justify-between gap-2 rounded-[3px] border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
                               selected
                                 ? 'border-border bg-secondary font-semibold text-foreground'
                                 : 'border-transparent text-muted-foreground hover:bg-secondary/50 hover:text-foreground',
                             )}
                           >
-                            <span className="truncate">{guild.name}</span>
+                            <span className="min-w-0 truncate">{guild.name}</span>
                             <span className="shrink-0 font-mono text-xs text-muted-foreground">
                               {selected ? 'On' : 'Off'}
                             </span>

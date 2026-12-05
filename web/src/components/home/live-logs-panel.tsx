@@ -89,7 +89,7 @@ function LogItem({ entry }: { entry: LogEntry }) {
           )}
         </div>
       </div>
-      <p className="mt-1.5 line-clamp-2 break-words text-xs text-muted-foreground">
+      <p className="mt-1.5 line-clamp-2 wrap-anywhere text-xs text-muted-foreground">
         <span className="mr-1.5 inline-block rounded-[3px] border border-border bg-secondary px-1.5 py-px font-mono text-xs font-medium text-foreground">
           {source}
         </span>

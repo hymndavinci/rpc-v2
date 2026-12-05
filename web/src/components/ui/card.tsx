@@ -35,7 +35,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn(
         // Grid layout (utilities layer) overrides HeroUI's flex column so a
         // CardAction stacks cleanly on mobile and docks top-right on sm+.
-        'grid auto-rows-min grid-cols-1 items-start gap-x-3 gap-y-1 sm:has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
+        'grid min-w-0 auto-rows-min grid-cols-1 items-start gap-x-3 gap-y-1 sm:has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
         className,
       )}
       {...props}
@@ -83,13 +83,13 @@ function CardAction({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<'div'>) {
-  return <HeroCard.Content className={className} {...props} />
+  return <HeroCard.Content className={cn('min-w-0', className)} {...props} />
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <HeroCard.Footer
-      className={cn('border-t border-separator pt-3', className)}
+      className={cn('min-w-0 border-t border-separator pt-3', className)}
       {...props}
     />
   )

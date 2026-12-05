@@ -17,7 +17,7 @@ function ScrollArea({
   return (
     <HeroScrollShadow
       orientation="vertical"
-      className={cn('relative overflow-auto', className)}
+      className={cn('relative min-w-0 max-w-full overflow-x-hidden overflow-y-auto', className)}
       {...props}
     >
       {children}

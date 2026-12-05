@@ -363,7 +363,7 @@ export function ClonerRunPanel({
               </p>
             ) : (
               status.logs.map((line, index) => (
-                <p key={`${index}-${line}`} className="break-words whitespace-pre-wrap">
+                <p key={`${index}-${line}`} className="wrap-anywhere whitespace-pre-wrap">
                   {line}
                 </p>
               ))

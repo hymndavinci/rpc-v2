@@ -448,7 +448,7 @@ function AlertsDialogForm({
                         {formatDateTime(entry.ts)}
                       </span>
                     </div>
-                    <p className="break-words text-xs text-muted-foreground">
+                    <p className="wrap-anywhere text-xs text-muted-foreground">
                       <span className="font-mono font-medium text-foreground">
                         {entry.username}
                       </span>

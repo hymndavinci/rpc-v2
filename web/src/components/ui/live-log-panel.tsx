@@ -382,7 +382,7 @@ export function LiveLogPanel({
               filteredLines.map((line, index) => (
                 <p
                   key={`${index}-${line}`}
-                  className={cn('break-words whitespace-pre-wrap', getLogLineToneClass(line))}
+                  className={cn('wrap-anywhere whitespace-pre-wrap', getLogLineToneClass(line))}
                 >
                   {line}
                 </p>
