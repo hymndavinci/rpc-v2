@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -9,6 +10,7 @@ const RUNTIME_DIR = path.join(ROOT, '.runtime');
 const PID_FILE = path.join(RUNTIME_DIR, 'cloudflared.pid');
 
 let child = null;
+let bridgeServer = null;
 let restartTimer = null;
 let stopping = false;
 let started = false;
@@ -225,7 +227,67 @@ function spawnTunnel(binPath, token) {
     });
 }
 
-async function startCloudflared() {
+function parsePort(value, fallback) {
+    const num = Number.parseInt(String(value ?? '').trim(), 10);
+    return Number.isInteger(num) && num > 0 && num < 65536 ? num : fallback;
+}
+
+function stopLoopbackBridge() {
+    if (!bridgeServer) return;
+    const srv = bridgeServer;
+    bridgeServer = null;
+    try {
+        srv.close();
+    } catch {}
+}
+
+/**
+ * Jika server/hosting memaksa dashboard berjalan di port lain (mis. Pterodactyl
+ * menyuntikkan PORT=21151) sementara Cloudflare Zero Trust Public Hostname
+ * tetap mengarah ke 127.0.0.1:2105, buka loopback TCP bridge otomatis agar
+ * tunnel langsung tersambung tanpa perlu ubah konfigurasi Cloudflare.
+ */
+function ensureLoopbackBridge(appPort) {
+    stopLoopbackBridge();
+    const targetPort = parsePort(process.env.CLOUDFLARED_TARGET_PORT, 2105);
+    const listenPort = parsePort(appPort, parsePort(process.env.PORT, 2105));
+    if (listenPort === targetPort) return;
+
+    const srv = net.createServer((clientSock) => {
+        const upstream = net.connect({ host: '127.0.0.1', port: listenPort });
+        const cleanup = () => {
+            try { clientSock.destroy(); } catch {}
+            try { upstream.destroy(); } catch {}
+        };
+        clientSock.on('error', cleanup);
+        upstream.on('error', cleanup);
+        clientSock.on('close', () => {
+            try { upstream.destroy(); } catch {}
+        });
+        upstream.on('close', () => {
+            try { clientSock.destroy(); } catch {}
+        });
+        clientSock.pipe(upstream);
+        upstream.pipe(clientSock);
+    });
+
+    srv.on('error', (err) => {
+        if (bridgeServer === srv) bridgeServer = null;
+        if (err && err.code === 'EADDRINUSE') {
+            warn(`Port bridge 127.0.0.1:${targetPort} sudah dipakai proses lain — melewati loopback bridge.`);
+        } else {
+            warn(`Loopback bridge error (${targetPort} -> ${listenPort}): ${err?.message || err}`);
+        }
+    });
+
+    srv.listen(targetPort, '127.0.0.1', () => {
+        log(`Auto port-bridge aktif: 127.0.0.1:${targetPort} -> 127.0.0.1:${listenPort}`);
+    });
+    if (typeof srv.unref === 'function') srv.unref();
+    bridgeServer = srv;
+}
+
+async function startCloudflared(options = {}) {
     const token = String(process.env.CLOUDFLARED_TOKEN || '').trim();
     if (!token) return;
     if (started) return;
@@ -233,17 +295,23 @@ async function startCloudflared() {
     stopping = false;
 
     try {
+        ensureLoopbackBridge(options.port);
         const binPath = await ensureBinary();
-        if (stopping) return;
+        if (stopping) {
+            stopLoopbackBridge();
+            return;
+        }
         spawnTunnel(binPath, token);
     } catch (err) {
         started = false;
+        stopLoopbackBridge();
         warn(`Gagal menyiapkan cloudflared: ${err.message}`);
     }
 }
 
 function stopCloudflared() {
     stopping = true;
+    stopLoopbackBridge();
     if (restartTimer) {
         clearTimeout(restartTimer);
         restartTimer = null;
@@ -256,4 +324,4 @@ function stopCloudflared() {
     clearPid();
 }
 
-module.exports = { startCloudflared, stopCloudflared };
+module.exports = { startCloudflared, stopCloudflared, ensureLoopbackBridge, stopLoopbackBridge };

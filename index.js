@@ -414,7 +414,8 @@ function startClient(token, index) {
                 dashboardServer = dashboard(clients) || null;
                 console.log(`[Akun ${index}] Dashboard started (Multi-Account Ready)`);
                 try {
-                    require('./utils/cloudflared').startCloudflared();
+                    const actualPort = dashboardServer?.address?.()?.port || config.PORT;
+                    require('./utils/cloudflared').startCloudflared({ port: actualPort });
                 } catch (cfErr) {
                     console.warn('[cloudflared] Start error:', cfErr?.message || cfErr);
                 }
